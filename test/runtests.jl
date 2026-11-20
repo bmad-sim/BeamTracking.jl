@@ -227,9 +227,10 @@ const TEST_GROUPS = Dict(
   "symplectic" => ["BeamlinesExt_symplectic_test.jl"],
   "batch_time" => ["batch_test.jl",
                    "time_test.jl"],
+  "csr" => ["csr_test.jl"],
 )
 
-const GROUP_ORDER = ["core", "symplectic", "batch_time"]
+const GROUP_ORDER = ["core", "symplectic", "batch_time", "csr"]
 
 # A test file that belongs to no group would silently stop running in CI.
 let assigned = reduce(vcat, (TEST_GROUPS[g] for g in GROUP_ORDER)),
