@@ -1,44 +1,10 @@
-# Types: parameters, floor positions, centroid geometry, bins,
-# kick-point and per-lag work structs, results.
+# Types: settings, centroid geometry, bins.
 
-"""
-    FloorPosition(r, theta)
-
-Position `r = (X, Y, Z)` [m] and horizontal orientation angle `theta`
-[rad] in floor coordinates. The number type `T` is promoted from the
-arguments (as a float).
-
-Produced by `FloorPosition()`, `planar_survey`, `advance_floor`,
-`advance_floor_patch` and `centroid_floor`.
-
-# Fields
-- `r`: position `(X, Y, Z)` [m], an `SVector{3,T}` (any
-  3-element vector in the constructor).
-- `theta`: horizontal orientation angle [rad].
-"""
-struct FloorPosition{T<:Number}
-  r::SVector{3,T}
-  theta::T
-end
-
-function FloorPosition(r::AbstractVector, theta::Number)
-  T = float(promote_type(eltype(r), typeof(theta)))
-  return FloorPosition{T}(SVector{3,T}(r), T(theta))
-end
-
-Base.convert(::Type{FloorPosition{T}},
-             f::FloorPosition) where {T} = FloorPosition{T}(f.r,
-                 f.theta)
-
-"""
-    FloorPosition()
-
-Origin, orientation angle 0.
-
-# Returns
-- `FloorPosition{Float64}` with `r = (0, 0, 0)`, `theta = 0`.
-"""
-FloorPosition() = FloorPosition(SVector(0.0, 0.0, 0.0), 0.0)
+# Floor positions are NamedTuples `(; r, theta, s)`: position `r = (X, Y, Z)` [m] (an
+# `SVector{3}`), horizontal orientation angle `theta` [rad] and the reference `s` [m] from the
+# start of the lattice that the position belongs to (an element end, the kick point or a
+# source point). Produced by `planar_survey`, `advance_floor`, `advance_floor_patch`,
+# `centroid_floor`, `csr_kick_point` and the source-point functions.
 
 """
     CSRElementInfo
@@ -47,16 +13,17 @@ Per-element centroid geometry (Bmad `csr_ele_info_struct`). The
 centroid "chord" is the line from the centroid position at the element
 entrance to the centroid position at the exit. `spline` gives the
 centroid offset from the chord as a function of distance along the
-chord. Number type `T` as `FloorPosition`. Built by `CSRGeometry`
-(`geom.ele[i]`).
+chord. Number type `T` promoted from the arguments (as a float); the
+floor positions are NamedTuples `(; r, theta, s)` (above). Built by
+`CSRGeometry` (`geom.ele[i]`).
 
 # Fields
 - `L`: element (reference) length [m].
 - `g`: reference curvature [1/m] (0 for straight elements).
 - `s_start`: reference s [m] at the element entrance.
-- `ref_floor0`, `ref_floor1`: reference `FloorPosition` at the
+- `ref_floor0`, `ref_floor1`: reference floor position at the
   entrance and exit.
-- `floor0`, `floor1`: centroid `FloorPosition` at the entrance and
+- `floor0`, `floor1`: centroid floor position at the entrance and
   exit.
 - `theta_chord`: angle [rad] of the chord in the floor Z-X plane.
 - `L_chord`: chord length [m]; negative if the centroid moves
@@ -71,10 +38,12 @@ struct CSRElementInfo{T<:Number}
   # Reference curvature (0 for straight elements)
   g::T
   s_start::T                   # Reference s at the element entrance
-  ref_floor0::FloorPosition{T} # Reference floor position at entrance
-  ref_floor1::FloorPosition{T} # Reference floor position at exit
-  floor0::FloorPosition{T}     # Centroid floor position at entrance
-  floor1::FloorPosition{T}     # Centroid floor position at exit
+  # Reference floor positions at the entrance and exit
+  ref_floor0::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
+  ref_floor1::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
+  # Centroid floor positions at the entrance and exit
+  floor0::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
+  floor1::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   # Angle of the chord in the floor Z-X plane
   theta_chord::T
   # Chord length. Negative if the centroid moves backwards in the
@@ -85,15 +54,14 @@ struct CSRElementInfo{T<:Number}
   dL_s::T                      # Centroid path length minus L_chord
 end
 
-function CSRElementInfo(L, g, s_start, ref_floor0::FloorPosition,
-                        ref_floor1::FloorPosition,
-                        floor0::FloorPosition,
-                        floor1::FloorPosition, theta_chord, L_chord,
+function CSRElementInfo(L, g, s_start, ref_floor0::NamedTuple,
+                        ref_floor1::NamedTuple, floor0::NamedTuple,
+                        floor1::NamedTuple, theta_chord, L_chord,
                         spline::StaticVector{4}, dL_s)
   T = float(promote_type(typeof(L), typeof(g), typeof(s_start),
-                         number_type(ref_floor0),
-                         number_type(ref_floor1),
-                         number_type(floor0), number_type(floor1),
+                         map(f -> promote_type(eltype(f.r), typeof(f.theta),
+                                               typeof(f.s)),
+                             (ref_floor0, ref_floor1, floor0, floor1))...,
                          typeof(theta_chord), typeof(L_chord),
                          eltype(spline), typeof(dL_s)))
   return CSRElementInfo{T}(L, g, s_start, ref_floor0, ref_floor1,
@@ -107,191 +75,20 @@ end
 Centroid geometry for a beamline: `start` is the centroid floor
 position at the start of the lattice (Bmad `eleinfo(0)%floor1`), and
 `ele[i]` the information for element `i`. Number type `T` as
-`FloorPosition`. Built by the `CSRGeometry(L, g, ...)` constructors.
+`CSRElementInfo`. Built by the `CSRGeometry(L, g, ...)` constructors.
 
 # Fields
-- `start`: centroid `FloorPosition` at the start of the lattice.
+- `start`: centroid floor position `(; r, theta, s)` at the start of
+  the lattice.
 - `ele`: `Vector{CSRElementInfo{T}}`, one entry per element.
 - `bmad_compat`: the constructor's `bmad_compat`; must equal
   `CSRSettings` `bmad_compat` in `csr_kick!`.
 """
 struct CSRGeometry{T<:Number}
-  start::FloorPosition{T}
+  start::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   ele::Vector{CSRElementInfo{T}}
   bmad_compat::Bool
 end
-
-"""
-    CSRKickPoint
-
-Kick-point information that is the same for all source lags (part of
-Bmad's `csr_struct`). Number type `T` as `FloorPosition`. Built by
-`CSRKickPoint(geom, ix_ele_kick, s_kick, gamma; ...)`.
-
-# Fields
-- `ix_ele_kick`: index into `geom.ele` of the element containing
-  the kick point.
-- `s_kick`: kick point, reference s [m] from the element entrance.
-- `s_chord_kick`: kick point along the centroid chord [m]
-  (`s_ref_to_s_chord`).
-- `floor_k`: `FloorPosition` of the kick point.
-- `gamma`, `gamma2`, `beta`: Lorentz factor `γ` of the reference
-  particle, `γ²` and `β = √(1 - 1/γ²)`.
-- `y_source`: height [m] of the source particle (image charges; 0
-  for free space).
-- `kick_factor`: multiplies every kick computed with this point
-  (e.g. 1/2 for a half kick; image sign and weight).
-"""
-struct CSRKickPoint{T<:Number}
-  ix_ele_kick::Int           # Element containing the kick point
-  # Kick point, reference s from the element entrance
-  s_kick::T
-  s_chord_kick::T            # Kick point along the centroid chord
-  floor_k::FloorPosition{T}  # Floor position of the kick point
-  gamma::T
-  gamma2::T
-  beta::T
-  # Height of the source particle (image charges; 0 for free space)
-  y_source::T
-  kick_factor::T             # Scales the kick (e.g. 1/2: half kick)
-end
-
-function CSRKickPoint(ix_ele_kick::Integer, s_kick, s_chord_kick,
-                      floor_k::FloorPosition, gamma, gamma2, beta,
-                      y_source, kick_factor)
-  T = float(promote_type(typeof(s_kick), typeof(s_chord_kick),
-                         number_type(floor_k), typeof(gamma),
-                         typeof(gamma2),
-                         typeof(beta), typeof(y_source),
-                         typeof(kick_factor)))
-  return CSRKickPoint{T}(ix_ele_kick, s_kick, s_chord_kick, floor_k,
-                         gamma, gamma2, beta, y_source, kick_factor)
-end
-
-"""
-    CSRKick1{T}
-
-Kick quantities for one source-to-kick separation (Bmad
-`csr_kick1_struct`), in number type `T`. Immutable (isbits for isbits
-`T`): the source-point functions return an updated copy
-(`with_fields`). Built by the `CSRKick1` keyword constructors.
-
-# Fields
-- `I_csr`: kick integral (Bmad `I_csr`).
-- `I_int_csr`: kick integral integrated over the bin.
-- `L_vec`: source-to-kick vector [m] in floor coordinates.
-- `L`: distance [m] between the source and kick points.
-- `dL`: `Ls - L` [m], `Ls` the centroid path length from source
-  to kick (negative for a source ahead of the kick point).
-- `dz_particles`: lag [m], kicked minus source particle position
-  at constant time.
-- `s_chord_source`: source point along the source element chord
-  [m].
-- `theta_L`: angle [rad] of `L_vec`.
-- `theta_sl`: angle [rad] between the source velocity and `L_vec`.
-- `theta_lk`: angle [rad] between `L_vec` and the kicked particle
-  velocity.
-- `ix_ele_source`: source element (0 = upstream of the lattice,
-  `length(geom.ele) + 1` = downstream, `source_s`).
-- `floor_s`: `FloorPosition` of the source point.
-"""
-struct CSRKick1{T<:Number}
-  I_csr::T                    # Kick integral
-  I_int_csr::T                # Integrated kick integral
-  # Source-to-kick vector in floor coordinates
-  L_vec::SVector{3,T}
-  # Distance between source and kick points
-  L::T
-  dL::T                       # Ls - L
-  # Kicked minus source particle position at constant time
-  dz_particles::T
-  # Source point along the source element chord
-  s_chord_source::T
-  theta_L::T                  # Angle of L_vec
-  # Angle between source velocity and L_vec
-  theta_sl::T
-  # Angle between L_vec and kicked particle velocity
-  theta_lk::T
-  # Source element (0 = upstream of the lattice)
-  ix_ele_source::Int
-  floor_s::FloorPosition{T}   # Floor position of the source point
-end
-
-"""
-    CSRKick1{T}(; ix_ele_source = 0, dz_particles = 0)
-    CSRKick1(; ix_ele_source = 0, dz_particles = 0)
-    CSRKick1(geom, kp; ix_ele_source = kp.ix_ele_kick,
-             dz_particles = 0)
-
-Zeroed work struct in number type `T` (default `Float64`;
-`CSRKick1(geom, kp)`: promoted from the geometry and the kick point)
-with the source search's start element `ix_ele_source` and the lag
-`dz_particles`.
-
-# Arguments
-- `T`: number type of the fields.
-- `geom`: `CSRGeometry`.
-- `kp`: `CSRKickPoint` (from `CSRKickPoint(geom, ...)`).
-- `ix_ele_source`: start element of the source search, an index
-  into `geom.ele` (0 = upstream of the lattice).
-- `dz_particles`: lag [m] (converted to `T`).
-
-# Returns
-- `CSRKick1{T}` with all other fields zero.
-"""
-function CSRKick1{T}(; ix_ele_source::Integer = 0,
-                     dz_particles = zero(T)) where {T}
-  z = zero(T)
-  return CSRKick1{T}(z, z, SVector(z, z, z), z, z, dz_particles, z, z,
-                     z, z, ix_ele_source,
-                     FloorPosition(SVector(z, z, z), z))
-end
-
-CSRKick1(; kw...) = CSRKick1{Float64}(; kw...)
-
-CSRKick1(geom, kp; ix_ele_source::Integer = kp.ix_ele_kick,
-         dz_particles = 0) =
-  CSRKick1{promote_type(number_type(geom), number_type(kp))}(;
-      ix_ele_source, dz_particles)
-
-"""
-    with_fields(k::CSRKick1; fields...) -> CSRKick1
-
-Copy of `k` with the given fields replaced (converted to `k`'s number
-type).
-
-# Arguments
-- `k`: `CSRKick1` (from `CSRKick1(...)` or a source-point function).
-- `fields...`: keyword arguments `name = value`, `name` a field of
-  `CSRKick1`.
-
-# Returns
-- `CSRKick1{T}`, `T = number_type(k)`.
-"""
-@inline function with_fields(k::CSRKick1{T}; kw...) where {T}
-  nt = NamedTuple{fieldnames(CSRKick1)}(ntuple(i -> getfield(k, i),
-      Val(fieldcount(CSRKick1))))
-  return CSRKick1{T}(merge(nt, values(kw))...)
-end
-
-"""
-    number_type(x)
-
-Number type `T` of a `FloorPosition{T}`, `CSRElementInfo{T}`,
-`CSRGeometry{T}`, `CSRKickPoint{T}` or `CSRKick1{T}`.
-
-# Arguments
-- `x`: a `FloorPosition`, `CSRElementInfo`, `CSRGeometry`,
-  `CSRKickPoint` or `CSRKick1`.
-
-# Returns
-- the type `T`.
-"""
-number_type(::FloorPosition{T}) where {T} = T
-number_type(::CSRElementInfo{T}) where {T} = T
-number_type(::CSRGeometry{T}) where {T} = T
-number_type(::CSRKickPoint{T}) where {T} = T
-number_type(::CSRKick1{T}) where {T} = T
 
 """
     CSRBins
@@ -322,36 +119,6 @@ struct CSRBins{T,V<:AbstractVector,W<:AbstractVector}
 end
 
 """
-    CSRStepResult
-
-Diagnostics for one kick, per bin (mirrors Bmad's
-`diagnostic_output_file` columns): `z_center`, `charge_per_meter`
-[C/m], `kick_per_meter` (Δpz per meter), `I_csr_per_meter`,
-`s_source` (reference s of the source point). Arrays are on the
-backend of the particle coordinates. Returned by `csr_kick!`
-(`csr_step_result`) and `csr_kick_reference!`.
-
-# Fields
-- `z_center`: bin centers [m] (`CSRBins` `z_center`).
-- `charge_per_meter`: bin charge / bin width [C/m].
-- `kick_per_meter`: Δpz per bin divided by `kick_factor * ds *
-  L_chord / L` of the kick element [1/m].
-- `I_csr_per_meter`: free-space kick integral `I_csr` per lag,
-  divided by the same length.
-- `s_source`: reference s [m] of the free-space source point per
-  lag.
-"""
-struct CSRStepResult{Z<:AbstractVector,C<:AbstractVector,
-                     K<:AbstractVector,I<:AbstractVector,
-                     S<:AbstractVector}
-  z_center::Z
-  charge_per_meter::C
-  kick_per_meter::K
-  I_csr_per_meter::I
-  s_source::S
-end
-
-"""
     N_BIN_QUAD
 
 Simpson intervals per bin in `u^(1/3)` for `all_bin_quadrature` (9
@@ -361,13 +128,27 @@ const N_BIN_QUAD = 8
 
 """
     CSRSettings(; n_bin = 40, particle_bin_span = 2,
-              n_shield_images = 0, beam_chamber_height = 0.0,
-              image_sum_order = 8, all_bin_quadrature = true,
-              bmad_compat = false)
+                n_shield_images = 0, beam_chamber_height = 0.0,
+                image_sum_order = 8, all_bin_quadrature = true,
+                bmad_compat = false, on = ele -> true,
+                centroid_start = nothing, diagnostics = nothing,
+                record = nothing, replay = nothing)
 
-Parameters for the 1D CSR calculation. Names follow Bmad's
-`space_charge_com` components. The constructor errors if a
-constraint below is not met.
+Settings of 1D CSR: the parameters of the calculation (names follow
+Bmad's `space_charge_com` components) and, for CSR kicks during
+tracking through a `Beamline`, which elements are kicked, the
+centroid orbit, diagnostics and the recording and replay of kicks.
+The constructor errors if a constraint below is not met.
+
+During tracking, one kick is applied at the entrance of each slice
+(`n_slices` of the element; a whole element is one slice), covering
+the slice length, computed for the reference energy of the bunch
+there. Kicked are the bending elements (nonzero `g_ref`) and every
+element after the first bend of the line, except zero-length elements,
+elements tracked with `SaganCavity`, and elements where `on(ele)` is
+false. Bunch coordinates and element parameters may be ForwardDiff
+`Dual` or GTPSA TPS; no derivatives are tracked through the kick (see
+`csr_kick!`). Bends out of the horizontal plane are an error.
 
 # Fields
 - `n_bin`: Number of longitudinal bins. Must satisfy `n_bin - 2 -
@@ -435,8 +216,28 @@ constraint below is not met.
   `log(2γ² z/Ls)` vanishes on a straight line only with its
   `L/(2γ²)` retardation; BeamTracking uses `log(γ²(1 + β) z/Ls)` to
   match item 8 (docs, "Physics decisions", D42).
+- `on`: `ele -> Bool`, further restricts the kicked elements.
+- `centroid_start`: initial centroid (6 coordinates), or `nothing`
+  for the charge-weighted mean of the live particles.
+- `diagnostics`: `nothing` or a function
+  `(ix, k, s0, result) -> Any` called after each kick with the
+  element index, the slice number, the slice entrance [m] from the
+  element entrance and the named tuple of `csr_step_result`.
+- `record`: `nothing` or a `Vector` that receives every kick, as a
+  named tuple `(; ix, k, n_slices, bins, kick)` per kick in tracking
+  order: element index, slice number, number of slices of the
+  element, the bunch's `CSRBins` and its Δpz per bin. Emptied at the
+  start of each tracking call.
+- `replay`: `nothing` or a `Vector` filled as `record` by an earlier
+  tracking call through the same `Beamline`. The recorded kicks are
+  then applied instead of computed (test particles: they get the
+  bunch's kicks without contributing to them), each particle at its
+  scalar `z` (`csr_apply_test_kicks!`). Tracking errors if a recorded
+  element has another number of slices than when it was recorded, or
+  a live particle is outside the bunch's bin range. Cannot be set
+  together with `record`.
 """
-Base.@kwdef struct CSRSettings
+Base.@kwdef struct CSRSettings{F,C,D,R,P}
   n_bin::Int = 40
   particle_bin_span::Int = 2
   n_shield_images::Int = 0
@@ -444,9 +245,15 @@ Base.@kwdef struct CSRSettings
   image_sum_order::Int = 8
   all_bin_quadrature::Bool = true
   bmad_compat::Bool = false
+  on::F = ele -> true
+  centroid_start::C = nothing
+  diagnostics::D = nothing
+  record::R = nothing
+  replay::P = nothing
   function CSRSettings(n_bin, particle_bin_span, n_shield_images,
-                     beam_chamber_height, image_sum_order,
-                     all_bin_quadrature, bmad_compat)
+                       beam_chamber_height, image_sum_order,
+                       all_bin_quadrature, bmad_compat, on,
+                       centroid_start, diagnostics, record, replay)
     n_bin_eff = n_bin - 2 - (particle_bin_span + 1)
     n_bin_eff >= 1 || error("CSRSettings: n_bin (= $n_bin) must be greater than 3 + particle_bin_span (= $particle_bin_span)")
     particle_bin_span >= 1 ||
@@ -457,93 +264,14 @@ Base.@kwdef struct CSRSettings
       error("CSRSettings: beam_chamber_height must be positive when n_shield_images > 0")
     0 <= image_sum_order <= 60 ||
         error("CSRSettings: image_sum_order must be in 0:60")
-    return new(n_bin, particle_bin_span, n_shield_images,
-               beam_chamber_height, image_sum_order,
-               all_bin_quadrature, bmad_compat)
+    isnothing(centroid_start) || length(centroid_start) == 6 ||
+      error("CSRSettings: centroid_start must have length 6 (got $(length(centroid_start)))")
+    isnothing(record) || isnothing(replay) ||
+      error("CSRSettings: record and replay cannot both be set")
+    return new{typeof(on),typeof(centroid_start),typeof(diagnostics),
+               typeof(record),typeof(replay)}(n_bin, particle_bin_span,
+      n_shield_images, beam_chamber_height, image_sum_order,
+      all_bin_quadrature, bmad_compat, on, centroid_start, diagnostics,
+      record, replay)
   end
-end
-
-"""
-    CSRRecord()
-
-Storage for the kicks of one `track!` call with a `CSREffect`
-(`CSREffect(params; record = CSRRecord())`), replayed on other
-particles with `CSRReplay`. Emptied at the start of each `track!`
-call of its `CSREffect`.
-
-# Fields
-- `points`: one named tuple `(; ix, k, n_slices, bins, kick)` per
-  kick, in tracking order: element index, slice number, number of
-  slices of the element, the bunch's `CSRBins` and its Δpz per bin.
-"""
-struct CSRRecord
-  points::Vector{Any}
-end
-CSRRecord() = CSRRecord(Any[])
-
-"""
-    CSREffect(params; on = ele -> true, centroid_start = nothing,
-              diagnostics = nothing, record = nothing)
-
-1D CSR as an effect of BeamTracking's `track!` (needs BeamTracking
-loaded): `track!(bunch, bl; effects = (CSREffect(params),))`.
-
-Before tracking, the reference survey of `bl` and the centroid orbit
-(one particle tracked without CSR) give the `CSRGeometry`. Then one
-kick is applied at the entrance of each slice (`n_slices` of the
-element; a whole element is one slice), covering the slice length,
-computed for the reference energy of the bunch there. Kicked are the
-bending elements (nonzero `g_ref`) and every element after the first
-bend of the line, except zero-length elements, elements tracked with
-`SaganCavity`, and elements where `on(ele)` is false.
-
-Bunch coordinates and element parameters may be ForwardDiff `Dual`
-or GTPSA TPS; no derivatives are tracked through the kick (see
-`csr_kick!`). Bends out of the horizontal plane are an error. CPU
-arrays only.
-
-# Arguments
-- `params`: `CSRSettings`.
-- `on`: `ele -> Bool`, further restricts the kicked elements.
-- `centroid_start`: initial centroid (6 coordinates), or `nothing`
-  for the charge-weighted mean of the live particles.
-- `diagnostics`: `nothing` or a function
-  `(ix, k, s0, result::CSRStepResult) -> Any` called after each
-  kick with the element index, the slice number and the slice
-  entrance [m] from the element entrance.
-- `record`: `nothing` or a `CSRRecord` that receives every kick.
-"""
-struct CSREffect{F,C,D,R<:Union{Nothing,CSRRecord}}
-  params::CSRSettings
-  on::F
-  centroid_start::C
-  diagnostics::D
-  record::R
-end
-function CSREffect(params::CSRSettings; on = ele -> true,
-                   centroid_start = nothing, diagnostics = nothing,
-                   record = nothing)
-  isnothing(centroid_start) || length(centroid_start) == 6 ||
-    error("CSREffect: centroid_start must have length 6 (got $(length(centroid_start)))")
-  return CSREffect(params, on, centroid_start, diagnostics, record)
-end
-
-"""
-    CSRReplay(record::CSRRecord)
-
-Effect of BeamTracking's `track!` that applies recorded CSR kicks to
-other particles (test particles: they get the bunch's kicks without
-contributing to them), after the bunch was tracked through the same
-`Beamline` with `CSREffect(params; record)`:
-`track!(test_bunch, bl; effects = (CSRReplay(record),))`. Each test
-particle gets the kick at its scalar `z` (`csr_apply_test_kicks!`).
-Errors if a recorded element has another number of slices than when
-it was recorded, or a live test particle is outside the bunch's bin
-range.
-
-# Arguments
-- `record`: the `CSRRecord` filled by the bunch's `CSREffect`.
-"""
-struct CSRReplay
-  record::CSRRecord
 end

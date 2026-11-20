@@ -8,9 +8,7 @@ using BeamTracking: beta_gamma_to_v, make_kernel_call, KernelChain, push, TimeDe
 import BeamTracking: track!
 # CSR (copied from CSR.jl 6c73ad8): the types are in BeamTracking (src/csr/types.jl), the
 # computation here, so that it can use Beamlines.scalarize
-import BeamTracking: FloorPosition, CSRElementInfo, CSRGeometry, CSRKickPoint, CSRKick1, CSRBins,
-                     CSRStepResult, CSRSettings, CSRRecord, CSREffect, CSRReplay, with_fields,
-                     N_BIN_QUAD, number_type
+import BeamTracking: CSRElementInfo, CSRGeometry, CSRBins, CSRSettings, N_BIN_QUAD
 import Atomix
 
 function track!( 

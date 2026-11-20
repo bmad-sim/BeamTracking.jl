@@ -301,7 +301,7 @@ end
     csr_kick!(pz, z, q, alive, geom, ix_ele_kick, ds, s_kick, gamma,
               species, params; kick_factor = 1.0,
               pz_scale = 1.0, test_particles = nothing,
-              binned = nothing) -> CSRStepResult
+              binned = nothing) -> NamedTuple
 
 Apply one 1D CSR kick at reference position `s_kick` [m] from the
 entrance of element `ix_ele_kick`. Errors if `pz` (or `pz_t`) has an
@@ -350,10 +350,10 @@ tracked through the kick.
   mass and charge enter `csr_kick_coef`).
 - `params`: `CSRSettings`.
 - `kick_factor`: scales the kick (e.g. `1/2` for a half kick at an
-  element end). `CSREffect` uses `1`.
+  element end). Tracking uses `1`.
 - `pz_scale`: multiplies the Δpz applied to the particles (not the
   returned diagnostics), for particles whose reference momentum
-  differs from the one the kick is computed for. `CSREffect` uses
+  differs from the one the kick is computed for. Tracking uses
   `1`.
 - `test_particles`: `(pz_t, z_t, alive_t)` or `nothing`. Test
   particles get the same kick (`pz_t` modified) without contributing
@@ -367,7 +367,7 @@ tracked through the kick.
   applied, e.g. to store it.
 
 # Returns
-- `CSRStepResult` with the per-bin diagnostics of this kick
+- named tuple with the per-bin diagnostics of this kick
   (`csr_step_result`).
 """
 function csr_kick!(pz::AbstractVector, z::AbstractVector,
@@ -536,7 +536,7 @@ function csr_bins_kick(bins::CSRBins, backend, geom::CSRGeometry,
   ds_step = ds
   actual_track_step = ds_step * (e.L_chord / e.L)
 
-  kp = CSRKickPoint(geom, ix_ele_kick, s_kick, gamma; kick_factor)
+  kp = csr_kick_point(geom, ix_ele_kick, s_kick, gamma; kick_factor)
   # tables off the particle backend: Float64 lags
   dz_t = tb === backend ? bins.dz : Float64(bins.dz)
   I_csr, I_int, s_source = to_backend.(Ref(backend),
@@ -557,7 +557,7 @@ function csr_bins_kick(bins::CSRBins, backend, geom::CSRGeometry,
   images = let geom = geom, s_kick = s_kick, gamma = gamma,
                kick_factor = kick_factor
     map(1:params.n_shield_images) do ns
-      kp_ns = CSRKickPoint(geom, ix_ele_kick, s_kick, gamma;
+      kp_ns = csr_kick_point(geom, ix_ele_kick, s_kick, gamma;
                            y_source = ns * params.beam_chamber_height,
                            kick_factor = (-1)^ns * 2 *
                            image_layer_weight(ns, params) *
@@ -575,19 +575,25 @@ function csr_bins_kick(bins::CSRBins, backend, geom::CSRGeometry,
 end
 
 """
-    csr_step_result(st) -> CSRStepResult
+    csr_step_result(st) -> NamedTuple
 
-Per-meter diagnostics from the intermediates of `csr_binned_kick`.
+Diagnostics for one kick, per bin, from the intermediates of
+`csr_binned_kick` (mirrors Bmad's `diagnostic_output_file` columns).
+Arrays are on the backend of the particle coordinates.
 
 # Arguments
 - `st`: named tuple from `csr_binned_kick` or `csr_bins_kick`.
 
 # Returns
-- `CSRStepResult` (`kick` and `I_csr` divided by `st.ds_kick`,
-  `charge` by `st.bins.dz`).
+- named tuple `(; z_center, charge_per_meter, kick_per_meter,
+  I_csr_per_meter, s_source)`: bin centers [m]; bin charge / bin
+  width [C/m]; Δpz per bin divided by `kick_factor * ds * L_chord / L`
+  of the kick element [1/m] (`st.ds_kick`); the free-space kick
+  integral `I_csr` per lag divided by the same length; the reference
+  s [m] of the free-space source point per lag.
 """
-csr_step_result(st) = CSRStepResult(st.bins.z_center,
-                                    st.bins.charge ./ st.bins.dz,
-                                    st.kick ./ st.ds_kick,
-                                    st.I_csr ./ st.ds_kick,
-                                    st.s_source)
+csr_step_result(st) = (; z_center = st.bins.z_center,
+                       charge_per_meter = st.bins.charge ./ st.bins.dz,
+                       kick_per_meter = st.kick ./ st.ds_kick,
+                       I_csr_per_meter = st.I_csr ./ st.ds_kick,
+                       s_source = st.s_source)

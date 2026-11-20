@@ -33,13 +33,13 @@ Finest lag scale resolved by the hat-weighted image table: 1% of y/γ,
 the width of the drift kernel's peak.
 
 # Arguments
-- `kp`: kick point of an image layer, from `CSRKickPoint` with
+- `kp`: kick point of an image layer, from `csr_kick_point` with
   `y_source ≠ 0`; `y = kp.y_source`, `γ = kp.gamma`.
 
 # Returns
 - lag width [m].
 """
-image_u_min(kp::CSRKickPoint) = 0.01 * abs(kp.y_source) / kp.gamma
+image_u_min(kp::NamedTuple) = 0.01 * abs(kp.y_source) / kp.gamma
 
 """
     image_hat_tol(geom, kp, image, dz, rtol, u_min)
@@ -52,7 +52,7 @@ round-off noise.
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point of the image layer, from `CSRKickPoint` (`y_source
+- `kp`: kick point of the image layer, from `csr_kick_point` (`y_source
   ≠ 0`).
 - `image`: point-sampled image kernel at the lags, e.g. the `image`
   table of `csr_image_table` before the hat integration.
@@ -65,9 +65,9 @@ round-off noise.
 # Returns
 - absolute tolerance, `rtol * dz` times the largest |K|.
 """
-function image_hat_tol(geom::CSRGeometry, kp::CSRKickPoint, image, dz,
+function image_hat_tol(geom::CSRGeometry, kp::NamedTuple, image, dz,
                        rtol, u_min)
-  k = CSRKick1(geom, kp)
+  k = csr_kick1(geom, kp)
   K = maximum(abs, image)
   x = dz / 2
   while x > u_min

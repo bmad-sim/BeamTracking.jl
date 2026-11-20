@@ -9,16 +9,16 @@ point and the bin width.
 
 # Arguments
 - `geom`: `CSRGeometry`.
-- `kp`: `CSRKickPoint`, from `CSRKickPoint(geom, ...)`.
+- `kp`: `csr_kick_point`, from `csr_kick_point(geom, ...)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 
 # Returns
-- the float type promoted from `number_type(geom)`,
-  `number_type(kp)` and `typeof(dz)`.
+- the float type promoted from the number types of `geom` and `kp`
+  and `typeof(dz)`.
 """
-table_type(geom::CSRGeometry, kp::CSRKickPoint,
-           dz) = float(promote_type(number_type(geom),
-                                    number_type(kp), typeof(dz)))
+table_type(geom::CSRGeometry{T}, kp::NamedTuple,
+           dz) where {T} = float(promote_type(T, typeof(kp.gamma),
+                                              typeof(dz)))
 
 """
     csr_wake_table(geom, kp, dz, n_bin, backend; n_block,
@@ -41,7 +41,7 @@ above).
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point, from `CSRKickPoint(geom, ...)`.
+- `kp`: kick point, from `csr_kick_point(geom, ...)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of lags (`params.n_bin`).
 - `backend`: KernelAbstractions backend of the tables (the CPU;
@@ -54,7 +54,7 @@ above).
 - `I_csr`, `I_int`, `s_source` [m]: length-`n_bin` arrays on
   `backend`, element type `table_type(geom, kp, dz)`.
 """
-function csr_wake_table(geom::CSRGeometry, kp::CSRKickPoint, dz,
+function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
                         n_bin, backend;
                         n_block = min(n_bin, 4 * Threads.nthreads()),
                         all_bin_quadrature::Bool = false)
@@ -106,7 +106,7 @@ is at the lags in both cases.
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point with `y_source ≠ 0`, from `CSRKickPoint(geom,
+- `kp`: kick point with `y_source ≠ 0`, from `csr_kick_point(geom,
   ...; y_source)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of bins (`params.n_bin`).
@@ -121,7 +121,7 @@ is at the lags in both cases.
 - `image`, `s_source` [m]: length-`2n_bin + 1` arrays on
   `backend`, element type `table_type(geom, kp, dz)`.
 """
-function csr_image_table(geom::CSRGeometry, kp::CSRKickPoint, dz,
+function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
                          n_bin, backend;
                          n_block = min(2n_bin + 1,
                                        4 * Threads.nthreads()),

@@ -11,14 +11,14 @@ the target `k.dz_particles`. Returns `k` with the source geometry
 fields and `s_chord_source` set, and the separation.
 
 # Arguments
-- `k`: work struct (`CSRKick1`) with the source element
+- `k`: work struct (`csr_kick1`) with the source element
   `k.ix_ele_source` (in `1:length(geom.ele)`) and the target lag
-  `k.dz_particles` [m]. From `CSRKick1` or a previous source-point
+  `k.dz_particles` [m]. From `csr_kick1` or a previous source-point
   call.
 - `s_chord_source`: source position [m] along the chord of element
   `k.ix_ele_source`.
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point, from `CSRKickPoint` (uses `kp.floor_k`,
+- `kp`: kick point, from `csr_kick_point` (uses `kp.floor_k`,
   `kp.y_source`, `kp.s_chord_kick`, `kp.ix_ele_kick`, `kp.gamma2`,
   `kp.beta`).
 
@@ -27,8 +27,8 @@ fields and `s_chord_source` set, and the separation.
   `theta_lk`, `dL`, `s_chord_source` and `floor_s` set, and the
   separation minus `k.dz_particles` [m].
 """
-@inline function ddz_calc_csr(k::CSRKick1, s_chord_source,
-                              geom::CSRGeometry, kp::CSRKickPoint)
+@inline function ddz_calc_csr(k::NamedTuple, s_chord_source,
+                              geom::CSRGeometry, kp::NamedTuple)
   es = geom.ele[k.ix_ele_source]
   bc = geom.bmad_compat
   x = spline_val(es.spline, s_chord_source)
@@ -123,9 +123,11 @@ fields and `s_chord_source` set, and the separation.
 
   # The dL calculation above neglects y_source, so correct for it.
   kp.y_source != 0 && (dL -= L - Lp)
-  k = with_fields(k; L_vec, L, theta_L, theta_sl, theta_lk, dL,
-                  s_chord_source, floor_s = FloorPosition(rs,
-      theta_s))
+  floor_s = (; r = rs, theta = theta_s,
+             s = source_s(geom, k.ix_ele_source, s_chord_source))
+  k = convert(typeof(k), merge(k, (; L_vec, L, theta_L, theta_sl,
+                                   theta_lk, dL, s_chord_source,
+                                   floor_s)))
   # Retardation Ls - βL = dL + L(1 - β). Bmad: L(1 - β) ≈
   # L/(2γ²) (error L/(8γ⁴)); the exact form matches the infinite
   # drifts outside the lattice, so ddz is continuous at the lattice
@@ -178,12 +180,12 @@ the distance past the end). Bmad does not do this; `geom.bmad_compat`
 restores Bmad's behaviour.
 
 # Arguments
-- `k`: work struct (`CSRKick1`) with the start element
+- `k`: work struct (`csr_kick1`) with the start element
   `k.ix_ele_source` and the lag `k.dz_particles` [m]. From
-  `CSRKick1(geom, kp; dz_particles)`, or a previous call's `k` with
-  a new lag (`with_fields`) for a warm start.
+  `csr_kick1(geom, kp; dz_particles)`, or a previous call's `k` with
+  a new lag (`merge`) for a warm start.
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point, from `CSRKickPoint`.
+- `kp`: kick point, from `csr_kick_point`.
 
 # Returns
 - `(k, s_chord_source)`: `k` describing the source (as set by
@@ -192,8 +194,8 @@ restores Bmad's behaviour.
   lattice start or end; for Bmad's round-off branches, the residual
   of `source_at`; 0 for a source beyond the kick element).
 """
-function s_source_calc(k::CSRKick1, geom::CSRGeometry,
-                       kp::CSRKickPoint)
+function s_source_calc(k::NamedTuple, geom::CSRGeometry,
+                       kp::NamedTuple)
   dz = k.dz_particles
   last_step = 0
 
@@ -205,7 +207,7 @@ function s_source_calc(k::CSRKick1, geom::CSRGeometry,
       # A search warm-started here (another lag) may belong inside the
       # lattice: go back and walk.
       if ds_source > 0 && last_step == 0
-        k = with_fields(k; ix_ele_source = 1)
+        k = convert(typeof(k), merge(k, (; ix_ele_source = 1)))
         continue
       end
       return k1, ds_source
@@ -217,7 +219,8 @@ function s_source_calc(k::CSRKick1, geom::CSRGeometry,
       # A search warm-started here (previous lag) may belong inside
       # the lattice: go back and walk.
       if t < 0 && last_step == 0
-        k = with_fields(k; ix_ele_source = length(geom.ele))
+        k = convert(typeof(k),
+                    merge(k, (; ix_ele_source = length(geom.ele))))
         continue
       end
       return k1, t
@@ -245,7 +248,7 @@ function s_source_calc(k::CSRKick1, geom::CSRGeometry,
     if ddz0 < 0 && ddz1 < 0
       last_step == 1 && break
       last_step = -1
-      k = with_fields(k; ix_ele_source = ix - 1)
+      k = convert(typeof(k), merge(k, (; ix_ele_source = ix - 1)))
       continue
     end
 
@@ -256,12 +259,12 @@ function s_source_calc(k::CSRKick1, geom::CSRGeometry,
       # end of the kick element); BeamTracking continues downstream
       # (PLAN.md, V8).
       if ix == kp.ix_ele_kick && (geom.bmad_compat || dz >= 0)
-        return with_fields(k; s_chord_source = 0.0),
-               zero(number_type(k))
+        return convert(typeof(k), merge(k, (; s_chord_source = 0.0))),
+               zero(k.L)
       end
       last_step == -1 && break
       last_step = 1
-      k = with_fields(k; ix_ele_source = ix + 1)
+      k = convert(typeof(k), merge(k, (; ix_ele_source = ix + 1)))
       continue
     end
 
@@ -284,18 +287,18 @@ Source on the infinite drift upstream of the lattice (closed-form
 root; `ds_source < 0` from the lattice start).
 
 # Arguments
-- `k`: work struct (`CSRKick1`) with the lag `k.dz_particles` [m]
+- `k`: work struct (`csr_kick1`) with the lag `k.dz_particles` [m]
   (`k.ix_ele_source` is not read or changed; callers have it 0).
 - `geom`: centroid geometry, from `CSRGeometry` (uses `geom.start`).
-- `kp`: kick point, from `CSRKickPoint`.
+- `kp`: kick point, from `csr_kick_point`.
 
 # Returns
 - `(k, ds_source)`: `k` with the source geometry fields and
   `s_chord_source = ds_source` set, and the source position [m]
   from the lattice start along `geom.start.theta`.
 """
-function upstream_drift_source(k::CSRKick1, geom::CSRGeometry,
-                               kp::CSRKickPoint)
+function upstream_drift_source(k::NamedTuple, geom::CSRGeometry,
+                               kp::NamedTuple)
   dz = k.dz_particles
   beta2 = kp.beta^2
   fk = kp.floor_k
@@ -322,12 +325,14 @@ function upstream_drift_source(k::CSRKick1, geom::CSRGeometry,
   L_vec = fk.r - rs
   L = sqrt(L_vec[1]^2 + L_vec[2]^2 + L_vec[3]^2)
   theta_L = atan(L_vec[1], L_vec[3])
-  k = with_fields(k; floor_s = FloorPosition(rs, f0.theta), L_vec, L,
+  floor_s = (; r = rs, theta = f0.theta,
+             s = source_s(geom, 0, ds_source))
+  k = convert(typeof(k), merge(k, (; floor_s, L_vec, L,
                   dL = Lsz0 - ds_source - L,   # ds_source is negative
                   theta_L, theta_sl = f0.theta - theta_L,
                   theta_lk = theta_L - (spline_d1(ek.spline,
       kp.s_chord_kick) + ek.theta_chord),
-                  s_chord_source = ds_source)
+                  s_chord_source = ds_source)))
   return k, ds_source
 end
 
@@ -340,18 +345,18 @@ past the end. Exact retardation `Ls - βL = dz` with `Ls = -(Lke +
 t)`.
 
 # Arguments
-- `k`: work struct (`CSRKick1`) with the lag `k.dz_particles` [m]
+- `k`: work struct (`csr_kick1`) with the lag `k.dz_particles` [m]
   (`k.ix_ele_source` is not read or changed).
 - `geom`: centroid geometry, from `CSRGeometry` (uses
   `geom.ele[end].floor1`).
-- `kp`: kick point, from `CSRKickPoint`.
+- `kp`: kick point, from `csr_kick_point`.
 
 # Returns
 - `(k, t)`: `k` with the source geometry fields and
   `s_chord_source = t` set, and `t` [m].
 """
-function downstream_drift_source(k::CSRKick1, geom::CSRGeometry,
-                                 kp::CSRKickPoint)
+function downstream_drift_source(k::NamedTuple, geom::CSRGeometry,
+                                 kp::NamedTuple)
   dz = k.dz_particles
   beta2 = kp.beta^2
   fk = kp.floor_k
@@ -377,12 +382,14 @@ function downstream_drift_source(k::CSRKick1, geom::CSRGeometry,
   L_vec = fk.r - rs
   L = sqrt(L_vec[1]^2 + L_vec[2]^2 + L_vec[3]^2)
   theta_L = atan(L_vec[1], L_vec[3])
-  k = with_fields(k; floor_s = FloorPosition(rs, fe.theta), L_vec, L,
+  floor_s = (; r = rs, theta = fe.theta,
+             s = source_s(geom, length(geom.ele) + 1, t))
+  k = convert(typeof(k), merge(k, (; floor_s, L_vec, L,
                   dL = -(Lke + t) - L, theta_L,
                   theta_sl = modulo2(fe.theta - theta_L, pi / 2),
                   theta_lk = modulo2(theta_L - (spline_d1(ek.spline,
       kp.s_chord_kick) + ek.theta_chord), pi / 2),
-                  s_chord_source = t)
+                  s_chord_source = t)))
   return k, t
 end
 
@@ -402,10 +409,10 @@ the ddz value, not a position; csr_and_space_charge_mod.f90:952).
 - `(k, r)`: `k` with `s_chord_source = r`, and the residual `r` [m]
   of `ddz_calc_csr` at `s`.
 """
-@inline function source_at(k::CSRKick1, s, geom::CSRGeometry,
-                           kp::CSRKickPoint)
+@inline function source_at(k::NamedTuple, s, geom::CSRGeometry,
+                           kp::NamedTuple)
   k, r = ddz_calc_csr(k, s, geom, kp)
-  return with_fields(k; s_chord_source = r), r
+  return convert(typeof(k), merge(k, (; s_chord_source = r))), r
 end
 
 """
@@ -419,7 +426,7 @@ then returns without evaluating there). BeamTracking evaluates at the root
 unless compat (docs, "Physics decisions", V7).
 
 # Arguments
-- `k`: work struct (`CSRKick1`) with the source element
+- `k`: work struct (`csr_kick1`) with the source element
   `k.ix_ele_source` and the lag `k.dz_particles` [m].
 - `s_root`: root [m] along the element's chord, from `zbrent`
   (`s_source_calc`).
@@ -431,8 +438,8 @@ unless compat (docs, "Physics decisions", V7).
   `s_chord_source = s_source`, and the root [m] in the number type
   promoted from `s_root` and the separation.
 """
-@inline function root_source(k::CSRKick1, s_root, s_last,
-                             geom::CSRGeometry, kp::CSRKickPoint)
+@inline function root_source(k::NamedTuple, s_root, s_last,
+                             geom::CSRGeometry, kp::NamedTuple)
   k, ddz_root = ddz_calc_csr(k, s_root, geom, kp)
   # Mixed precision: zbrent's root can have another type than ddz
   # (e.g. a Float64 root from the 0.0 end of the bracket for a
@@ -445,5 +452,6 @@ unless compat (docs, "Physics decisions", V7).
                         (geom.bmad_compat ? s_last : s_root) +
                         (s_source - s_root), geom, kp)
   end
-  return with_fields(k; s_chord_source = s_source), s_source
+  return convert(typeof(k), merge(k, (; s_chord_source = s_source))),
+         s_source
 end

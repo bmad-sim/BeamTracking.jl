@@ -16,10 +16,10 @@ coordinate (docs, "Physics decisions", V3).
 
 # Arguments
 - `s_ref`: reference position [m] from the entrance of the element
-  (e.g. `s_kick` in `CSRKickPoint`).
+  (e.g. `s_kick` in `csr_kick_point`).
 - `e`: the element's centroid geometry, `geom.ele[i]` of a
   `CSRGeometry`.
-- `bmad_compat`: `CSRKickPoint` passes `geom.bmad_compat`.
+- `bmad_compat`: `csr_kick_point` passes `geom.bmad_compat`.
 
 # Returns
 - chord coordinate [m] in element `e` at `s_ref`.
@@ -66,7 +66,7 @@ function s_ref_to_s_chord(s_ref, e::CSRElementInfo;
 end
 
 """
-    chord_normal_offset(u, e::CSRElementInfo, ref::FloorPosition)
+    chord_normal_offset(u, e::CSRElementInfo, ref::NamedTuple)
 
 Distance along the reference direction of motion at `ref` from `ref`
 to the centroid spline point at chord coordinate `u` (zero where the
@@ -81,7 +81,7 @@ spline crosses the reference normal plane).
 # Returns
 - signed distance [m].
 """
-function chord_normal_offset(u, e::CSRElementInfo, ref::FloorPosition)
+function chord_normal_offset(u, e::CSRElementInfo, ref::NamedTuple)
   x = spline_val(e.spline, u)
   dr = (e.floor0.r - ref.r) + u * z_axis(e.theta_chord) + x *
       x_axis(e.theta_chord)
@@ -95,7 +95,7 @@ upstream drift, `n + 1`: downstream drift).
 - `geom`: centroid geometry, from `CSRGeometry`; `n =
   length(geom.ele)`.
 - `ix_ele_source`: source element, `k.ix_ele_source` of the
-  `CSRKick1` from `s_source_calc`.
+  `csr_kick1` from `s_source_calc`.
 - `s_chord`: source position [m] from `s_source_calc`: along the
   element's chord, or on a drift the distance from the lattice start
   (negative) or past the lattice end.

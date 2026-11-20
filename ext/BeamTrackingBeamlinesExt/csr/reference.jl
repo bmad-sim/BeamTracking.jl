@@ -140,7 +140,7 @@ Errors if `pz` has an `Integer` element type (before any kick).
   `csr_kick!`; the tables and kick are `Float64` arrays.
 
 # Returns
-- `CSRStepResult`, as `csr_kick!`.
+- named tuple of per-bin diagnostics, as `csr_kick!`.
 """
 function csr_kick_reference!(pz::AbstractVector, z::AbstractVector,
                              q::AbstractVector,
@@ -168,17 +168,17 @@ function csr_kick_reference!(pz::AbstractVector, z::AbstractVector,
   actual_track_step = ds_step * (e.L_chord / e.L)
 
   bins = csr_bin_particles_reference(z, q, alive, params)
-  kp = CSRKickPoint(geom, ix_ele_kick, s_kick, gamma; kick_factor)
+  kp = csr_kick_point(geom, ix_ele_kick, s_kick, gamma; kick_factor)
 
   # Kick table for lags i*dz, i = 1:n_bin. Each search starts in the
   # element where the previous one ended.
   I_int = zeros(n_bin)
   I_csr = zeros(n_bin)
   s_source = zeros(n_bin)
-  k = CSRKick1(; ix_ele_source = ix_ele_kick)
+  k = csr_kick1(Float64; ix_ele_source = ix_ele_kick)
   for i in 1:n_bin
-    k, s_chord = s_source_calc(with_fields(k;
-        dz_particles = i * bins.dz), geom, kp)
+    k = convert(typeof(k), merge(k, (; dz_particles = i * bins.dz)))
+    k, s_chord = s_source_calc(k, geom, kp)
     k = I_csr_calc(k, i, bins.dz, geom, kp, i == 1 ? 0.0 : I_csr[i-1])
     I_csr[i] = k.I_csr
     I_int[i] = k.I_int_csr
@@ -187,7 +187,7 @@ function csr_kick_reference!(pz::AbstractVector, z::AbstractVector,
   # Bins i ≥ 2 by quadrature (one warm-started walk) instead of the
   # trapezoid
   if params.all_bin_quadrature && !params.bmad_compat
-    k = CSRKick1(; ix_ele_source = ix_ele_kick)
+    k = csr_kick1(Float64; ix_ele_source = ix_ele_kick)
     for i in 2:n_bin
       k, I_int[i] = I_csr_quadrature(k, (i - 1) * bins.dz,
                                      i * bins.dz, geom, kp,
@@ -204,15 +204,15 @@ function csr_kick_reference!(pz::AbstractVector, z::AbstractVector,
   # Image charges: lags -n_bin:n_bin, one warm-started walk; kick(i)
   # += coef Σ_j image(i - j) charge(j)
   for ns in 1:params.n_shield_images
-    kp_ns = CSRKickPoint(geom, ix_ele_kick, s_kick, gamma;
+    kp_ns = csr_kick_point(geom, ix_ele_kick, s_kick, gamma;
                          y_source = ns * params.beam_chamber_height,
                          kick_factor = (-1)^ns * 2 *
                          image_layer_weight(ns, params) * kick_factor)
     image = zeros(2n_bin + 1)
-    k = CSRKick1(; ix_ele_source = ix_ele_kick)
+    k = csr_kick1(Float64; ix_ele_source = ix_ele_kick)
     for i in -n_bin:n_bin
-      k, _ = s_source_calc(with_fields(k; dz_particles = i * bins.dz),
-                           geom, kp_ns)
+      k = convert(typeof(k), merge(k, (; dz_particles = i * bins.dz)))
+      k, _ = s_source_calc(k, geom, kp_ns)
       image[i+n_bin+1] = image_charge_kick(k, geom, kp_ns)
     end
     # Default: hat-weighted bin integral of the kernel (moments over
@@ -241,6 +241,8 @@ function csr_kick_reference!(pz::AbstractVector, z::AbstractVector,
   csr_apply_kicks_reference!(pz, z, alive, bins, kick)
 
   ds_kick = kick_factor * actual_track_step
-  return CSRStepResult(bins.z_center, bins.charge ./ bins.dz,
-                       kick ./ ds_kick, I_csr ./ ds_kick, s_source)
+  return (; z_center = bins.z_center,
+          charge_per_meter = bins.charge ./ bins.dz,
+          kick_per_meter = kick ./ ds_kick,
+          I_csr_per_meter = I_csr ./ ds_kick, s_source)
 end

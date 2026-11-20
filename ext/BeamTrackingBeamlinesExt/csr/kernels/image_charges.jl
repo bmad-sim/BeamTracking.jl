@@ -14,26 +14,26 @@ on the infinite drifts outside the lattice). `1 − N⋅β′ ≈
 (from `N − t`, `t` the source's direction; D43), in both modes.
 
 # Arguments
-- `k`: work struct (`CSRKick1`) describing the source (uses
+- `k`: work struct (`csr_kick1`) describing the source (uses
   `ix_ele_source`, `s_chord_source`, `floor_s`, `L`), from
   `s_source_calc`.
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point of an image layer, from `CSRKickPoint` with
+- `kp`: kick point of an image layer, from `csr_kick_point` with
   `y_source ≠ 0` and the layer's `kick_factor`.
 
 # Returns
 - the field described above (including `kp.kick_factor`), in the
   promoted number type of `k`, `geom` and `kp`.
 """
-function image_charge_kick(k::CSRKick1, geom::CSRGeometry,
-                           kp::CSRKickPoint)
+function image_charge_kick(k::NamedTuple, geom::CSRGeometry,
+                           kp::NamedTuple)
   ix = k.ix_ele_source
   if 1 <= ix <= length(geom.ele)
     sp = geom.ele[ix].spline
     g_bend = -spline_d2(sp, k.s_chord_source) / sqrt(1 + spline_d1(sp,
         k.s_chord_source)^2)^3
   else
-    g_bend = zero(promote_type(number_type(geom), number_type(k)))
+    g_bend = zero(promote_type(eltype(geom.start.r), typeof(k.L)))
   end
   theta = k.floor_s.theta
   # Direction of motion at the source point
@@ -77,7 +77,7 @@ within a block as csr_wake_kernel!.
 - `s_source`: vector of the same length (modified): reference s [m]
   of each lag's source (`source_s`).
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point with `kp.y_source ≠ 0`, from `CSRKickPoint`.
+- `kp`: kick point with `kp.y_source ≠ 0`, from `csr_kick_point`.
 - `dz`: bin width [m]; lag `i` is `i * dz`.
 - `n_lag`: lags per work item (`csr_image_table`: `cld(2n_bin + 1,
   n_block)`).
@@ -86,10 +86,11 @@ within a block as csr_wake_kernel!.
                                    n_lag)
   b = @index(Global)
   n_bin = (length(image) - 1) ÷ 2
-  k = CSRKick1(geom, kp)
+  k = csr_kick1(geom, kp)
   for j in (b - 1) * n_lag + 1:min(b * n_lag, length(image))
-    k, s_chord = s_source_calc(with_fields(k;
-        dz_particles = (j - n_bin - 1) * dz), geom, kp)
+    k = convert(typeof(k),
+                merge(k, (; dz_particles = (j - n_bin - 1) * dz)))
+    k, s_chord = s_source_calc(k, geom, kp)
     @inbounds begin
       image[j] = image_charge_kick(k, geom, kp)
       s_source[j] = source_s(geom, k.ix_ele_source, s_chord)
@@ -104,19 +105,20 @@ Image kick at lag u (the source search starts from the element in
 `k`), and the work struct after the search.
 
 # Arguments
-- `k`: work struct (`CSRKick1`) whose `ix_ele_source` starts the
-  search, from `CSRKick1(geom, kp)` or a previous call.
+- `k`: work struct (`csr_kick1`) whose `ix_ele_source` starts the
+  search, from `csr_kick1(geom, kp)` or a previous call.
 - `u`: lag [m] (any sign).
 - `geom`: centroid geometry, from `CSRGeometry`.
-- `kp`: kick point with `kp.y_source ≠ 0`, from `CSRKickPoint`.
+- `kp`: kick point with `kp.y_source ≠ 0`, from `csr_kick_point`.
 
 # Returns
 - `(k, K)`: the work struct describing the source, and
   `K = image_charge_kick(k, geom, kp)`.
 """
-function image_kernel_at(k::CSRKick1, u, geom::CSRGeometry,
-                         kp::CSRKickPoint)
-  k, _ = s_source_calc(with_fields(k; dz_particles = u), geom, kp)
+function image_kernel_at(k::NamedTuple, u, geom::CSRGeometry,
+                         kp::NamedTuple)
+  k = convert(typeof(k), merge(k, (; dz_particles = u)))
+  k, _ = s_source_calc(k, geom, kp)
   return k, image_charge_kick(k, geom, kp)
 end
 
@@ -131,7 +133,7 @@ search). Each accepted interval `[a, b]` contributes Boole's rule on
 its 5 nodes.
 
 # Arguments
-- `k`: work struct (`CSRKick1`), warm start of the source searches.
+- `k`: work struct (`csr_kick1`), warm start of the source searches.
 - `geom`, `kp`: as in `image_kernel_at`.
 - `a`, `b`: interval ends [m] in lag `u`.
 - `fa`, `fm`, `fb`: kernel values at `a`, `(a + b)/2`, `b` (from
@@ -199,8 +201,8 @@ first Simpson nodes is not missed (on a drift the kernel peaks at |u|
 = y/(√2 γ)).
 
 # Arguments
-- `k`: work struct (`CSRKick1`), warm start of the source searches,
-  from `CSRKick1(geom, kp)` or a previous call.
+- `k`: work struct (`csr_kick1`), warm start of the source searches,
+  from `csr_kick1(geom, kp)` or a previous call.
 - `geom`, `kp`: as in `image_kernel_at`.
 - `m`: integer lag-interval index (callers: `-n_bin-1:n_bin`).
 - `dz`: bin width [m].
@@ -216,7 +218,7 @@ function image_interval_moments(k, geom, kp, m, dz, tol, u_min)
   a = m * dz
   if m == 0 || m == -1
     sgn = m == 0 ? 1 : -1
-    acc = zero(SVector{2,number_type(k)})
+    acc = zero(SVector{2,typeof(k.L)})
     x = dz
     while x / 2 > u_min
       lo, hi = minmax(sgn * x / 2, sgn * x)
@@ -254,7 +256,7 @@ blocks of `n_int` consecutive intervals.
                                        u_min, n_int)
   b = @index(Global)
   n_bin = (length(rise) - 2) ÷ 2
-  k = CSRKick1(geom, kp)
+  k = csr_kick1(geom, kp)
   for j in (b - 1) * n_int + 1:min(b * n_int, length(rise))
     k, mom = image_interval_moments(k, geom, kp, j - n_bin - 2, dz,
                                     tol, u_min)

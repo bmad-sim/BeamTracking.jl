@@ -57,6 +57,6 @@ Dot product of two 3-vectors (indexable).
 
 # Arguments
 - `a`, `b`: 3-vectors, indexed `1:3` (e.g. `SVector`s from
-  `x_axis`, `z_axis`, or `FloorPosition` `r` differences).
+  `x_axis`, `z_axis`, or floor position `r` differences).
 """
 dot3(a, b) = a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
