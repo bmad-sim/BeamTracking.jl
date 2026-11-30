@@ -562,6 +562,9 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   1.11+) rebuilds bits values from registers; the leaves of `teval` and `beval` go through it, so 
   per-particle time and batch evaluation are safe with explicit SIMD. **Any new code that builds a 
   tuple of per-particle `Vec`s together with scalars from kernel arguments must do the same.** 
+  `RefState`'s `beval` copied `step0` and `n_steps` (Ints) directly: x86-64 CI segfaulted in
+  `batch_test.jl` on Julia 1.10 (Linux and Windows, AVX2; not under Rosetta, which has no AVX);
+  they now go through `_reg` too (Nov 30 2026).
   Base-only reproducer: `consume((x::NTuple{4,VecElement{Float64}}, args[2], args[3]))` in a 
   `@noinline` function with `args::NTuple{3,Float64}`; `code_native` on x86 shows 
   `movaps xmm0, [rdi + 8]`, and `movups` with the fields `bitcast` (as `_reg` does).
