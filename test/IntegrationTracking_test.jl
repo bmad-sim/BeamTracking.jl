@@ -15,8 +15,6 @@
       L = T(2)
       k1 = T(0.1) 
       tilt = T(pi/4)
-      w = rot_quaternion(0,0,-tilt)
-      w_inv = inv_rot_quaternion(0,0,-tilt)
       mm = SA[2]
       kn = SA[k1*cos(-2*tilt)]
       ks = SA[k1*sin(-2*tilt)]
@@ -26,7 +24,7 @@
       tilde_m = mc2/p0c
       gamsqr_0 = 1 + 1/tilde_m^2
       beta_0 = 1/sqrt(1 + tilde_m^2)
-      return T(0), nothing, beta_0, gamsqr_0, tilde_m, a, w, w_inv, k1, mm, kn, ks, L
+      return T(0), nothing, beta_0, gamsqr_0, tilde_m, a, kn[1], ks[1], mm, kn, ks, L
     end
 
     function dk_args(::Type{T}) where {T}

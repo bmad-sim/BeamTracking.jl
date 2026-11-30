@@ -37,10 +37,12 @@
        eltype(ks) <: PreParameter ? PreParameter : eltype(ks)
   Kn1::TN = zero(kn[1])
   Ks1::TS = zero(ks[1])
-  k1::TN = zero(kn[1])
-  tilt1::TN = zero(kn[1])
   Kn2::Union{Nothing,eltype(kn)} = nothing
   Ks2::Union{Nothing,eltype(ks)} = nothing
+  # An upright quadrupole (no skew quadrupole strength, also not from a tilt) is tracked plane by
+  # plane, else with the coupled solution (decided as no_skew_dipole does, so that prepared and
+  # plain tracking agree for strengths that are PreParameters)
+  upright = true
   for j in 1:length(mm)
     if mm[j] == 1
       Kn0 = kn[j]
@@ -48,23 +50,21 @@
     elseif mm[j] == 2
       Kn1 = kn[j]
       Ks1 = ks[j]
-      k1 = sqrt(Kn1^2 + Ks1^2)
-      tilt1 = atan2(Ks1, Kn1) / 2
+      bm = ele.bmultipoleparams
+      upright = exactly_zero(Ks1) ||
+                (exactly_zero(getfield(bm, :s)[j]) && exactly_zero(getfield(bm, :tilt)[j]))
     elseif mm[j] == 3
       Kn2 = kn[j]
       Ks2 = ks[j]
     end
   end
-  if tilt1 == 0
-    w1 = nothing
-    w1_inv = nothing
-  else
-    w1 = rot_quaternion(0, 0, tilt1)
-    w1_inv = inv_rot_quaternion(0, 0, tilt1)
-  end
   edge_params = (a, tilde_m, nothing, Kn0, Ks0, Kn1, Ks1, Kn2, Ks2)
-  params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, w1, w1_inv, k1, mm, kn, ks)
   photon_params = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
-  
-  return push(kc, integration_launcher(BeamTracking.mkm_quadrupole!, params, photon_params, edge_params, tm, ele.universalparams))
+  if upright
+    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, Kn1, nothing, mm, kn, ks)
+    return push(kc, integration_launcher(BeamTracking.mkm_quadrupole!, params, photon_params, edge_params, tm, ele.universalparams))
+  else
+    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, Kn1, Ks1, mm, kn, ks)
+    return push(kc, integration_launcher(BeamTracking.mkm_quadrupole!, params, photon_params, edge_params, tm, ele.universalparams))
+  end
 end

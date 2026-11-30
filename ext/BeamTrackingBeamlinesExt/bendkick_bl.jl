@@ -25,8 +25,8 @@
     tm_new = @set tm.order = 2
     g = ele.bendparams.g_ref
     ntilt = -ele.bendparams.tilt_ref
-    w = ntilt == 0 ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = ntilt == 0 ? nothing : inv_rot_quaternion(0, 0, ntilt)
+    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
+    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
     params = (nothing, tilde_m, beta_0, a, g, w, w_inv, 0, SA[0], SA[0], SA[0])
     return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, nothing, nothing, tm_new, ele.universalparams))
   end
@@ -46,11 +46,12 @@
   tm_new = (has_dipole && length(mm) == 1 && isnothing(radiation_params) && !fluctuations) ? (@set tm.order = 2) : tm
 
   if isnothing(ele.bendparams)
-    # Use straight magnet fringe field model AND obtain "tilt_ref" from tilt0, Kn0, Ks0:
-    Kn0 = has_dipole ? sqrt(kn[1]^2 + ks[1]^2) : zero(kn[1]) # In body frame dipole strength
+    # Straight magnet fringe field model. A normal dipole (of either sign) is tracked as it is:
+    # exact_bend! takes any sign of Kn0. A skew one in the frame of its field ("tilt_ref" from
+    # Kn0, Ks0), which is not exact for every angle (sin(π) ≠ 0 would couple the planes of a
+    # negative normal dipole) and not analytic at zero field (sqrt, atan2)
     kn0 = has_dipole ? kn[1] : zero(kn[1]) # normal/skew strengths for straight magnet fringe calc
     ks0 = has_dipole ? ks[1] : zero(ks[1])
-    tilt0 = has_dipole ? atan(ks[1], kn[1]) : zero(kn[1])
     Kn1::Union{Nothing,eltype(kn)} = nothing
     Ks1::Union{Nothing,eltype(ks)} = nothing
     Kn2::Union{Nothing,eltype(kn)} = nothing
@@ -64,23 +65,30 @@
         Ks2 = ks[j]
       end
     end
-    w = tilt0 == 0 ? nothing : rot_quaternion(0, 0, tilt0)
-    w_inv = tilt0 == 0 ? nothing : inv_rot_quaternion(0, 0, tilt0)
     edge_params = (a, tilde_m, nothing, kn0, ks0, Kn1, Ks1, Kn2, Ks2)
-    # Strengths in the dipole frame (rotated by w), rotated as get_strengths does for a tilt
-    knr = @. kn*cos(mm*tilt0) + ks*sin(mm*tilt0)
-    ksr = @. -kn*sin(mm*tilt0) + ks*cos(mm*tilt0)
-    params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, knr, ksr)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
-    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+    if !has_dipole || no_skew_dipole(ele.bmultipoleparams, ks)
+      params = (radiation_params, tilde_m, beta_0, a, 0, nothing, nothing, kn0, mm, kn, ks)
+      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+    else
+      Kn0 = sqrt(kn[1]^2 + ks[1]^2) # In body frame dipole strength
+      tilt0 = atan2(ks[1], kn[1])
+      w = exactly_zero(tilt0) ? nothing : rot_quaternion(0, 0, tilt0)
+      w_inv = exactly_zero(tilt0) ? nothing : inv_rot_quaternion(0, 0, tilt0)
+      # Strengths in the dipole frame (rotated by w), rotated as get_strengths does for a tilt
+      knr = @. kn*cos(mm*tilt0) + ks*sin(mm*tilt0)
+      ksr = @. -kn*sin(mm*tilt0) + ks*cos(mm*tilt0)
+      params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, knr, ksr)
+      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+    end
   else
     g = ele.bendparams.g_ref
     ntilt = -ele.bendparams.tilt_ref
     !has_dipole || no_skew_dipole(ele.bmultipoleparams, ks) || error("BendKick is not currently compatible in an element with both BendParams and a skew dipole multipole")
     has_dipole && length(mm) == 1 || @warn "Straight multipoles are being used in a curved reference system. Maxwell's equations in free space are not satisfied." maxlog=1
     Kn0 = has_dipole ? kn[1] : zero(kn[1])
-    w = ntilt == 0 ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = ntilt == 0 ? nothing : inv_rot_quaternion(0, 0, ntilt)
+    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
+    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
     edge_params = (a, tilde_m, beta_0, Kn0, w, w_inv, ele.bendparams.e1, ele.bendparams.e2)
     params = (radiation_params, tilde_m, beta_0, a, g, w, w_inv, Kn0, mm, kn, ks)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, w, w_inv, mm, kn, ks) : nothing
