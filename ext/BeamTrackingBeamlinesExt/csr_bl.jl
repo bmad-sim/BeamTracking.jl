@@ -21,18 +21,20 @@ Kick table of one slice for the bunch as it is now: the bins and the
 `s0` from the element entrance, with γ from `bunch.p_over_q_ref`),
 or, for a replay, those recorded. Calls `settings.diagnostics` and
 appends to `settings.record`. In the number type of the scalar `z`
-coordinates. Errors if the bunch has another number of particles
-than at `csr_setup`, or a live particle lies outside the table.
+coordinates, on their device. Errors if the bunch has another number
+of particles than at `csr_setup`, or a live particle lies outside the
+table.
 
 # Arguments
 - `bunch`: the `Bunch` at the slice entrance.
-- `c`: `(; st, ix, k, n_slices)`: `st` from `csr_setup`, the element
-  index, the slice number and the number of slices.
+- `c`: `(; st, ix, k, n_slices)`: `st` from `csr_setup` (or a `Ref`
+  of it, `csr_state`), the element index, the slice number and the
+  number of slices.
 - `s0`: slice entrance [m] from the element entrance.
 - `L_slice`: slice length [m].
 """
 function csr_table(bunch, c, s0, L_slice)
-  st = c.st
+  st = csr_state(c.st)
   s = st.settings
   v = bunch.coords.v
   size(v, 1) == length(st.q) || error("CSRSettings: the bunch has " *
@@ -60,9 +62,15 @@ function csr_table(bunch, c, s0, L_slice)
   n == 0 || error("CSRSettings: $n live particle(s) outside the " *
     "bin range of the kick in element $(c.ix)")
   T = eltype(zs)
-  return (convert(Vector{T}, bins.z_center),
-          convert(Vector{T}, kick), T(bins.dz))
+  return (csr_table_array(zs, T, bins.z_center),
+          csr_table_array(zs, T, kick), T(bins.dz))
 end
+
+# A table column in the number type T of the particles zs, on their
+# device
+csr_table_array(zs, T, x) = get_backend(zs) isa CPU ?
+  convert(Vector{T}, x) :
+  copyto!(similar(zs, T, length(x)), convert(Vector{T}, Array(x)))
 
 # Δpz of one particle at the scalar value of z, and whether it is
 # inside the table: the arithmetic of _csr_apply_kicks_kernel!

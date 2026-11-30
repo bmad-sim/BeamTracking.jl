@@ -1,6 +1,6 @@
 # CSR during tracking: track!(bunch, bl; csr) and prepare(bunch, bl;
 # csr) (the kick in the kernel chain, csr_bl.jl). Ported in part from
-# CSR.jl's effect_test.jl; the rest is stage 3.
+# CSR.jl's effect_test.jl; more cases in track_cases_test.jl.
 
 const TR_E = Species("electron")
 
@@ -9,14 +9,14 @@ tr_pq(gamma) = Beamlines.E_to_R(TR_E, gamma * massof(TR_E))
 
 # Line bunch: n particles on a z grid over ±6σ, Gaussian weights for a
 # total charge Q [C], all at x (and px = 0)
-function tr_line_bunch(sigma, Q, n, pq; x = 0.0)
+function tr_line_bunch(sigma, Q, n, pq; x = 0.0, species = TR_E)
   z = collect(range(-6sigma, 6sigma; length = n))
   w = gaussian.(z, sigma)
   w .*= (Q / E_CHARGE) / sum(w)
   v = zeros(n, 6)
   v[:, 1] .= x
   v[:, 5] .= z
-  return Bunch(v, nothing, w; species = TR_E, p_over_q_ref = pq)
+  return Bunch(v, nothing, w; species, p_over_q_ref = pq)
 end
 
 tr_beamline(line, pq) =
@@ -221,20 +221,5 @@ tr_gamma(b) = Beamlines.R_to_E(TR_E, b.p_over_q_ref) / massof(TR_E)
     track!(b, tr_beamline(mk(1), pq); notify = false,
            csr = CSRSettings(; n_bin = 40, record = rec))
     @test [(p.ix, p.k) for p in rec] == [(1, 1), (2, 1), (2, 2)]
-  end
-
-  @testset "Errors" begin
-    pq = tr_pq(100)
-    params = CSRSettings(; n_bin = 40)
-    b = tr_line_bunch(1e-3, 1e-9, 201, pq)
-    bl = tr_beamline([SBend(L = 0.3, g_ref = 1.0, Kn0 = 1.0,
-                            tilt_ref = pi / 2)], pq)
-    @test_throws ErrorException track!(b, bl; notify = false,
-                                       csr = params)
-    # Fewer live particles than bins
-    b = tr_line_bunch(1e-3, 1e-9, 21, pq)
-    bl = tr_beamline([SBend(L = 0.3, g_ref = 1.0, Kn0 = 1.0)], pq)
-    @test_throws ErrorException track!(b, bl; notify = false,
-                                       csr = params)
   end
 end

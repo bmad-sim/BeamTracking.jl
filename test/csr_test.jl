@@ -19,4 +19,5 @@ include("csr/utils.jl")
   include("csr/type_stability_test.jl")
   include("csr/review_fixes_test.jl")
   include("csr/track_test.jl")
+  include("csr/track_cases_test.jl")
 end

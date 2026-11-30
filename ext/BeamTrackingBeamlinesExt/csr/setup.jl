@@ -49,28 +49,27 @@ end
     macro_weights(bunch)
 
 Real particles per macroparticle as a vector (`weight = nothing`
-means 1).
+means 1), on the host.
 """
 function macro_weights(bunch)
   wt = bunch.coords.weight
   N = size(bunch.coords.v, 1)
   isnothing(wt) && return ones(N)
   wt isa Number && return fill(float(wt), N)
-  return collect(float.(wt))
+  return Array(float.(wt))
 end
 
 """
-    bunch_centroid(bunch, w, alive)
+    bunch_centroid(v, w, alive)
 
 Charge-weighted mean of the live particles' coordinates.
 
 # Arguments
-- `bunch`: the `Bunch`.
+- `v`: the coordinates (a host array, rows are particles).
 - `w`: weights (`macro_weights`).
-- `alive`: live-particle mask.
+- `alive`: live-particle mask (a host array).
 """
-function bunch_centroid(bunch, w, alive)
-  v = bunch.coords.v
+function bunch_centroid(v, w, alive)
   wa = w .* alive
   Beamlines.scalarize(sum(wa)) > 0 ||
     error("CSRSettings: no live particles")
@@ -81,12 +80,13 @@ end
     centroid_bunch(bunch, c0)
 
 Single-particle bunch at `c0` for the centroid orbit, with the
-species, reference and weight type of `bunch` (weight 1).
+species, reference and weight number type of `bunch` (weight 1), on
+the host (also for a bunch on a GPU: one particle).
 """
 function centroid_bunch(bunch, c0)
   wt = bunch.coords.weight
   w1 = isnothing(wt) ? nothing : wt isa Number ? one(wt) :
-       fill!(similar(wt, 1), one(eltype(wt)))
+       fill(one(eltype(wt)), 1)
   return Bunch(reshape(c0, 1, 6), nothing, w1;
                species = bunch.species,
                p_over_q_ref = bunch.p_over_q_ref,
@@ -100,29 +100,36 @@ Reference survey of `bl.line` (with patches), centroid orbit (one
 particle tracked element by element without CSR, with the keywords
 `kwargs` of the tracking call), `CSRGeometry` and macroparticle
 charges. Called once per `track!(bunch, bl; csr)` or
-`prepare(bunch, bl; csr)` call, after the reference is resolved.
-Empties `settings.record`. Errors if the centroid particle is lost.
+`prepare(bunch, bl; csr)` call, after the reference is resolved, and
+by prepared tracking at each call when the reference energy depends
+on time (`CSRSetupAtCall`). Empties `settings.record` (unless
+`empty_record = false`). Errors if the centroid particle is lost.
 
 # Arguments
 - `settings`: the `CSRSettings` of the call.
 - `bunch`: the `Bunch` tracked (or prepared for).
 - `bl`: the `Beamline`.
+- `empty_record`: whether to empty `settings.record` (`false` when
+  prepared tracking rebuilds the setup at a call: the record keeps
+  the points of earlier calls, decision 62).
 - `kwargs`: keywords of the tracking call, passed on to the
   centroid's `track!` (decision 40).
 
 # Returns
 - `(; settings, geom, q, first_bend, replay_ix)`: the settings, the
-  `CSRGeometry`, the charges [C] per macroparticle, the index of the
+  `CSRGeometry`, the charges [C] per macroparticle (on the device of
+  the particles, `to_backend`), the index of the
   first bending element (`length(bl.line) + 1` if none) and, with
   `settings.replay`, a `Dict` from `(ix, k)` to the index of that
   kick in `settings.replay` (`nothing` otherwise).
 """
 function csr_setup(settings::CSRSettings, bunch::Bunch, bl::Beamline;
-                   kwargs...)
+                   empty_record::Bool = true, kwargs...)
   line = bl.line
   context = bl.context
   n = length(line)
-  isnothing(settings.record) || empty!(settings.record)
+  empty_record && !isnothing(settings.record) &&
+    empty!(settings.record)
 
   # Reference geometry
   L = Vector{Float64}(undef, n)
@@ -141,10 +148,11 @@ function csr_setup(settings::CSRSettings, bunch::Bunch, bl::Beamline;
   first_bend = something(findfirst(!iszero, g), n + 1)
 
   # Centroid orbit (no CSR)
+  # (host arrays, also for a bunch on a GPU)
   w = macro_weights(bunch)
-  alive = bunch.coords.state .== BeamTracking.STATE_ALIVE
+  alive = Array(bunch.coords.state) .== BeamTracking.STATE_ALIVE
   cs = settings.centroid_start
-  c0 = isnothing(cs) ? bunch_centroid(bunch, w, alive) :
+  c0 = isnothing(cs) ? bunch_centroid(Array(bunch.coords.v), w, alive) :
        collect(float.(cs))
   Tc = promote_type(eltype(bunch.coords.v), eltype(c0))
   eltype(c0) == Tc || (c0 = convert(Vector{Tc}, c0))
@@ -159,8 +167,9 @@ function csr_setup(settings::CSRSettings, bunch::Bunch, bl::Beamline;
   end
   geom = CSRGeometry(L, g, ref_exit, centroid;
                      bmad_compat = settings.bmad_compat)
-  q = Beamlines.scalarize.(w) .*
-      abs(chargeof(bunch.species; C = true))
+  # (on the device of the particles, for the binning)
+  q = to_backend(get_backend(bunch.coords.v), Beamlines.scalarize.(w) .*
+                 abs(chargeof(bunch.species; C = true)))
   rp = settings.replay
   replay_ix = isnothing(rp) ? nothing :
     Dict{Tuple{Int,Int},Int}((p.ix, p.k) => i
@@ -172,14 +181,14 @@ end
 """
     csr_kicked(st, ele, tm, ix, k, n_slices, L_slice) -> Bool
 
-Whether slice `k` of element `ix` gets a CSR kick (decision 36):
+Whether slice `k` of element `ix` gets a CSR kick:
 nonzero length, a bend or after the first bend of the line, not
 tracked with `SaganCavity`, `settings.on(ele)` and, for a replay, a
 recorded kick there (an error if it was recorded with another number
 of slices).
 
 # Arguments
-- `st`: from `csr_setup`.
+- `st`: from `csr_setup` (or a `Ref` of it, `csr_state`).
 - `ele`: the `LatElement`.
 - `tm`: its tracking method.
 - `ix`, `k`, `n_slices`: element index, slice number, number of
@@ -187,6 +196,7 @@ of slices).
 - `L_slice`: slice length [m].
 """
 function csr_kicked(st, ele, tm, ix, k, n_slices, L_slice)
+  st = csr_state(st)
   Beamlines.scalarize(L_slice) > 0 || return false
   ix >= st.first_bend || return false
   tm isa SaganCavity && return false
@@ -198,4 +208,44 @@ function csr_kicked(st, ele, tm, ix, k, n_slices, L_slice)
   m == n_slices || error("CSRSettings: element $ix has $n_slices " *
     "slice(s), but $m when the kicks were recorded")
   return true
+end
+
+"""
+    csr_state(st)
+
+The CSR setup (from `csr_setup`): `st` itself, or the setup in the
+`Ref` `st` that prepared tracking with a time-dependent reference
+energy rebuilds at each call (`CSRSetupAtCall`).
+"""
+csr_state(st) = st
+csr_state(st::Base.RefValue) = st[]
+
+"""
+    CSRSetupAtCall(cell, bl, kwargs)
+
+First chain of `prepare(bunch, bl; csr)` when the reference energy
+depends on time (decision 66): under a ramp the centroid orbit
+depends on the call, so `run!` rebuilds the CSR setup in `cell` (the
+`Ref` the kick tables read, `csr_state`) from the bunch at the start
+of each call, as `track!(bunch, bl; csr)` does, and launches nothing.
+The record keeps the points of earlier calls (decision 62).
+
+# Fields
+- `cell`: `Ref` of the setup (`csr_setup`).
+- `bl`: the `Beamline`.
+- `kwargs`: the keywords `csr_setup` got at `prepare`.
+"""
+struct CSRSetupAtCall{C,B,K}
+  cell::C
+  bl::B
+  kwargs::K
+end
+
+function run!(bunch::Bunch, p::PreKernelChain{<:CSRSetupAtCall},
+              opts::Base.RefValue)
+  r = p.kc
+  st = r.cell[]
+  r.cell[] = csr_setup(st.settings, bunch, r.bl; empty_record = false,
+                       r.kwargs...)
+  return nothing
 end
