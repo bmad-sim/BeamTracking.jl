@@ -79,9 +79,6 @@ make_static(a) = a
 
 #---------------------------------------------------------------------------------------------------
 
-# True if the dipole (first entry of bm) has no skew component in the bend frame. ks[1] == 0 
-# is false for a time dependent ks[1], which it is (even if zero) whenever Kn0 is, so check the 
-# stored values then
 # Zero with all its derivatives, for decisions that skip work (a rotation, a coupled solution):
 # a knob at zero is not zero. == has this meaning for numbers, ForwardDiff Duals (which compare
 # their partials too), TimeDependentParams (zero only if constant) and PreParameters (never, so
@@ -91,6 +88,9 @@ make_static(a) = a
 exactly_zero(x) = x == 0
 exactly_zero(x::TPS) = isequal(x, 0)
 
+# True if the dipole (first entry of bm) has no skew component in the bend frame. ks[1] == 0 
+# is false for a time dependent ks[1], which it is (even if zero) whenever Kn0 is, so check the 
+# stored values then
 no_skew_dipole(bm, ks) = exactly_zero(ks[1]) ||
   (exactly_zero(getfield(bm, :s)[1]) && exactly_zero(getfield(bm, :tilt)[1]))
 
