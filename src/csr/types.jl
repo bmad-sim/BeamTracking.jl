@@ -20,9 +20,9 @@ floor positions are NamedTuples `(; r, theta, s)` (above). Built by
 # Fields
 - `L`: element (reference) length [m].
 - `g`: reference curvature [1/m] (0 for straight elements).
-- `s_start`: reference s [m] at the element entrance.
 - `ref_floor0`, `ref_floor1`: reference floor position at the
-  entrance and exit.
+  entrance and exit (their `s`: the reference s [m] of the element
+  ends).
 - `floor0`, `floor1`: centroid floor position at the entrance and
   exit.
 - `theta_chord`: angle [rad] of the chord in the floor Z-X plane.
@@ -37,7 +37,6 @@ struct CSRElementInfo{T<:Number}
   L::T                         # Element (reference) length
   # Reference curvature (0 for straight elements)
   g::T
-  s_start::T                   # Reference s at the element entrance
   # Reference floor positions at the entrance and exit
   ref_floor0::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   ref_floor1::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
@@ -54,17 +53,17 @@ struct CSRElementInfo{T<:Number}
   dL_s::T                      # Centroid path length minus L_chord
 end
 
-function CSRElementInfo(L, g, s_start, ref_floor0::NamedTuple,
+function CSRElementInfo(L, g, ref_floor0::NamedTuple,
                         ref_floor1::NamedTuple, floor0::NamedTuple,
                         floor1::NamedTuple, theta_chord, L_chord,
                         spline::StaticVector{4}, dL_s)
-  T = float(promote_type(typeof(L), typeof(g), typeof(s_start),
+  T = float(promote_type(typeof(L), typeof(g),
                          map(f -> promote_type(eltype(f.r), typeof(f.theta),
                                                typeof(f.s)),
                              (ref_floor0, ref_floor1, floor0, floor1))...,
                          typeof(theta_chord), typeof(L_chord),
                          eltype(spline), typeof(dL_s)))
-  return CSRElementInfo{T}(L, g, s_start, ref_floor0, ref_floor1,
+  return CSRElementInfo{T}(L, g, ref_floor0, ref_floor1,
                            floor0, floor1, theta_chord, L_chord,
                            spline, dL_s)
 end
