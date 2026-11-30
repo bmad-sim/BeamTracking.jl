@@ -562,12 +562,71 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   1.11+) rebuilds bits values from registers; the leaves of `teval` and `beval` go through it, so 
   per-particle time and batch evaluation are safe with explicit SIMD. **Any new code that builds a 
   tuple of per-particle `Vec`s together with scalars from kernel arguments must do the same.** 
+  `RefState`'s `beval` copied `step0` and `n_steps` (Ints) directly: x86-64 CI segfaulted in
+  `batch_test.jl` on Julia 1.10 (Linux and Windows, AVX2; not under Rosetta, which has no AVX);
+  they now go through `_reg` too (Nov 30 2026).
   Base-only reproducer: `consume((x::NTuple{4,VecElement{Float64}}, args[2], args[3]))` in a 
   `@noinline` function with `args::NTuple{3,Float64}`; `code_native` on x86 shows 
   `movaps xmm0, [rdi + 8]`, and `movups` with the fields `bitcast` (as `_reg` does).
 - KernelAbstractions 0.9 and 0.10: in 0.10 `GPU` is a deprecated alias of `Backend` and `CPU` is a 
   `Backend` (PoCL). Dispatch GPU paths on `::Backend` (the `::CPU` methods are more specific); a 
   "GPU" check is `!(backend isa CPU)`.
+- **Quadrupoles and straight dipoles in any orientation (Nov 30 2026).** MatrixKick no longer
+  rotates into the quadrupole's frame (it used `k1 = sqrt(Kn1^2 + Ks1^2)`, `tilt1 = atan2(Ks1,
+  Kn1)/2`): an upright one with Kn1 < 0 was rotated by π/2, and cos(π/2) = 6.1e-17 coupled the
+  planes (7.8e-17 per magnet, 5.5e-15 in a FODO one-turn matrix; at nearly equal tunes this mixed
+  the modes, and parametric derivatives of β were off by up to 5e16, SciBmad `AGENTS.md`), and
+  the map was not analytic at zero strength (GTPSA ended the process in sqrt(0), ForwardDiff
+  gave NaN). Now `mkm_quadrupole!(…, k1, ks1, …)`: `ks1 = nothing` for an upright quadrupole,
+  tracked plane by plane with the signed `k1` (`quadrupole_matrix!`'s `focus` swaps were wrong
+  for k1 < 0 and are gone: `sincos_quaternion(x)` continues to sinh/cosh for x < 0, so the same
+  formulas serve both planes and signs; the branch was dead before, its only caller passed k1 ≥
+  0). Skew or tilted: the coupled solution with K = [k1 -ks1; -ks1 -k1] (px' = -by, py' = bx),
+  whose matrix functions are E(q) I + O(q) X since X² = q I (`quadrupole_functions(q)`: series in
+  q for |q| < 16, closed forms above; ≤ 5.9e-16 relative against BigFloat for q in [0, 1000]);
+  the spin kernel uses by = k1 x - ks1 y, bx = ks1 x + k1 y. Upright is decided as
+  `no_skew_dipole` does, from the strength or the stored skew strength and tilt, so prepared and
+  plain tracking agree for `PreParameter`s; `exactly_zero` (utils_bl.jl) is `==` except for a TPS
+  (`isequal`: a knob at zero compares equal to 0 with `==`). `no_skew_dipole` uses it too: a TPS
+  knob on a bend's skew dipole at zero was dropped silently (the bend kernel leaves the dipole
+  of `kn`/`ks` out), now it is the error. Straight BendKick (no `BendParams`) with a normal dipole
+  passes the signed `Kn0` without rotation (`exact_bend!` takes either sign and is analytic at
+  0); a skew dipole is still rotated (`tilt0 = atan2(ks, kn)`, `Kn0 = sqrt`): non-analytic at zero
+  field and inexact; a rotation-free exact uniform-field solution for any direction is not
+  written. Verified: focusing upright quadrupoles (Float64, Float32, spin) and curved, positive
+  and skew straight BendKick bitwise unchanged (35-case suite); defocusing/skew/tilted at
+  round-off (1e-17 on 1e-3, spin 1e-15); the Bmad skew-quadrupole map (10th order) 4.66e-10 old
+  and new (sign of ks1 flipped: 1.0); tilt1 = π/2 equals -Kn1 (4e-19), tilt1 equals the
+  alignment tilt (2e-18, spin 2e-16; opposite tilt 2e-4); general path with ks1 = 0 equals the
+  upright one (4e-19); derivatives at zero (Kn1, Ks1, tilt1, BendKick Kn0; TPS and Dual) equal
+  central differences; symplectic; SIMD lanes with q = 0, small, > 16 equal each particle alone;
+  Float32 against Float64 on a quadrupole line 1.4e-8 -> 1.9e-9. Test file
+  `BeamlinesExt/beamlines_orientation_test.jl` (on the old code 10 of 47 fail, 2 error).
+  Speed (prepared ESR, M4, min of 2 alternating): 1/10/100/1000 particles 0.404/1.09/7.97/72.6 ->
+  0.375/1.03/7.21/68.7 ms, Float32 1000 35.2 -> 33.5; 100 tilted quadrupoles 1000 particles 8.0
+  -> 6.2 ms (spin 30.5 -> 27.6); first `track!` unchanged within its spread (5.6-6.7 s).
+  Why two paths (measured): all quadrupoles through the coupled solution is equal within ±3% for
+  floats (ESR prepared 1-1000 particles, Float32, spin) but much slower for TPS: ESR order-2
+  one-turn map 83 -> 139 ms, `twiss` 214 -> 253 ms, `chrom=2` 637 -> 761 ms (TPS uses GTPSA's
+  native `sincosq` in `sincos_quaternion`; the coupled solution needs the Horner series).
+  TPS through skew/tilted quadrupoles: the coupled solution was +25%/+60% (orders 2/3) against
+  the old rotation; number constants for TPS series (`series_one`: `one(q)/n` was a constant TPS,
+  bitwise the same product), `@FastGTPSA` on the series and shared products brought it to +7-10%
+  (0.5 µs per series at order 3; built from `sincosq` at ±√q instead, the odd parts would cancel
+  to ~eps/λ). ESR (no skew quadrupoles) with TPS: one-turn map 92 -> 83 ms, `twiss` -3%.
+  Knobs at zero on tilts (Nov 30 2026): every rotation skip (`ntilt == 0`, `tilt0 == 0`, `tilt
+  == 0` in BendKick, Exact, Implicit) is `exactly_zero` now; a TPS knob on a bend's `tilt_ref` or
+  a straight dipole's Ks0 at zero had derivative 0 (ForwardDiff and differences right). Implicit
+  is the same one-line change but not tested (it needs a four-potential bend field). Straight
+  BendKick: a normal dipole is pushed with `kn`, `ks` as they are (own call site), a skew one
+  with `atan2` (was `atan`, which has no method for TimeDependentParams: a time dependent
+  straight dipole failed in BendKick for any number type; Float32 now works too). Tests: "Time
+  dependent and batched strengths" (constant-valued TD strengths equal constants, Float32; a
+  strength changing sign between particles, upright -Kn1(t) = coupled Kn1(t) at tilt π/2;
+  batched dipole signs and tilts vs alone) and the prepared test's unnormalized skew, tilted,
+  negative quadrupoles and straight dipoles (deciding upright from the strength alone: 3 fail).
+  Open (Beamlines): `isactive(::RFParams)` is `voltage != 0`, so a TPS knob on a voltage at zero
+  switches the cavity off (derivative 0).
 - `get_strengths` is `@inline` on purpose. Kernel setup runs once per element; it matters for many 
   elements with few particles (rings), kernels matter for many particles.
 

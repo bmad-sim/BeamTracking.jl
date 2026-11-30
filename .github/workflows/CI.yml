@@ -16,8 +16,7 @@ jobs:
     name: Julia ${{ matrix.platform.version }} - ${{ matrix.platform.os }} - ${{ matrix.platform.arch }} - ${{ matrix.group }}
     runs-on: ${{ matrix.platform.os }}
     timeout-minutes: 60
-    permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
-      actions: write
+    permissions:
       contents: read
     env:
       BEAMTRACKING_TEST_GROUP: ${{ matrix.group }}
@@ -57,7 +56,6 @@ jobs:
         with:
           version: ${{ matrix.platform.version }}
           arch: ${{ matrix.platform.arch }}
-      - uses: julia-actions/cache@v3
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:

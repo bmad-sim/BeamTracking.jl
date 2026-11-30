@@ -36,8 +36,8 @@
     ks = es[1]
     kE = sqrt(kn^2 + ks^2)/(p_over_q_ref * C_LIGHT)
     tilt = atan(ks, kn)
-    w = tilt == 0 ? nothing : rot_quaternion(0, 0, tilt)
-    w_inv = tilt == 0 ? nothing : inv_rot_quaternion(0, 0, tilt)
+    w = exactly_zero(tilt) ? nothing : rot_quaternion(0, 0, tilt)
+    w_inv = exactly_zero(tilt) ? nothing : inv_rot_quaternion(0, 0, tilt)
     q = chargeof(bunch.species)
     mc2 = massof(bunch.species)
     E_ref = mc2/tilde_m/beta_0
@@ -93,8 +93,8 @@
   if !isnothing(ele.bendparams)
     g = ele.bendparams.g_ref
     ntilt = -ele.bendparams.tilt_ref
-    w = ntilt == 0 ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = ntilt == 0 ? nothing : inv_rot_quaternion(0, 0, ntilt)
+    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
+    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
     if isnothing(ele.bmultipoleparams)
       # Bend with no field
       params = (nothing, tilde_m, beta_0, a, g, w, w_inv, 0, SA[0], SA[0], SA[0])
@@ -126,8 +126,8 @@
     # Pure straight dipole, tracked in the dipole frame
     Kn0 = sqrt(kn[1]^2 + ks[1]^2)
     tilt0 = atan(ks[1], kn[1])
-    w = tilt0 == 0 ? nothing : rot_quaternion(0, 0, tilt0)
-    w_inv = tilt0 == 0 ? nothing : inv_rot_quaternion(0, 0, tilt0)
+    w = exactly_zero(tilt0) ? nothing : rot_quaternion(0, 0, tilt0)
+    w_inv = exactly_zero(tilt0) ? nothing : inv_rot_quaternion(0, 0, tilt0)
     edge_params = (a, tilde_m, nothing, kn[1], ks[1], nothing, nothing, nothing, nothing)
     params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, SA[Kn0], SA[zero(Kn0)])
     return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm, ele.universalparams))
