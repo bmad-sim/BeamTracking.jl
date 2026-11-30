@@ -32,7 +32,7 @@ function track!(
   end
   # The Bunch species differing from the reference species is static for the whole track! call
   shift_time = bunch.species != ref.species_ref
-  @noinline _track!(bunch, ele, context, ref, scalar_params, Val(ramp_particle_energy_without_rf), Val(ramp_update_each_particle), Val(shift_time), rf_on, batch_start, bunch; kwargs...)
+  @noinline _track!(bunch, ele, context, ref, scalar_params, Val(ramp_particle_energy_without_rf), Val(ramp_update_each_particle), Val(shift_time), rf_on, batch_start, bunch, nothing; kwargs...)
   BeamTracking.synchronize_launches(bunch.coords; kwargs...)
   return bunch
 end
@@ -47,6 +47,7 @@ function track!(
   rf_on::Bool=true,
   batch_start=1,
   notify::Bool=true,
+  csr=nothing,
   kwargs...
 )
   if length(bl.line) == 0
@@ -55,6 +56,13 @@ function track!(
   # Resolved once for the whole Beamline
   ref = resolve_reference!(bunch, Beamlines.trygetproperty(bl, :species_ref), Beamlines.trygetproperty(bl, :p_over_q_ref), notify)
   context = bl.context
+  # CSR (csr::CSRSettings): survey, centroid orbit and geometry, once
+  # per call (csr/setup.jl)
+  st = isnothing(csr) ? nothing :
+    csr_setup(csr, bunch, bl; scalar_params,
+              ramp_particle_energy_without_rf,
+              ramp_update_each_particle, rf_on, batch_start,
+              kwargs...)
   # These are static for the whole track! call, so the Vals are built once here and not per element
   shift_time = bunch.species != ref.species_ref
   v_ramp_particle_energy_without_rf = Val(ramp_particle_energy_without_rf)
@@ -64,8 +72,22 @@ function track!(
   # The position of the Bunch starts at the beginning of the Beamline
   bunch.s = zero(bunch.s)
   bunch.step = 0
-  for ele in bl.line
-    @noinline _track!(bunch, ele, context, ref, scalar_params, v_ramp_particle_energy_without_rf, v_ramp_update_each_particle, v_shift_time, rf_on, batch_start, bunch; kwargs...)
+  # (Two loops: the iteration of enumerate allocates per element, 48
+  # bytes more than that of bl.line)
+  if isnothing(st)
+    for ele in bl.line
+      @noinline _track!(bunch, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, bunch, nothing; kwargs...)
+    end
+  else
+    for (ix, ele) in enumerate(bl.line)
+      @noinline _track!(bunch, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, bunch, (st, ix); kwargs...)
+    end
   end
   BeamTracking.synchronize_launches(bunch.coords; kwargs...)
 
@@ -76,6 +98,7 @@ include("utils_bl.jl")
 include("prepared_bl.jl")
 include("unpack_bl.jl")
 include("general_bl.jl")
+include("csr_bl.jl")
 include("symplectic_bl.jl")
 include("driftkick_bl.jl")
 include("matrixkick_bl.jl")
@@ -98,6 +121,7 @@ include("csr/geometry.jl")
 include("csr/binning.jl")
 include("csr/tables.jl")
 include("csr/kick.jl")
+include("csr/setup.jl")
 include("csr/reference.jl")
 include("csr/kernels/binning.jl")
 include("csr/kernels/source_point.jl")

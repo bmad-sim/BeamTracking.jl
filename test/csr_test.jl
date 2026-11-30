@@ -18,4 +18,5 @@ include("csr/utils.jl")
   include("csr/tps_collective_test.jl")
   include("csr/type_stability_test.jl")
   include("csr/review_fixes_test.jl")
+  include("csr/track_test.jl")
 end

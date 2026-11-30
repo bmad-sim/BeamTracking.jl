@@ -172,6 +172,7 @@ function prepare(
   rf_on::Bool=true,
   batch_start=1,
   notify::Bool=true,
+  csr=nothing,
 )
   chains = PreKernelChain[]
   length(bl.line) == 0 && return chains
@@ -179,6 +180,12 @@ function prepare(
   ref = resolve_reference!(bunch, Beamlines.trygetproperty(bl, :species_ref),
                            Beamlines.trygetproperty(bl, :p_over_q_ref), notify)
   context = bl.context
+  # CSR: the setup (survey, centroid, geometry, charges) once, here; the
+  # kick tables at each call (csr_kick)
+  st = isnothing(csr) ? nothing :
+    csr_setup(csr, bunch, bl; scalar_params,
+              ramp_particle_energy_without_rf,
+              ramp_update_each_particle, rf_on, batch_start)
   # These are static for the whole Beamline, so the Vals are built once here and not per element
   v_ramp_particle_energy_without_rf = Val(ramp_particle_energy_without_rf)
   v_ramp_update_each_particle = Val(ramp_update_each_particle)
@@ -186,9 +193,21 @@ function prepare(
   # Built with a copy (at the beginning of the Beamline), whose reference momentum push_chain! and
   # position universal! change as the elements do
   b = Bunch(bunch.species, bunch.p_over_q_ref, bunch.t_ref, bunch.coords)
-  for ele in bl.line
-    @noinline _track!(b, ele, context, ref, scalar_params, v_ramp_particle_energy_without_rf,
-                      v_ramp_update_each_particle, v_shift_time, rf_on, batch_start, chains)
+  # (two loops, see track!(bunch, bl))
+  if isnothing(st)
+    for ele in bl.line
+      @noinline _track!(b, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, chains, nothing)
+    end
+  else
+    for (ix, ele) in enumerate(bl.line)
+      @noinline _track!(b, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, chains, (st, ix))
+    end
   end
   return chains
 end

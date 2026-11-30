@@ -226,12 +226,15 @@ false. Bunch coordinates and element parameters may be ForwardDiff
   named tuple `(; ix, k, n_slices, bins, kick)` per kick in tracking
   order: element index, slice number, number of slices of the
   element, the bunch's `CSRBins` and its Δpz per bin. Emptied at the
-  start of each tracking call.
+  start of each `track!(bunch, bl; csr)` call and by
+  `prepare(bunch, bl; csr)`; each `track!(bunch, chains)` call of
+  the prepared chains appends its kicks.
 - `replay`: `nothing` or a `Vector` filled as `record` by an earlier
-  tracking call through the same `Beamline`. The recorded kicks are
-  then applied instead of computed (test particles: they get the
-  bunch's kicks without contributing to them), each particle at its
-  scalar `z` (`csr_apply_test_kicks!`). Tracking errors if a recorded
+  tracking call through the same `Beamline`. The recorded kicks (the
+  first one of each slice) are then applied instead of computed
+  (test particles: they get the bunch's kicks without contributing to
+  them), each particle at its scalar `z` (as
+  `csr_apply_test_kicks!`). Tracking errors if a recorded
   element has another number of slices than when it was recorded, or
   a live particle is outside the bunch's bin range. Cannot be set
   together with `record`.

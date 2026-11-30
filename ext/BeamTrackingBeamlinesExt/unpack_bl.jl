@@ -85,7 +85,10 @@ function _track!(
   shift_time::Val,
   rf_on,
   batch_start,
-  sink;
+  sink,
+  # nothing, or (st, ix) with CSR: st from csr_setup and the element
+  # index. One argument: nothing costs nothing per element
+  csr_ix;
   kwargs...
 )
   # Get the parameter groups in one pass over the element's ParamDict, then its parent's (if it 
@@ -214,10 +217,15 @@ function _track!(
     isnothing(mapparams) || error("Elements with n_slices > 1 are not compatible with MapParams. Try n_slices = 1 instead")
   end
   for k in 1:n_slices
+    # The CSR kick of this slice (csr_bl.jl), or nothing
+    c = isnothing(csr_ix) ? nothing :
+      csr_kicked(csr_ix[1], ele, tm, csr_ix[2], k, n_slices,
+                 (universalparams::UniversalParams).L / n_slices) ?
+      (; st = csr_ix[1], ix = csr_ix[2], k, n_slices) : nothing
     @noinline universal!(bunch, tm, ele, _SliceUniversalParams(universalparams, k), alignmentparams, bendparams, bmultipoleparams,
                          patchparams, apertureparams, rfparams, beamlineparams, mapparams, fourpotentialparams, emultipoleparams,
                          emfieldparams, ibsparams, ref, ramp_particle_energy_without_rf, ramp_update_each_particle,
-                         shift_time, batch_start, sink; kwargs...)
+                         shift_time, batch_start, sink, c; kwargs...)
   end
 end
 
@@ -244,7 +252,8 @@ function universal!(
   ::Val{ramp_update_each_particle},
   ::Val{shift_time},
   batch_start,
-  sink;
+  sink,
+  csr=nothing;   # the CSR kick of this slice (csr_kick), or nothing
   kwargs...
 ) where {ramp_particle_energy_without_rf, ramp_update_each_particle, shift_time}
   # Every element in a Beamline has the same p_over_q_ref (possibly a function of time)
@@ -331,7 +340,15 @@ function universal!(
   # 2 kernels to update the particles' reference energy,
   # 2 for coordinate conversion with implicit,
   # and 1 to update the particles' reference time
-  kc = KernelChain(Val{11}(), refstate, batch_start)
+  # (+1 for the CSR kick, only where there is one)
+  kc = KernelChain(isnothing(csr) ? Val{11}() : Val{12}(), refstate,
+                   batch_start)
+
+  # CSR first: it was applied before the element (slice) when it was an
+  # effect outside the chain
+  if !isnothing(csr)
+    kc = @inline(csr_kick(kc, bunch, csr, s0, L_slice, preparing))
+  end
   
   if ibs
     kc = @inline(ibs_kick(kc, bunch, ibsparams, bendparams, L_slice, preparing))
