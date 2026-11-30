@@ -107,7 +107,7 @@ using .CSR: planar_survey, chord_spline,
     @test e.spline[2] ≈ phi / 2
     @test abs(e.spline[4]) < 1e-14     # symmetric: c3 = 0
     @test e.dL_s ≈ rho * phi^3 / 24 rtol = 1e-3
-    @test e.s_start == 1.0
+    @test e.ref_floor0.s == 1.0
     @test geom.ele[1].dL_s == 0
     @test s_ref_to_s_chord(0.0, e) == 0
     @test s_ref_to_s_chord(0.3, geom.ele[1]) ≈ 0.3
@@ -178,11 +178,11 @@ using .CSR: planar_survey, chord_spline,
     geom = CSRGeometry(L, g, c)
     @test geom.start.s == 0
     for (i, e) in enumerate(geom.ele)
-      @test e.ref_floor0.s == e.floor0.s == e.s_start
+      @test e.ref_floor0.s == e.floor0.s
       @test e.ref_floor1.s == e.floor1.s == fs[i].s
     end
     kp = csr_kick_point(geom, 2, 0.4, 100.0)
-    @test kp.floor_k.s == geom.ele[2].s_start + 0.4
+    @test kp.floor_k.s == geom.ele[2].ref_floor0.s + 0.4
     # Sources inside the lattice, upstream of it and in the kick element
     for (ix, dz) in ((2, 1e-6), (2, 1e-3), (3, 1e-2), (3, 1.0))
       kq = csr_kick_point(geom, ix, 0.2, 100.0)

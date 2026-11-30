@@ -1,5 +1,38 @@
-# Number types, atomic adds and table placement per KernelAbstractions
-# backend.
+# Number types, atomic adds, table placement and kernel launches per
+# KernelAbstractions backend.
+
+"""
+    csr_launch!(kernel, item!, backend, n, args...)
+
+Run the work items `1:n` of a particle or bin kernel, as BeamTracking's
+`launch!` by default: on the CPU a plain loop over `item!(i, args...)`
+(one thread: the deposit's sums then have a fixed order, so results
+are reproducible, and TPS elements are safe, GTPSA's scratch stack not
+being thread-safe), on other backends the KernelAbstractions kernel
+`kernel(backend)(args...; ndrange = n)`, waited for. The kernel calls
+`item!` for its index.
+
+# Arguments
+- `kernel`: the `@kernel` function (e.g. `csr_convolve_kernel!`).
+- `item!`: its work item function (e.g. `_csr_convolve_kernel!`).
+- `backend`: KernelAbstractions backend of the arrays in `args`.
+- `n`: number of work items.
+- `args`: the kernel's arguments.
+"""
+function csr_launch!(kernel::K, item!::F, backend, n,
+                     args::Vararg{Any,N}) where {K,F,N}
+  if backend isa CPU
+    # Vararg{Any,N}: with a plain args... the splat below was a dynamic
+    # call allocating per item (20x slower)
+    for i in 1:n
+      item!(i, args...)
+    end
+  else
+    kernel(backend)(args...; ndrange = n)
+    KernelAbstractions.synchronize(backend)
+  end
+  return nothing
+end
 
 """
     csr_float_type(backend)
@@ -40,8 +73,9 @@ device_scalar(backend,
 """
     table_backend(backend)
 
-Backend the kick tables are computed on. The table kernels need the
-CPU (non-isbits geometry; see `csr_wake_table`).
+Backend the kick tables are computed on: always the CPU (non-isbits
+geometry, errors and recursion in the source search; see
+`csr_wake_table`).
 
 # Arguments
 - `backend`: KernelAbstractions backend of the particle arrays.

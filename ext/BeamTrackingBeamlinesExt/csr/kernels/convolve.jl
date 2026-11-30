@@ -6,7 +6,8 @@
 """
     csr_convolve_kernel!(kick, I_int, edge_grad, coef)
 
-One work item per bin `i`: `kick[i] = coef Σ_{k=1}^{i} I_int[k]
+One work item per bin `i` (`_csr_convolve_kernel!`; see
+`csr_launch!`): `kick[i] = coef Σ_{k=1}^{i} I_int[k]
 edge_grad[i+1-k]` (causal sum). Launched by `csr_convolve!`.
 
 # Arguments
@@ -20,19 +21,25 @@ edge_grad[i+1-k]` (causal sum). Launched by `csr_convolve!`.
 @kernel function csr_convolve_kernel!(kick, @Const(I_int),
                                       @Const(edge_grad), coef)
   i = @index(Global)
+  @inline _csr_convolve_kernel!(i, kick, I_int, edge_grad, coef)
+end
+
+@inline function _csr_convolve_kernel!(i, kick, I_int, edge_grad, coef)
   acc = zero(eltype(kick))
   for k in 1:i
     @inbounds acc += I_int[k] * edge_grad[i+1-k]
   end
   @inbounds kick[i] = coef * acc
+  return nothing
 end
 
 """
     csr_image_convolve_kernel!(kick, image, charge, coef)
 
-One work item per bin `i`: `kick[i] += coef Σ_j image(i - j)
-charge[j]`, lags `-n_bin:n_bin` stored at `image[l + n_bin + 1]`.
-Launched by `csr_image_convolve!`.
+One work item per bin `i` (`_csr_image_convolve_kernel!`; see
+`csr_launch!`): `kick[i] += coef Σ_j image(i - j) charge[j]`, lags
+`-n_bin:n_bin` stored at `image[l + n_bin + 1]`. Launched by
+`csr_image_convolve!`.
 
 # Arguments
 - `kick`: kick per bin (modified: the image kick is added),
@@ -45,10 +52,16 @@ Launched by `csr_image_convolve!`.
 @kernel function csr_image_convolve_kernel!(kick, @Const(image),
     @Const(charge), coef)
   i = @index(Global)
+  @inline _csr_image_convolve_kernel!(i, kick, image, charge, coef)
+end
+
+@inline function _csr_image_convolve_kernel!(i, kick, image, charge,
+                                             coef)
   n_bin = length(kick)
   acc = zero(eltype(kick))
   for j in 1:n_bin
     @inbounds acc += image[i-j+n_bin+1] * charge[j]
   end
   @inbounds kick[i] += coef * acc
+  return nothing
 end

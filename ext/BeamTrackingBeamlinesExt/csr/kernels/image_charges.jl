@@ -65,11 +65,11 @@ function image_charge_kick(k::NamedTuple, geom::CSRGeometry,
 end
 
 """
-    csr_image_kernel!(image, s_source, geom, kp, dz, n_lag)
+    csr_image_kernel!(b, image, s_source, geom, kp, dz, n_lag)
 
-Image kick for lags i = -n_bin:n_bin, stored at index i + n_bin + 1.
-One work item per block of `n_lag` consecutive lags, warm-started
-within a block as csr_wake_kernel!.
+Image kick for lags i = -n_bin:n_bin, stored at index i + n_bin + 1:
+block `b` of `n_lag` consecutive lags, warm-started within a block as
+csr_wake_kernel! (the blocks run in parallel, `csr_image_table`).
 
 # Arguments
 - `image`: vector of length `2n_bin + 1` (modified), allocated by
@@ -82,9 +82,7 @@ within a block as csr_wake_kernel!.
 - `n_lag`: lags per work item (`csr_image_table`: `cld(2n_bin + 1,
   n_block)`).
 """
-@kernel function csr_image_kernel!(image, s_source, geom, kp, dz,
-                                   n_lag)
-  b = @index(Global)
+function csr_image_kernel!(b, image, s_source, geom, kp, dz, n_lag)
   n_bin = (length(image) - 1) ÷ 2
   k = csr_kick1(geom, kp)
   for j in (b - 1) * n_lag + 1:min(b * n_lag, length(image))
@@ -96,6 +94,7 @@ within a block as csr_wake_kernel!.
       s_source[j] = source_s(geom, k.ix_ele_source, s_chord)
     end
   end
+  return nothing
 end
 
 """
@@ -238,10 +237,12 @@ function image_interval_moments(k, geom, kp, m, dz, tol, u_min)
 end
 
 """
-    csr_image_hat_kernel!(rise, fall, geom, kp, dz, tol, u_min, n_int)
+    csr_image_hat_kernel!(b, rise, fall, geom, kp, dz, tol, u_min,
+                          n_int)
 
-Moments for lag intervals m = -n_bin-1:n_bin (index m + n_bin + 2),
-blocks of `n_int` consecutive intervals.
+Moments for lag intervals m = -n_bin-1:n_bin (index m + n_bin + 2):
+block `b` of `n_int` consecutive intervals (the blocks run in
+parallel, `csr_image_table`).
 
 # Arguments
 - `rise`, `fall`: vectors of length `2n_bin + 2` (modified),
@@ -252,9 +253,8 @@ blocks of `n_int` consecutive intervals.
 - `u_min`: from `image_u_min` (see `image_interval_moments`).
 - `n_int`: intervals per work item.
 """
-@kernel function csr_image_hat_kernel!(rise, fall, geom, kp, dz, tol,
-                                       u_min, n_int)
-  b = @index(Global)
+function csr_image_hat_kernel!(b, rise, fall, geom, kp, dz, tol, u_min,
+                               n_int)
   n_bin = (length(rise) - 2) ÷ 2
   k = csr_kick1(geom, kp)
   for j in (b - 1) * n_int + 1:min(b * n_int, length(rise))
@@ -263,12 +263,14 @@ blocks of `n_int` consecutive intervals.
     @inbounds rise[j] = mom[1]
     @inbounds fall[j] = mom[2]
   end
+  return nothing
 end
 
 """
-    csr_image_hat_combine_kernel!(image, rise, fall, dz)
+    csr_image_hat_combine_kernel!(j, image, rise, fall, dz)
 
-Hat-weighted image table from the interval moments: image(l) = (∫
+Entry `j` of the hat-weighted image table from the interval moments
+(one call per entry): image(l) = (∫
 over [(l-1)dz, l dz] of K t + ∫ over [l dz, (l+1)dz] of K (1 - t)) /
 dz.
 
@@ -278,8 +280,7 @@ dz.
 - `rise`, `fall`: moments from `csr_image_hat_kernel!`.
 - `dz`: bin width [m].
 """
-@kernel function csr_image_hat_combine_kernel!(image, @Const(rise),
-    @Const(fall), dz)
-  j = @index(Global)
+function csr_image_hat_combine_kernel!(j, image, rise, fall, dz)
   @inbounds image[j] = (rise[j] + fall[j+1]) / dz
+  return nothing
 end

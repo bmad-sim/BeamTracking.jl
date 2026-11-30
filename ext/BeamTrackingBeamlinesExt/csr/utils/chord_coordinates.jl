@@ -101,10 +101,10 @@ upstream drift, `n + 1`: downstream drift).
   (negative) or past the lattice end.
 """
 function source_s(geom::CSRGeometry, ix_ele_source, s_chord)
-  ix_ele_source == 0 && return s_chord
+  ix_ele_source == 0 && return geom.start.s + s_chord
   if ix_ele_source > length(geom.ele)
     e = geom.ele[end]
-    return e.s_start + e.L + s_chord
+    return e.ref_floor1.s + s_chord
   end
-  return geom.ele[ix_ele_source].s_start + s_chord
+  return geom.ele[ix_ele_source].ref_floor0.s + s_chord
 end

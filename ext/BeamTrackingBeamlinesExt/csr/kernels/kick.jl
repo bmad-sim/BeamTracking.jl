@@ -45,10 +45,11 @@ end
     csr_apply_kicks_kernel!(pz, n_outside, z, alive, z_center, kick,
                             dz, pz_scale)
 
-One work item per particle: `pz += pz_scale (r0 kick[i0] + r1
-kick[i0+1])`, linear interpolation between the bin centres around the
-scalar value of `z` (`Beamlines.scalarize`), with the cell and the
-range test from `kick_cell`. The added term is a real number, so only
+One work item per particle (`_csr_apply_kicks_kernel!`; see
+`csr_launch!`): `pz += pz_scale (r0 kick[i0] + r1 kick[i0+1])`,
+linear interpolation between the bin centres around the scalar value
+of `z` (`Beamlines.scalarize`), with the cell and the range test from
+`kick_cell`. The added term is a real number, so only
 the value of `pz` changes (a `Dual` or TPS `pz` keeps its partials or
 higher coefficients). Particles outside the table are counted in
 `n_outside` (`Int32`: no 64-bit atomics on some GPUs). Launched by
@@ -70,6 +71,12 @@ higher coefficients). Particles outside the table are counted in
 @kernel function csr_apply_kicks_kernel!(pz, n_outside, @Const(z),
     @Const(alive), @Const(z_center), @Const(kick), dz, pz_scale)
   i = @index(Global)
+  @inline _csr_apply_kicks_kernel!(i, pz, n_outside, z, alive, z_center,
+                                   kick, dz, pz_scale)
+end
+
+@inline function _csr_apply_kicks_kernel!(i, pz, n_outside, z, alive,
+                                          z_center, kick, dz, pz_scale)
   @inbounds if alive[i]
     zp = Beamlines.scalarize(z[i])
     i0, inside = kick_cell(zp, z_center, dz)
@@ -81,12 +88,14 @@ higher coefficients). Particles outside the table are counted in
       Atomix.@atomic n_outside[1] += one(eltype(n_outside))
     end
   end
+  return nothing
 end
 
 """
     csr_count_outside_kernel!(n_outside, z, alive, z_center, dz)
 
-One work item per particle: count the live particles that
+One work item per particle (`_csr_count_outside_kernel!`; see
+`csr_launch!`): count the live particles that
 `csr_apply_kicks_kernel!` would not kick (outside the table,
 `kick_cell`) in `n_outside` (`Int32`). Modifies nothing else.
 Launched by `count_outside`.
@@ -102,8 +111,15 @@ Launched by `count_outside`.
 @kernel function csr_count_outside_kernel!(n_outside, @Const(z),
     @Const(alive), @Const(z_center), dz)
   i = @index(Global)
+  @inline _csr_count_outside_kernel!(i, n_outside, z, alive, z_center,
+                                     dz)
+end
+
+@inline function _csr_count_outside_kernel!(i, n_outside, z, alive,
+                                            z_center, dz)
   @inbounds if alive[i]
     _, inside = kick_cell(z[i], z_center, dz)
     inside || Atomix.@atomic n_outside[1] += one(eltype(n_outside))
   end
+  return nothing
 end

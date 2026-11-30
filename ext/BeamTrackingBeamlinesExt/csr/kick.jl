@@ -23,9 +23,8 @@ function csr_convolve!(kick::AbstractVector, I_int::AbstractVector,
                        edge_grad::AbstractVector, coef)
   backend = get_backend(kick)
   n = length(kick)
-  csr_convolve_kernel!(backend)(kick, I_int, edge_grad, coef;
-                                ndrange = n)
-  KernelAbstractions.synchronize(backend)
+  csr_launch!(csr_convolve_kernel!, _csr_convolve_kernel!, backend, n,
+              kick, I_int, edge_grad, coef)
   return kick
 end
 
@@ -56,9 +55,8 @@ function csr_image_convolve!(kick::AbstractVector,
       error("csr_image_convolve!: image must have 2n_bin + 1 entries")
   backend = get_backend(kick)
   n = length(kick)
-  csr_image_convolve_kernel!(backend)(kick, image, charge, coef;
-                                      ndrange = n)
-  KernelAbstractions.synchronize(backend)
+  csr_launch!(csr_image_convolve_kernel!, _csr_image_convolve_kernel!,
+              backend, n, kick, image, charge, coef)
   return kick
 end
 
@@ -131,16 +129,13 @@ function apply_kicks_outside!(pz, z, alive, z_center, kick, dz,
   # Int32: no 64-bit atomics on some GPUs
   n_outside = KernelAbstractions.zeros(backend, Int32, 1)
   n = length(pz)
-  # TPS pz on the CPU backend: one workgroup, which the
-  # KernelAbstractions CPU backend runs on the calling thread.
+  # One thread on the CPU (csr_launch!), as needed for a TPS pz:
   # GTPSA's C library takes scratch TPSs from a per-thread stack
   # indexed by the OpenMP thread number (0 on every Julia thread), so
   # concurrent TPS operations may corrupt memory.
-  wg = (eltype(pz) <: Real || !(backend isa CPU)) ? nothing : n
-  csr_apply_kicks_kernel!(backend)(pz, n_outside, z, alive, z_center,
-                                   kick, dz, pz_scale; ndrange = n,
-                                   workgroupsize = wg)
-  KernelAbstractions.synchronize(backend)
+  csr_launch!(csr_apply_kicks_kernel!, _csr_apply_kicks_kernel!,
+              backend, n, pz, n_outside, z, alive, z_center, kick, dz,
+              pz_scale)
   return Int(Array(n_outside)[1])
 end
 
@@ -165,9 +160,8 @@ function count_outside(backend, z, alive, z_center, dz)
   # Int32: no 64-bit atomics on some GPUs
   n_outside = KernelAbstractions.zeros(backend, Int32, 1)
   n = length(z)
-  csr_count_outside_kernel!(backend)(n_outside, z, alive, z_center,
-                                     dz; ndrange = n)
-  KernelAbstractions.synchronize(backend)
+  csr_launch!(csr_count_outside_kernel!, _csr_count_outside_kernel!,
+              backend, n, n_outside, z, alive, z_center, dz)
   return Int(Array(n_outside)[1])
 end
 

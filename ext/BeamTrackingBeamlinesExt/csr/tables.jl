@@ -28,9 +28,9 @@ table_type(geom::CSRGeometry{T}, kp::NamedTuple,
 Kick integral `I_csr`, its integral over each bin `I_int`, and the
 reference s of the source point, for lags `i * dz`, `i = 1:n_bin`, at
 kick point `kp`. The lags are split into at most `n_block` blocks (one
-work item and workgroup each); a block reuses the previous lag's
-source element as the start of the next search. Default: 4 blocks
-per thread. CPU backend only: `CSRGeometry` is not isbits (its element
+CPU thread each, `Threads.@threads`); a block reuses the previous
+lag's source element as the start of the next search. Default: 4
+blocks per thread. CPU only: `CSRGeometry` is not isbits (its element
 vector), and the source search raises errors and recurses (adaptive
 quadrature). The tables are in `table_type(geom, kp, dz)`.
 
@@ -63,23 +63,21 @@ function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
   I_int = KernelAbstractions.zeros(backend, T, n_bin)
   s_source = KernelAbstractions.zeros(backend, T, n_bin)
   n_lag = cld(n_bin, n_block)
-  # Workgroup size passed at launch: a static size
-  # (`csr_wake_kernel!(backend, 1)`) is not inferred.
-  csr_wake_kernel!(backend)(I_csr, I_int, s_source, geom, kp, dz,
-                            n_lag; ndrange = cld(n_bin, n_lag),
-                            workgroupsize = 1)
-  KernelAbstractions.synchronize(backend)
+  Threads.@threads for b in 1:cld(n_bin, n_lag)
+    csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz, n_lag)
+  end
   if n_bin > 1
     if all_bin_quadrature
       n_q = cld(n_bin - 1, min(n_bin - 1, n_block))
-      csr_bin_quadrature_kernel!(backend)(I_int, geom, kp, dz, n_q,
-          N_BIN_QUAD; ndrange = cld(n_bin - 1, n_q),
-          workgroupsize = 1)
+      Threads.@threads for b in 1:cld(n_bin - 1, n_q)
+        csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_q,
+                                   N_BIN_QUAD)
+      end
     else
-      csr_trapezoid_kernel!(backend)(I_int, I_csr, dz;
-          ndrange = n_bin - 1)
+      for j in 1:n_bin-1
+        csr_trapezoid_kernel!(j, I_int, I_csr, dz)
+      end
     end
-    KernelAbstractions.synchronize(backend)
   end
   return I_csr, I_int, s_source
 end
@@ -132,10 +130,9 @@ function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
   image = KernelAbstractions.zeros(backend, T, n)
   s_source = KernelAbstractions.zeros(backend, T, n)
   n_lag = cld(n, n_block)
-  csr_image_kernel!(backend)(image, s_source, geom, kp, dz, n_lag;
-                             ndrange = cld(n, n_lag),
-                             workgroupsize = 1)
-  KernelAbstractions.synchronize(backend)
+  Threads.@threads for b in 1:cld(n, n_lag)
+    csr_image_kernel!(b, image, s_source, geom, kp, dz, n_lag)
+  end
   bin_integrate || return image, s_source
 
   u_min = image_u_min(kp)
@@ -143,12 +140,11 @@ function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
   rise = KernelAbstractions.zeros(backend, T, n + 1)
   fall = KernelAbstractions.zeros(backend, T, n + 1)
   n_int = cld(n + 1, min(n + 1, n_block))
-  csr_image_hat_kernel!(backend)(rise, fall, geom, kp, dz, tol, u_min,
-                                 n_int; ndrange = cld(n + 1, n_int),
-                                 workgroupsize = 1)
-  KernelAbstractions.synchronize(backend)
-  csr_image_hat_combine_kernel!(backend)(image, rise, fall, dz;
-      ndrange = n)
-  KernelAbstractions.synchronize(backend)
+  Threads.@threads for b in 1:cld(n + 1, n_int)
+    csr_image_hat_kernel!(b, rise, fall, geom, kp, dz, tol, u_min, n_int)
+  end
+  for j in 1:n
+    csr_image_hat_combine_kernel!(j, image, rise, fall, dz)
+  end
   return image, s_source
 end

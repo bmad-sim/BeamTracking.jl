@@ -96,9 +96,11 @@ end
     csr_deposit_kernel!(charge, n_particle, n_outside, z, q, alive,
                         z_min, dz, dz_particle, pbs)
 
-One work item per particle: deposit live particles with
-`deposit_particle!` and atomic adds. Launched by `csr_bin_particles`
-for `Float32`/`Float64` bins (`supports_atomic_add`).
+One work item per particle (`_csr_deposit_kernel!` for particle `i`,
+on a GPU backend; `csr_launch!` loops over it on the CPU): deposit
+live particles with `deposit_particle!` and atomic adds. Launched by
+`csr_bin_particles` for `Float32`/`Float64` bins
+(`supports_atomic_add`).
 
 # Arguments
 - `charge`, `n_particle`, `n_outside`, `z_min`, `dz`, `dz_particle`,
@@ -113,16 +115,25 @@ for `Float32`/`Float64` bins (`supports_atomic_add`).
                                      @Const(alive),
                                      z_min, dz, dz_particle, pbs)
   i = @index(Global)
+  @inline _csr_deposit_kernel!(i, charge, n_particle, n_outside, z, q,
+                               alive, z_min, dz, dz_particle, pbs)
+end
+
+@inline function _csr_deposit_kernel!(i, charge, n_particle, n_outside,
+                                      z, q, alive, z_min, dz,
+                                      dz_particle, pbs)
   @inbounds if alive[i]
     deposit_particle!(AtomicAdd(), charge, n_particle, n_outside,
                       z[i], q[i], z_min, dz, dz_particle, pbs)
   end
+  return nothing
 end
 
 """
     csr_edge_gradient_kernel!(edge, charge, dz)
 
-One work item per bin: charge-density gradient at the left bin edge,
+One work item per bin (`_csr_edge_gradient_kernel!` for bin `ib`;
+see `csr_launch!`): charge-density gradient at the left bin edge,
 `(charge[i] - charge[i-1]) / dz²` (0 for `i = 1`). Launched by
 `csr_bin_particles`.
 
@@ -134,6 +145,11 @@ One work item per bin: charge-density gradient at the left bin edge,
 """
 @kernel function csr_edge_gradient_kernel!(edge, @Const(charge), dz)
   ib = @index(Global)
+  @inline _csr_edge_gradient_kernel!(ib, edge, charge, dz)
+end
+
+@inline function _csr_edge_gradient_kernel!(ib, edge, charge, dz)
   @inbounds edge[ib] = ib == 1 ? zero(eltype(edge)) : (charge[ib] -
       charge[ib-1]) / dz^2
+  return nothing
 end

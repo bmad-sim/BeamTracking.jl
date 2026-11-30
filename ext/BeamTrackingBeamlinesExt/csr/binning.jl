@@ -75,10 +75,9 @@ function csr_bin_particles(z::AbstractVector, q::AbstractVector,
   n_outside = KernelAbstractions.zeros(backend, Int32, 1)
   if supports_atomic_add(bins.charge) &&
       supports_atomic_add(bins.n_particle)
-    csr_deposit_kernel!(backend)(bins.charge, bins.n_particle,
-                                 n_outside, z, q, alive, z_min, dz,
-                                 dz_particle, pbs;
-                                 ndrange = length(z))
+    csr_launch!(csr_deposit_kernel!, _csr_deposit_kernel!, backend,
+                length(z), bins.charge, bins.n_particle, n_outside, z, q,
+                alive, z_min, dz, dz_particle, pbs)
   else
     backend isa CPU || error("csr_bin_particles: element type $Tq needs the CPU backend (no atomic add)")
     for i in eachindex(z)
@@ -88,9 +87,9 @@ function csr_bin_particles(z::AbstractVector, q::AbstractVector,
                                     dz_particle, pbs)
     end
   end
-  csr_edge_gradient_kernel!(backend)(bins.edge_dcharge_density_dz,
-                                     bins.charge, dz; ndrange = n_bin)
-  KernelAbstractions.synchronize(backend)
+  csr_launch!(csr_edge_gradient_kernel!, _csr_edge_gradient_kernel!,
+              backend, n_bin, bins.edge_dcharge_density_dz, bins.charge,
+              dz)
   Array(n_outside)[1] == 0 || error(
     "csr_bin_particles: particle outside bin range (internal error)")
   return bins

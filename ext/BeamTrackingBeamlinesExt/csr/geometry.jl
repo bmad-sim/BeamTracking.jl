@@ -101,7 +101,6 @@ function CSRGeometry(L::AbstractVector, g::AbstractVector,
   start = cfloor(ref_start, 1)
 
   ele = Vector{CSRElementInfo{T}}(undef, n)
-  s = zero(T)
   for i in 1:n
     ref_floor0 = i == 1 ? ref_start : ref_exit[i-1]
     ref_floor1 = ref_exit[i]
@@ -133,10 +132,9 @@ function CSRGeometry(L::AbstractVector, g::AbstractVector,
       dL_s = path_excess(0.0, L_chord, spline; bmad_compat)
     end
 
-    ele[i] = CSRElementInfo{T}(L[i], g[i], s, ref_floor0, ref_floor1,
+    ele[i] = CSRElementInfo{T}(L[i], g[i], ref_floor0, ref_floor1,
                                floor0, floor1, theta_chord, L_chord,
                                spline, dL_s)
-    s += L[i]
   end
   return CSRGeometry{T}(start, ele, bmad_compat)
 end
@@ -191,7 +189,7 @@ function csr_kick_point(geom::CSRGeometry, ix_ele_kick, s_kick, gamma;
   r = SVector(x * c + s_chord_kick * s, 0.0,
               -x * s + s_chord_kick * c) + e.floor0.r
   theta = e.theta_chord + spline_d1(e.spline, s_chord_kick)
-  s_floor = e.s_start + s_kick
+  s_floor = e.ref_floor0.s + s_kick
   beta = sqrt(1 - 1 / gamma^2)
   T = float(promote_type(typeof(s_kick), typeof(s_chord_kick),
                          eltype(r), typeof(theta), typeof(s_floor),
@@ -276,7 +274,6 @@ scalarized field by field (`map(Beamlines.scalarize, f)`).
 Beamlines.scalarize(e::CSRElementInfo) =
   CSRElementInfo(Beamlines.scalarize(e.L),
                  Beamlines.scalarize(e.g),
-                 Beamlines.scalarize(e.s_start),
                  map(Beamlines.scalarize, e.ref_floor0),
                  map(Beamlines.scalarize, e.ref_floor1),
                  map(Beamlines.scalarize, e.floor0),

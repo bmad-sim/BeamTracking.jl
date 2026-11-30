@@ -202,15 +202,16 @@ function I_csr_quadrature(k::NamedTuple, z0, z1, geom::CSRGeometry,
 end
 
 """
-    csr_wake_kernel!(I_csr, I_int, s_source, geom, kp, dz, n_lag)
+    csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz, n_lag)
 
-One work item per block of `n_lag` consecutive lags i (separation
-i*dz). Within a block each source search starts where the previous
-lag's ended (as in Bmad); the first lag of a block starts in the kick
-element. Searches end in the same element, and call zbrent on the same
-bracket, whatever the start element. For i > 1, I_int is overwritten
-in `csr_wake_table` by `csr_trapezoid_kernel!` or, with
-`all_bin_quadrature`, by `csr_bin_quadrature_kernel!`.
+Block `b` of `n_lag` consecutive lags i (separation i*dz); the blocks
+run in parallel (`csr_wake_table`, CPU threads). Within a block each
+source search starts where the previous lag's ended (as in Bmad);
+the first lag of a block starts in the kick element. Searches end in
+the same element, and call zbrent on the same bracket, whatever the
+start element. For i > 1, I_int is overwritten in `csr_wake_table` by
+`csr_trapezoid_kernel!` or, with `all_bin_quadrature`, by
+`csr_bin_quadrature_kernel!`.
 
 # Arguments
 - `I_csr`, `I_int`, `s_source`: vectors of length `n_bin`
@@ -223,9 +224,8 @@ in `csr_wake_table` by `csr_trapezoid_kernel!` or, with
 - `n_lag`: lags per work item (`csr_wake_table`: `cld(n_bin,
   n_block)`).
 """
-@kernel function csr_wake_kernel!(I_csr, I_int, s_source, geom, kp,
-                                  dz, n_lag)
-  b = @index(Global)
+function csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz,
+                          n_lag)
   k = csr_kick1(geom, kp)
   for i in (b - 1) * n_lag + 1:min(b * n_lag, length(I_csr))
     k = convert(typeof(k), merge(k, (; dz_particles = i * dz)))
@@ -237,14 +237,15 @@ in `csr_wake_table` by `csr_trapezoid_kernel!` or, with
       s_source[i] = source_s(geom, k.ix_ele_source, s_chord)
     end
   end
+  return nothing
 end
 
 """
-    csr_trapezoid_kernel!(I_int, I_csr, dz)
+    csr_trapezoid_kernel!(j, I_int, I_csr, dz)
 
-Trapezoid bin integrals `I_int[i] = (I_csr[i] + I_csr[i-1]) dz / 2`
-for bins `i ≥ 2` (Bmad; `all_bin_quadrature = false` or
-`bmad_compat`). One work item per bin.
+Trapezoid bin integral `I_int[i] = (I_csr[i] + I_csr[i-1]) dz / 2`
+of bin `i = j + 1 ≥ 2` (Bmad; `all_bin_quadrature = false` or
+`bmad_compat`). One call per bin.
 
 # Arguments
 - `I_int`: bin integrals (modified for `i ≥ 2`), from
@@ -252,17 +253,17 @@ for bins `i ≥ 2` (Bmad; `all_bin_quadrature = false` or
 - `I_csr`: kick integrals per lag, from `csr_wake_kernel!`.
 - `dz`: bin width [m].
 """
-@kernel function csr_trapezoid_kernel!(I_int, @Const(I_csr), dz)
-  j = @index(Global)
+function csr_trapezoid_kernel!(j, I_int, I_csr, dz)
   i = j + 1
   @inbounds I_int[i] = (I_csr[i] + I_csr[i-1]) * dz / 2
+  return nothing
 end
 
 """
-    csr_bin_quadrature_kernel!(I_int, geom, kp, dz, n_lag, n_quad)
+    csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_lag, n_quad)
 
-Bins i ≥ 2 by quadrature: one work item per block of `n_lag`
-consecutive bins (bin i is block element i - 1); the source search is
+Bins i ≥ 2 by quadrature: block `b` of `n_lag` consecutive bins (the
+blocks run in parallel, `csr_wake_table`) (bin i is block element i - 1); the source search is
 warm-started from node to node and bin to bin within a block.
 
 # Arguments
@@ -275,12 +276,12 @@ warm-started from node to node and bin to bin within a block.
 - `n_quad`: Simpson intervals per bin (`csr_wake_table`:
   `N_BIN_QUAD`), passed to `I_csr_quadrature`.
 """
-@kernel function csr_bin_quadrature_kernel!(I_int, geom, kp, dz,
-    n_lag, n_quad)
-  b = @index(Global)
+function csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_lag,
+                                    n_quad)
   k = csr_kick1(geom, kp)
   for i in (b - 1) * n_lag + 2:min(b * n_lag + 1, length(I_int))
     k, v = I_csr_quadrature(k, (i - 1) * dz, i * dz, geom, kp, n_quad)
     @inbounds I_int[i] = v
   end
+  return nothing
 end
