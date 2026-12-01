@@ -1,4 +1,5 @@
-# CSR during tracking: ignored parameter groups, lost particles, too
+# CSR during tracking: ignored parameter groups, patches out of the
+# plane, lost particles, too
 # few live particles, shielding, KernelAbstractions launches,
 # time-dependent element parameters and inference. Helpers (tr_*)
 # from track_test.jl.
@@ -30,6 +31,22 @@
     @test !isnothing(mk_ign(true)[2].BendParams)
     @test isnothing(CSR.csr_group(tr_beamline(mk_ign(true), pq).line[2],
                                   BendParams, Beamlines.DEFAULT_CONTEXT))
+  end
+
+  @testset "Patches out of the horizontal plane" begin
+    # The survey is planar: a pitch or roll of the frame errors, as a
+    # bend out of the plane does. Control: a horizontal rotation.
+    mk_p(; kw...) = [Drift(L = 0.1), Patch(; kw...),
+                     SBend(L = 0.3, g_ref = 1.0), Drift(L = 0.2)]
+    trk(line) = track!(tr_line_bunch(1e-3, 1e-9, 201, pq),
+                       tr_beamline(line, pq); notify = false,
+                       csr = CSRSettings(; n_bin = 40))
+    @test_throws "element 2 (patch) rotates out of the horizontal plane" trk(
+      mk_p(; dz_rot = pi / 2))
+    @test_throws "rotates out of the horizontal plane" trk(
+      mk_p(; dx_rot = 1e-3))
+    trk(mk_p(; dy_rot = 0.05, dx = 1e-3))
+    @test true
   end
 
   @testset "Lost particles" begin
@@ -197,7 +214,7 @@
     q = tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4)
     chains = CSR.prepare(p, tr_beamline(mkt(), pq); notify = false,
                          csr = params)
-    @test chains[1].kc isa CSR.CSRSetupAtCall
+    @test chains[1].kc isa CSR.CSRSetupAtCall && chains[1].kc.full
     frozen = CSR.prepare(q, tr_beamline(mkt(), pq); notify = false,
                          csr = params)[2:end]
     for n in 1:3
@@ -210,7 +227,7 @@
     @test b.t_ref > 1e-9   # (the strength changed by > 1%)
     chains = CSR.prepare(p, tr_beamline(mk(), pq); notify = false,
                          csr = params)
-    @test !any(c -> c.kc isa CSR.CSRSetupAtCall, chains)
+    @test chains[1].kc isa CSR.CSRSetupAtCall && !chains[1].kc.full
   end
 
   @testset "No dynamic dispatch in universal! with a CSR kick" begin

@@ -721,9 +721,10 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 Moved from CSR.jl (archived). Every difference from Bmad is behind `bmad_compat`. User
 documentation: the `CSRSettings` docstring.
 
-- Path: `csr_setup` (survey, centroid orbit, geometry, charges; per `track!` call, once in
-  `prepare`, per call via the `CSRSetupAtCall` chain if the reference or an element parameter
-  depends on time) -> per slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the
+- Path: `csr_setup` (survey, charges, and unless replaying the centroid orbit and geometry;
+  per `track!` call; in `prepare` once, with the `CSRSetupAtCall` first chain renewing the
+  charges at each call, or the whole setup if the reference or an element parameter depends
+  on time) -> per slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the
   table from `csr_table` (a `PreParameter` when preparing) -> `csr_binned_kick` (binning on
   the bunch's device, tables on CPU threads, convolution).
 - CSR works host-side between launches; the kernel only interpolates the table. `csr =
@@ -735,6 +736,11 @@ documentation: the `CSRSettings` docstring.
   bins with atomics (last bits vary).
 - Read element parameters with `csr_group` (applies `ignore_params`, as `_track!`), not
   `ele.X`.
+- Geometry: one cubic chord spline per element. Validated against Saldin et al., NIM A 398
+  (1997) 373 and Sagan et al., PRST-AB 12, 040703 (2009) (kernels to the papers' own
+  approximation error; shielded steady state 0.15-0.43%): the spline adds no measurable error
+  up to ~0.1 rad per bend element, ~0.5% at 0.2 rad, up to 88% near the entrance of a
+  0.67 rad element (user decision: documented limit, no splitting in `csr_setup`).
 - SIMD vs `use_KA`/scalar loop: not bitwise once pz varies (the bend kernels, ~1e-16, also
   without CSR); compare the KA path with its own recorded kicks applied by hand.
 - Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.

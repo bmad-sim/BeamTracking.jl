@@ -184,8 +184,8 @@ restores Bmad's behaviour.
 - `(k, s_chord_source)`: `k` describing the source (as set by
   `ddz_calc_csr`, `k.ix_ele_source` its element) and the source
   position [m] along that element's chord (on the drifts: from the
-  lattice start or end; for Bmad's round-off branches, the residual
-  of `source_at`; 0 for a source beyond the kick element).
+  lattice start or end; in the round-off branches as `source_at`; 0
+  for a source beyond the kick element).
 """
 function s_source_calc(k::NamedTuple, geom::CSRGeometry,
                        kp::NamedTuple)
@@ -388,9 +388,10 @@ end
 """
     source_at(k, s, geom, kp) -> (k, r)
 
-Bmad's round-off branches: `k` from `ddz_calc_csr` at chord position
-`s`, with `s_chord_source` set to the residual `r` there (Bmad returns
-the ddz value, not a position; csr_and_space_charge_mod.f90:952).
+The round-off branches: `k` from `ddz_calc_csr` at chord position
+`s`, with `s_chord_source = r`: `s`, or with `geom.bmad_compat` the
+residual of `ddz_calc_csr` there (Bmad returns the ddz value, not a
+position; csr_and_space_charge_mod.f90:952).
 
 # Arguments
 - `k`, `geom`, `kp`: as in `ddz_calc_csr`.
@@ -398,12 +399,12 @@ the ddz value, not a position; csr_and_space_charge_mod.f90:952).
   pass 0 or its `L_chord`).
 
 # Returns
-- `(k, r)`: `k` with `s_chord_source = r`, and the residual `r` [m]
-  of `ddz_calc_csr` at `s`.
+- `(k, r)`: `k` with `s_chord_source = r`, and `r` [m] (above).
 """
 @inline function source_at(k::NamedTuple, s, geom::CSRGeometry,
                            kp::NamedTuple)
-  k, r = ddz_calc_csr(k, s, geom, kp)
+  k, ddz = ddz_calc_csr(k, s, geom, kp)
+  r = geom.bmad_compat ? ddz : oftype(ddz, s)
   return convert(typeof(k), merge(k, (; s_chord_source = r))), r
 end
 

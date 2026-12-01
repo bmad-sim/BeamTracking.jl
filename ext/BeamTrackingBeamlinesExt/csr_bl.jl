@@ -20,9 +20,9 @@ Kick table of one slice for the bunch as it is now: the bins and the
 `s0` from the element entrance, with γ from `bunch.p_over_q_ref`),
 or, for a replay, those recorded. Calls `settings.diagnostics` and
 appends to `settings.record`. In the number type of the scalar `z`
-coordinates, on their device. Errors if the bunch has another number
-of particles than at `csr_setup`, fewer than `n_bin` live particles
-(computed kick), or a live particle lies outside a replayed table (a
+coordinates, on their device. Errors with fewer than `n_bin` live
+particles (computed kick), or if a live particle lies outside a
+replayed table (a
 computed table covers the live particles: its grid extends at least
 1.5 bins beyond them, `csr_bin_particles`).
 
@@ -38,8 +38,6 @@ function csr_table(bunch, c, s0, L_slice)
   st = csr_state(c.st)
   s = st.settings
   v = bunch.coords.v
-  size(v, 1) == length(st.q) || error("CSRSettings: the bunch has " *
-    "$(size(v, 1)) particles, $(length(st.q)) at the setup")
   alive = bunch.coords.state .== BeamTracking.STATE_ALIVE
   zs = scalar_array(view(v, :, BeamTracking.ZI))
   if isnothing(s.replay)

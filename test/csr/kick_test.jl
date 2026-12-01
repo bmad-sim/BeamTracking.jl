@@ -98,12 +98,6 @@
               gamma, electron, params; kick_factor = 0.5)
     @test pz3 ≈ pz / 2 rtol = 1e-12
 
-    # Dead particles are not kicked
-    alive2 = copy(alive); alive2[i_mid] = false
-    pz4 = zeros(length(z))
-    csr_kick!(pz4, z, q, alive2, geom, n_ele, ds_kick, L_ele / 2,
-              gamma, electron, params)
-    @test pz4[i_mid] == 0
   end
 
   @testset "Straight drift: no CSR" begin

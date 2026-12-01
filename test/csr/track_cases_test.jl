@@ -248,7 +248,7 @@ end
       p = tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4)
       chains = CSR.prepare(p, tr_beamline(mk(), pqt); notify = false,
                            csr = params, kw...)
-      @test chains[1].kc isa CSR.CSRSetupAtCall
+      @test chains[1].kc isa CSR.CSRSetupAtCall && chains[1].kc.full
       @test count(c -> c.kc isa CSR.CSRSetupAtCall, chains) == 1
       # (negative control: the setup of prepare at every call)
       q = tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4)
@@ -265,11 +265,12 @@ end
         @test (q.coords.v == b.coords.v) == (n == 1)
       end
     end
-    # Static reference: no rebuild
+    # Static reference: only the charges are renewed
     pq = tr_pq(100)
     p = tr_line_bunch(1e-3, 1e-9, 201, pq)
     chains = CSR.prepare(p, tr_beamline(mk(), pq); notify = false,
                          csr = CSRSettings(; n_bin = 40))
-    @test !any(c -> c.kc isa CSR.CSRSetupAtCall, chains)
+    @test chains[1].kc isa CSR.CSRSetupAtCall && !chains[1].kc.full
+    @test count(c -> c.kc isa CSR.CSRSetupAtCall, chains) == 1
   end
 end

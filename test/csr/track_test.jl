@@ -87,8 +87,10 @@ end
                            csr = off))
     @test b1.coords.v == b2.coords.v == b3.coords.v == b4.coords.v
     @test b1.t_ref == b2.t_ref == b3.t_ref == b4.t_ref
-    # ... and the kicks change the result
-    @test b.coords.v != b1.coords.v
+    # ... and the kicks change the result (b0 starts as b)
+    b0 = tr_line_bunch(1e-3, 1e-9, 201, pq)
+    track!(b0, tr_beamline(mk(), pq); notify = false)
+    @test b.coords.v != b0.coords.v
   end
 
   @testset "The kicks equal csr_kick! before each element" begin
@@ -183,9 +185,19 @@ end
     end
     @test q.coords.v != b.coords.v
 
-    # A prepared chain run on a bunch of another size
-    r = tr_line_bunch(1e-3, 1e-9, 101, pq)
-    @test_throws "the bunch has 101 particles" track!(r, chains)
+    # A prepared chain run on bunches of other charges and size: the
+    # charges of the call (the centroid start is fixed). Control: the
+    # charges of prepare
+    for (Q, n) in ((2e-9, 201), (2e-9, 101))
+      r = tr_line_bunch(1e-3, Q, n, pq; x = 1e-4)
+      rb = tr_line_bunch(1e-3, Q, n, pq; x = 1e-4)
+      r1 = tr_line_bunch(1e-3, 1e-9, n, pq; x = 1e-4)
+      track!(r, chains)
+      track!(rb, tr_beamline(mk(), pq); notify = false, csr = params)
+      track!(r1, tr_beamline(mk(), pq); notify = false, csr = params)
+      @test r.coords.v == rb.coords.v
+      @test r.coords.v != r1.coords.v
+    end
   end
 
   @testset "Record and replay" begin
@@ -209,6 +221,19 @@ end
     track!(t1, tr_beamline(mk(), pq); notify = false, csr = replay)
     @test t1.coords.v[1, :] ≈ b.coords.v[101, :] atol = 1e-15
     @test length(rec) == 5
+    # No centroid is needed: test particles of zero weight, or none
+    # live, are replayed (the bunch centroid would error)
+    tw = Bunch(zeros(1, 6), nothing, [0.0]; species = TR_E,
+               p_over_q_ref = pq)
+    track!(tw, tr_beamline(mk(), pq); notify = false, csr = replay)
+    @test tw.coords.v == t1.coords.v
+    @test_throws "zero total weight" track!(Bunch(zeros(1, 6), nothing,
+      [0.0]; species = TR_E, p_over_q_ref = pq), tr_beamline(mk(), pq);
+      notify = false, csr = CSRSettings(; n_bin = 1 + 5))
+    tl = Bunch(zeros(1, 6); species = TR_E, p_over_q_ref = pq)
+    tl.coords.state[1] = BeamTracking.STATE_LOST
+    track!(tl, tr_beamline(mk(), pq); notify = false, csr = replay)
+    @test tl.coords.v == zeros(1, 6)
 
     # Dual test particles: values as Float64, the partials untouched
     # by the kick itself

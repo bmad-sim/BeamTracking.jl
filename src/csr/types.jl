@@ -133,19 +133,29 @@ by parallel plates: `track!(bunch, bl; csr = CSRSettings(...))`, or
 :BeamTrackingBeamlinesExt).prepare`).
 
 One kick at the entrance of each slice (`n_slices`), covering the
-slice, with γ from `bunch.p_over_q_ref` there (also under a ramp).
-Kicked: bends (`g_ref ≠ 0`) and every element after the first bend,
-except zero-length elements, `SaganCavity` and where `on(ele)` is false. The
-centroid geometry has one spline per element: a sliced element is not
-equal to its pieces (difference falls with the bend angle; with
-`bmad_compat` it does not converge). Each call computes a centroid
-orbit and geometry; `prepare` does this once (with `centroid_start
-= nothing`, from the bunch at `prepare`), or at each call if the
-reference energy or an element parameter depends on time. Not in
-`track!(bunch, ele)`. Errors at a kick with fewer than `n_bin` live
-particles or zero bunch length, and for bends out of the horizontal
-plane. `Dual`/TPS coordinates: kicked at their scalar values, no
-derivatives through the kick.
+slice, with γ from `bunch.p_over_q_ref` there (also under a ramp):
+slice bends (the field builds up from the entrance). Kicked: bends
+(`g_ref ≠ 0`) and every element after the first bend, except
+zero-length elements, `SaganCavity` and where `on(ele)` is false.
+
+The centroid path of each element is one cubic spline about its
+chord, so a bend element should turn by at most about 0.1 rad.
+Compared with analytic results (Saldin et al. 1997) the spline adds
+no measurable error up to 0.1 rad per element, ~0.5% at 0.2 rad and
+up to 88% near the entrance of a 0.67 rad bend. Split larger bends
+into several elements (`n_slices` does not split the spline). Hence a sliced
+element is not equal to its pieces (with `bmad_compat` this does not
+converge).
+
+Each call computes a centroid orbit and geometry; `prepare` does this
+once (with `centroid_start = nothing`, from the bunch at `prepare`),
+or at each call if the reference energy or an element parameter
+depends on time. The charges (weights and species) are taken from the
+bunch at each call. Not in `track!(bunch, ele)`. Errors at a kick
+with fewer than `n_bin` live particles or zero bunch length, for
+bends out of the horizontal plane and for patches rotating out of it
+(`dx_rot`, `dz_rot`). `Dual`/TPS coordinates: kicked at their scalar
+values, no derivatives through the kick.
 
 GPU bunches: binning and kicks on the device; the kick tables (cost
 independent of the number of particles, threaded) on the CPU. The CPU
@@ -161,8 +171,12 @@ charges' last bits vary (atomic adds).
 - `beam_chamber_height`: plate distance [m], > 0 with images.
 - `image_sum_order`: order `k ∈ 0:60` of the binomial average of the
   last `k + 1` partial layer sums (0: plain sum, which converges as
-  1/n). Use 32-64 layers when the chamber height is comparable to or
-  smaller than the bunch length.
+  1/n): an estimate of the sum over infinitely many layers. With
+  `n_shield_images ≤ k` the free-space sum (no layer) enters the
+  average, so e.g. a single layer counts half; use
+  `image_sum_order = 0` for the plain sum of the given layers. Use
+  32-64 layers when the chamber height is comparable to or smaller
+  than the bunch length.
 - `all_bin_quadrature`: every bin's integral by quadrature (default);
   `false`: trapezoid for bins ≥ 2.
 - `bmad_compat`: reproduce Bmad where BeamTracking corrects it (Bmad's
@@ -183,7 +197,8 @@ charges' last bits vary (atomic adds).
   each prepared call.
 - `replay`: a `record` of the same `Beamline`, whose kicks (the first
   of each slice) are applied instead of computed, e.g. to test
-  particles, on the same device. Errors for other slicing or a live
+  particles (any weights and number), on the same device; no centroid
+  orbit or geometry is computed. Errors for other slicing or a live
   particle outside the recorded bins. Not with `record`;
   `diagnostics` is not called.
 """

@@ -166,8 +166,10 @@ function csr_binned_kick(z::AbstractVector, q::AbstractVector,
   actual_track_step = ds * (e.L_chord / e.L)
 
   kp = csr_kick_point(geom, ix_ele_kick, s_kick, gamma; kick_factor)
-  # tables on the CPU; for another backend, Float64 lags
-  dz_t = backend isa CPU ? bins.dz : Float64(bins.dz)
+  # tables on the CPU; for another backend or Float32 particles,
+  # Float64 lags
+  dz_t = backend isa CPU && !(bins.dz isa Float32) ? bins.dz :
+         Float64(bins.dz)
   I_csr, I_int, s_source = to_backend.(Ref(backend),
     csr_wake_table(geom, kp, dz_t, n_bin;
                    all_bin_quadrature = params.all_bin_quadrature &&
