@@ -92,41 +92,119 @@ grid are counted in n_outside.
   return nothing
 end
 
-"""
-    csr_deposit_kernel!(charge, n_particle, n_outside, z, q, alive,
-                        z_min, dz, dz_particle, pbs)
+# Particles per chunk of the CPU deposit (fixed, so the sums do not
+# depend on the number of threads) and work items per group of the
+# GPU deposit
+const DEPOSIT_CHUNK = 4096
+const DEPOSIT_GROUP = 256
 
-One work item per particle (`_csr_deposit_kernel!` for particle `i`,
-on a GPU backend; `csr_launch!` loops over it on the CPU): deposit
-live particles with `deposit_particle!` and atomic adds. Launched by
+"""
+    csr_deposit!(backend, charge, n_particle, n_outside, z, q, alive,
+                 z_min, dz, dz_particle, pbs)
+
+Deposit the live particles into the bins with `deposit_particle!`
+(decision 69). On the CPU: chunks of `DEPOSIT_CHUNK` particles on
+threads, each into its own bins with plain adds, summed into `charge`
+and `n_particle` in chunk order, so the result does not depend on the
+number of threads (and equals a serial deposit for one chunk). On
+other backends: `csr_deposit_local_kernel!`, waited for. Used by
 `csr_bin_particles` for `Float32`/`Float64` bins
 (`supports_atomic_add`).
 
 # Arguments
+- `backend`: KernelAbstractions backend of the arrays.
 - `charge`, `n_particle`, `n_outside`, `z_min`, `dz`, `dz_particle`,
   `pbs`: as in `deposit_particle!` (`charge`, `n_particle`,
-  `n_outside` modified).
+  `n_outside` modified; `charge` and `n_particle` start at zero).
 - `z`: particle longitudinal positions [m].
 - `q`: macroparticle charges [C].
 - `alive`: live-particle mask (`Bool`).
 """
-@kernel function csr_deposit_kernel!(charge, n_particle, n_outside,
-                                     @Const(z), @Const(q),
-                                     @Const(alive),
-                                     z_min, dz, dz_particle, pbs)
-  i = @index(Global)
-  @inline _csr_deposit_kernel!(i, charge, n_particle, n_outside, z, q,
-                               alive, z_min, dz, dz_particle, pbs)
-end
-
-@inline function _csr_deposit_kernel!(i, charge, n_particle, n_outside,
-                                      z, q, alive, z_min, dz,
-                                      dz_particle, pbs)
-  @inbounds if alive[i]
-    deposit_particle!(AtomicAdd(), charge, n_particle, n_outside,
-                      z[i], q[i], z_min, dz, dz_particle, pbs)
+function csr_deposit!(backend, charge, n_particle, n_outside, z, q,
+                      alive, z_min, dz, dz_particle, pbs)
+  n = length(z)
+  if backend isa CPU
+    nb = length(charge)
+    nc = cld(n, DEPOSIT_CHUNK)
+    pch = zeros(eltype(charge), nb, nc)
+    pnp = zeros(eltype(n_particle), nb, nc)
+    pno = zeros(eltype(n_outside), nc)
+    Threads.@threads for c in 1:nc
+      _csr_deposit_chunk!(view(pch, :, c), view(pnp, :, c),
+                          view(pno, c:c), z, q, alive, z_min, dz,
+                          dz_particle, pbs,
+                          (c - 1) * DEPOSIT_CHUNK + 1:min(c * DEPOSIT_CHUNK, n))
+    end
+    @inbounds for c in 1:nc, j in 1:nb
+      charge[j] += pch[j, c]
+      n_particle[j] += pnp[j, c]
+    end
+    n_outside[1] += sum(pno)
+  else
+    csr_deposit_local_kernel!(backend, DEPOSIT_GROUP)(charge,
+        n_particle, n_outside, z, q, alive, z_min, dz, dz_particle, pbs,
+        Val(length(charge)); ndrange = cld(n, DEPOSIT_GROUP) *
+        DEPOSIT_GROUP)
+    KernelAbstractions.synchronize(backend)
   end
   return nothing
+end
+
+# One chunk of the CPU deposit: the particles in range, in order
+function _csr_deposit_chunk!(charge, n_particle, n_outside, z, q, alive,
+                             z_min, dz, dz_particle, pbs, range)
+  @inbounds for i in range
+    alive[i] && deposit_particle!(PlainAdd(), charge, n_particle,
+                                  n_outside, z[i], q[i], z_min, dz,
+                                  dz_particle, pbs)
+  end
+  return nothing
+end
+
+"""
+    csr_deposit_local_kernel!(charge, n_particle, n_outside, z, q,
+                              alive, z_min, dz, dz_particle, pbs,
+                              ::Val{NB})
+
+GPU deposit (`csr_deposit!`): each group of `DEPOSIT_GROUP` work items
+(one per particle) deposits into its own `NB` bins in group-local
+memory with atomic adds, then adds them to `charge` and `n_particle`
+with one atomic add per bin. With all particles adding to the same
+global bins, the atomics contended: 208 ms per kick for 10^6
+particles on Metal, 1.6 ms this way (decision 69). The order of the
+sums varies between runs, as with any GPU atomics.
+
+# Arguments
+- `charge`, `n_particle`, `n_outside`, `z`, `q`, `alive`, `z_min`,
+  `dz`, `dz_particle`, `pbs`: as in `csr_deposit!`.
+- `Val(NB)`: the number of bins, `length(charge)` (the size of the
+  local arrays).
+"""
+@kernel unsafe_indices = true function csr_deposit_local_kernel!(
+    charge, n_particle, n_outside, @Const(z), @Const(q), @Const(alive),
+    z_min, dz, dz_particle, pbs, ::Val{NB}) where {NB}
+  li = @index(Local, Linear)
+  i = (@index(Group, Linear) - 1) * DEPOSIT_GROUP + li
+  T = eltype(charge)
+  lch = @localmem T (NB,)
+  lnp = @localmem T (NB,)
+  lno = @localmem Int32 (1,)
+  for j in li:DEPOSIT_GROUP:NB
+    lch[j] = zero(T)
+    lnp[j] = zero(T)
+  end
+  li == 1 && (lno[1] = Int32(0))
+  @synchronize
+  if i <= length(z) && alive[i]
+    deposit_particle!(AtomicAdd(), lch, lnp, lno, z[i], q[i], z_min,
+                      dz, dz_particle, pbs)
+  end
+  @synchronize
+  for j in li:DEPOSIT_GROUP:NB
+    Atomix.@atomic charge[j] += lch[j]
+    Atomix.@atomic n_particle[j] += lnp[j]
+  end
+  li == 1 && (Atomix.@atomic n_outside[1] += lno[1])
 end
 
 """

@@ -11,10 +11,11 @@ live-particle z range, with empty padding bins at both ends. Errors if
 the array lengths differ, no particle is live, a live particle has
 a non-finite `z`, or the live z range has zero width.
 
-Runs as KernelAbstractions kernels on the backend of `z`. The deposit
-uses atomic adds for `Float32`/`Float64` charges, so the summation
-order (and the last bits of the bin charges) can vary between runs
-with several threads. Other element types are deposited serially on
+Runs on the backend of `z`. `Float32`/`Float64` charges are deposited
+by `csr_deposit!`: on the CPU on threads, in an order that does not
+depend on the number of threads (reproducible bin charges); on a GPU
+with atomic adds, whose order (and the last bits of the bin charges)
+can vary between runs. Other element types are deposited serially on
 the CPU.
 
 `z` and `q` may hold ForwardDiff `Dual` or GTPSA TPS numbers: they
@@ -75,9 +76,8 @@ function csr_bin_particles(z::AbstractVector, q::AbstractVector,
   n_outside = KernelAbstractions.zeros(backend, Int32, 1)
   if supports_atomic_add(bins.charge) &&
       supports_atomic_add(bins.n_particle)
-    csr_launch!(csr_deposit_kernel!, _csr_deposit_kernel!, backend,
-                length(z), bins.charge, bins.n_particle, n_outside, z, q,
-                alive, z_min, dz, dz_particle, pbs)
+    csr_deposit!(backend, bins.charge, bins.n_particle, n_outside, z,
+                 q, alive, z_min, dz, dz_particle, pbs)
   else
     backend isa CPU || error("csr_bin_particles: element type $Tq needs the CPU backend (no atomic add)")
     for i in eachindex(z)

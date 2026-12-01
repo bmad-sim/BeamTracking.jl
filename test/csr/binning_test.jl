@@ -44,6 +44,44 @@ using .CSR: triangle_overlap
     @test sum(b32.charge) ≈ sum(q[alive]) rtol = 1e-5
   end
 
+  @testset "CPU deposit: chunk order, independent of threads" begin
+    # The bins equal a serial deposit of each chunk of DEPOSIT_CHUNK
+    # particles, summed in chunk order: bitwise at any thread count
+    # (the suite runs at -t 1 and -t 8). One chunk: the serial
+    # deposit itself.
+    C = CSR.DEPOSIT_CHUNK
+    params = CSRSettings(n_bin = 50, particle_bin_span = 2)
+    function serial(z, q, alive, b, ranges)
+      ch, np = zero(b.charge), zero(b.n_particle)
+      for r in ranges
+        c, p, o = zero(ch), zero(np), zeros(Int32, 1)
+        for i in r
+          alive[i] && CSR.deposit_particle!(CSR.PlainAdd(), c, p, o,
+              z[i], q[i], b.z0_edge[1], b.dz, 2 * b.dz, 2)
+        end
+        ch .+= c
+        np .+= p
+      end
+      return ch, np
+    end
+    for n in (C - 1, 3C + 17)
+      z, q, alive = gaussian_line_bunch(1e-3, 1e-9, n)
+      # (shuffled, so that every chunk spans the bunch)
+      perm = sortperm(sin.(1:n))
+      z, q = z[perm] .+ 1e-6 .* sin.(1:n), q[perm]
+      alive[2:7:n] .= false
+      b = csr_bin_particles(z, q, alive, params)
+      chunks = [(c - 1) * C + 1:min(c * C, n) for c in 1:cld(n, C)]
+      ch, np = serial(z, q, alive, b, chunks)
+      @test b.charge == ch && b.n_particle == np
+      # Negative control: one serial pass over all particles sums in
+      # another order (several chunks only)
+      ch1, _ = serial(z, q, alive, b, [1:n])
+      @test (b.charge == ch1) == (n < C)
+      @test b.charge ≈ ch1 rtol = 1e-13
+    end
+  end
+
   @testset "CSRSettings" begin
     @test_throws ErrorException CSRSettings(n_bin = 5,
         particle_bin_span = 2)
