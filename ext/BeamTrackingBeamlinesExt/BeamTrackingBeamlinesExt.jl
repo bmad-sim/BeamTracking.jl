@@ -21,8 +21,11 @@ function track!(
   context=(haskey(getfield(ele, :pdict), BeamlineParams) ? ele.beamline.context : Beamlines.DEFAULT_CONTEXT),
   batch_start=1,
   notify::Bool=true,
+  csr=nothing,
   kwargs...
 )
+  isnothing(csr) || error("CSRSettings: CSR needs the whole Beamline: " *
+                          "use track!(bunch, bl; csr)")
   if haskey(getfield(ele, :pdict), BeamlineParams)
     bl = ele.beamline
     ref = resolve_reference!(bunch, Beamlines.trygetproperty(bl, :species_ref), Beamlines.trygetproperty(bl, :p_over_q_ref), notify)

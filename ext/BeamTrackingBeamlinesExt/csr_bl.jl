@@ -21,9 +21,10 @@ Kick table of one slice for the bunch as it is now: the bins and the
 or, for a replay, those recorded. Calls `settings.diagnostics` and
 appends to `settings.record`. In the number type of the scalar `z`
 coordinates, on their device. Errors if the bunch has another number
-of particles than at `csr_setup`, or a live particle lies outside a
-replayed table (a computed table covers the live particles: its grid
-extends at least 1.5 bins beyond them, `csr_bin_particles`).
+of particles than at `csr_setup`, fewer than `n_bin` live particles
+(computed kick), or a live particle lies outside a replayed table (a
+computed table covers the live particles: its grid extends at least
+1.5 bins beyond them, `csr_bin_particles`).
 
 # Arguments
 - `bunch`: the `Bunch` at the slice entrance.
@@ -42,6 +43,10 @@ function csr_table(bunch, c, s0, L_slice)
   alive = bunch.coords.state .== BeamTracking.STATE_ALIVE
   zs = scalar_array(view(v, :, BeamTracking.ZI))
   if isnothing(s.replay)
+    n_live = count(alive)
+    n_live >= s.n_bin || error("CSRSettings: $n_live live " *
+      "particle(s) at the kick of element $(c.ix), slice $(c.k); " *
+      "n_bin = $(s.n_bin) needs at least as many")
     species = bunch.species
     gamma = R_to_E(species, Beamlines.scalarize(bunch.p_over_q_ref)) /
             massof(species)
@@ -49,7 +54,7 @@ function csr_table(bunch, c, s0, L_slice)
                         gamma, species, s)
     bins, kick = r.bins, r.kick
     isnothing(s.diagnostics) ||
-      s.diagnostics(c.ix, c.k, s0, csr_step_result(r))
+      s.diagnostics(c.ix, c.k, float(s0), csr_step_result(r))
     isnothing(s.record) || push!(s.record, (; ix = c.ix, k = c.k,
       n_slices = c.n_slices, bins, kick))
   else

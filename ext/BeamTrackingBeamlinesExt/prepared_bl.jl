@@ -182,12 +182,14 @@ function prepare(
   context = bl.context
   # CSR: the setup (survey, centroid, geometry, charges) once, here; the
   # kick tables at each call (csr_kick). With a time-dependent reference
-  # energy the centroid orbit depends on the call: the setup is kept in
-  # a Ref, rebuilt at each call by a first chain (CSRSetupAtCall)
+  # energy or element parameter the centroid orbit depends on the call:
+  # the setup is kept in a Ref, rebuilt at each call by a first chain
+  # (CSRSetupAtCall)
   csr_kw = (; scalar_params, ramp_particle_energy_without_rf,
             ramp_update_each_particle, rf_on, batch_start)
   st = isnothing(csr) ? nothing : csr_setup(csr, bunch, bl; csr_kw...)
-  csr_at_call = !isnothing(st) && ref.p_over_q_ref isa TimeDependentParam
+  csr_at_call = !isnothing(st) &&
+    (ref.p_over_q_ref isa TimeDependentParam || csr_time_dependent(bl))
   csr_at_call && (st = Ref(st))
   # These are static for the whole Beamline, so the Vals are built once here and not per element
   v_ramp_particle_energy_without_rf = Val(ramp_particle_energy_without_rf)

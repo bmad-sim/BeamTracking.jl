@@ -128,19 +128,24 @@ const N_BIN_QUAD = 8
 One-dimensional coherent synchrotron radiation (CSR) kicks during
 tracking, ported from Bmad's `csr_method = one_dim`, optionally shielded
 by parallel plates: `track!(bunch, bl; csr = CSRSettings(...))`, or
-`chains = prepare(bunch, bl; csr)` and `track!(bunch, chains)`.
+`chains = prepare(bunch, bl; csr)` and `track!(bunch, chains)`
+(`prepare` is in the extension: `Base.get_extension(BeamTracking,
+:BeamTrackingBeamlinesExt).prepare`).
 
 One kick at the entrance of each slice (`n_slices`), covering the
 slice, with γ from `bunch.p_over_q_ref` there (also under a ramp).
-Kicked: bends and every element after the first bend, except
-zero-length elements, `SaganCavity` and where `on(ele)` is false. The
+Kicked: bends (`g_ref ≠ 0`) and every element after the first bend,
+except zero-length elements, `SaganCavity` and where `on(ele)` is false. The
 centroid geometry has one spline per element: a sliced element is not
 equal to its pieces (difference falls with the bend angle; with
 `bmad_compat` it does not converge). Each call computes a centroid
-orbit and geometry; `prepare` does this once, or at each call under a
-time-dependent reference energy. Not in `track!(bunch, ele)`. Bends
-out of the horizontal plane are an error. `Dual`/TPS coordinates:
-kicked at their scalar values, no derivatives through the kick.
+orbit and geometry; `prepare` does this once (with `centroid_start
+= nothing`, from the bunch at `prepare`), or at each call if the
+reference energy or an element parameter depends on time. Not in
+`track!(bunch, ele)`. Errors at a kick with fewer than `n_bin` live
+particles or zero bunch length, and for bends out of the horizontal
+plane. `Dual`/TPS coordinates: kicked at their scalar values, no
+derivatives through the kick.
 
 GPU bunches: binning and kicks on the device; the kick tables (cost
 independent of the number of particles, threaded) on the CPU. The CPU
@@ -169,8 +174,8 @@ charges' last bits vary (atomic adds).
 - `on`: `ele -> Bool`, restricts the kicked elements.
 - `centroid_start`: initial centroid (6 coordinates); `nothing`: the
   weighted mean of the live particles.
-- `diagnostics`: `(ix, k, s0, r) -> Any`, called after each kick
-  with the element index, slice, slice entrance [m] and the per-bin
+- `diagnostics`: `(ix, k, s0, r) -> Any`, called after each computed
+  kick with the element index, slice, slice entrance [m] and the per-bin
   results `r` (`z_center`, `charge_per_meter`, `kick_per_meter`,
   `I_csr_per_meter`, `s_source`).
 - `record`: a `Vector` receiving `(; ix, k, n_slices, bins, kick)` per
@@ -178,8 +183,9 @@ charges' last bits vary (atomic adds).
   each prepared call.
 - `replay`: a `record` of the same `Beamline`, whose kicks (the first
   of each slice) are applied instead of computed, e.g. to test
-  particles. Errors for other slicing or a live particle outside the
-  recorded bins. Not with `record`.
+  particles, on the same device. Errors for other slicing or a live
+  particle outside the recorded bins. Not with `record`;
+  `diagnostics` is not called.
 """
 Base.@kwdef struct CSRSettings{F,C,D,R,P}
   n_bin::Int = 40

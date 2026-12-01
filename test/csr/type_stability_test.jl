@@ -1,10 +1,8 @@
-# Stage 04 sub-stage A (W1, W2, W6): return types (`@inferred`) of the
-# core source-point, kick and image-charge functions for Float64,
-# Float32 scalars (the geometry is always at least Float64) and a
-# Float32 spline in `path_excess` (S2f removed the Dual and TPS cases,
-# test/MOVED.md). Detects A.4 regressions; the W1/W2
-# local-variable unions leave the return types unchanged and are not
-# detected here.
+# Return types (`@inferred`) of the core source-point, kick and
+# image-charge functions for Float64, Float32 scalars (the geometry is
+# always at least Float64) and a Float32 spline in `path_excess`.
+# Unions of local variables that leave the return types unchanged are
+# not detected here.
 
 @testset "Type stability (core)" begin
   L3 = [0.2, 0.3, 0.2]

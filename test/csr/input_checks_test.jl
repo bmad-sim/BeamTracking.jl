@@ -1,20 +1,16 @@
-# Stage 04 review fixes (2026-10-18), core parts: sub-stage B (W5) and
-# the final review fixes (input lengths and non-finite z). S2f removed
-# the derivative parts and W4 (test/MOVED.md). The
-# BeamTracking-dependent parts (W3, S2, S7, S10 SaganCavity, D.10, and
-# the SaganCavity and gamma-ramp checks of the final review fixes) are
-# not here: per spec 4.7.4 they go to CSR.jl's CSR-effect tests (stage
-# S7). test/MOVED.md lists them. Uses kernel_test_bunch
-# (kernels_test.jl), included before this file.
+# Input checks: γ > 1 at the kick point and in the kick coefficient
+# (also Dual and TPS γ); equal input lengths and finite z of the live
+# particles in the binning (a lost particle may have any z). Uses
+# kernel_test_bunch (kernels_test.jl), included before this file.
 
-@testset "Review fixes 2026-10-18" begin
+@testset "Input checks" begin
   L3 = [0.2, 0.3, 0.2]
   c3 = zeros(4, 6)
   c3[:, 1] = [0.0, 4e-4, 1.1e-3, 2e-3]
   c3[:, 2] = [2e-3, 1.5e-3, 3e-3, 3e-3]
   c3[:, 6] = [0.0, 1e-3, -2e-3, 0.0]
 
-  @testset "W5 gamma check" begin
+  @testset "γ > 1" begin
     geom = CSRGeometry(L3, [0.0, 1.5, 0.0], c3)
     electron = Species("electron")
     for g in (1.0, NaN)
@@ -30,7 +26,7 @@
     @test csr_kick_point(geom, 3, 0.1, 1.0001) isa NamedTuple
   end
 
-  @testset "Final review fixes" begin
+  @testset "Binning inputs" begin
     geom = CSRGeometry(L3, [0.0, 1.5, 0.0], c3)
     z, q, alive = kernel_test_bunch(1e-3, 1e-9, 400)
     params = CSRSettings(n_bin = 40)

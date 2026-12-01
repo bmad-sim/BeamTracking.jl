@@ -21,6 +21,15 @@ table_type(geom::CSRGeometry{T}, kp::NamedTuple,
                                               typeof(dz)))
 
 """
+    CSR_N_BLOCK
+
+Default maximum number of blocks of lags of the kick tables (spread
+over the threads). Fixed, so that the tables do not depend on the
+number of threads.
+"""
+const CSR_N_BLOCK = 64
+
+"""
     csr_wake_table(geom, kp, dz, n_bin; n_block,
                    all_bin_quadrature = false) -> (I_csr, I_int,
                        s_source)
@@ -29,8 +38,9 @@ Kick integral `I_csr`, its integral over each bin `I_int`, and the
 reference s of the source point, for lags `i * dz`, `i = 1:n_bin`, at
 kick point `kp`. The lags are split into at most `n_block` blocks (one
 CPU thread each, `Threads.@threads`); a block reuses the previous
-lag's source element as the start of the next search. Default: 4
-blocks per thread. CPU only: `CSRGeometry` is not isbits (its element
+lag's source element as the start of the next search. Default:
+`CSR_N_BLOCK` blocks, independent of the number of threads, so that
+the tables are too. CPU only: `CSRGeometry` is not isbits (its element
 vector), and the source search raises errors and recurses (adaptive
 quadrature). The tables are in `table_type(geom, kp, dz)`.
 
@@ -44,8 +54,8 @@ above).
 - `kp`: kick point, from `csr_kick_point(geom, ...)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of lags (`params.n_bin`).
-- `n_block`: maximum number of blocks (default `min(n_bin, 4 *
-  Threads.nthreads())`).
+- `n_block`: maximum number of blocks (default `min(n_bin,
+  CSR_N_BLOCK)`).
 - `all_bin_quadrature`: bin integral by quadrature (above).
 
 # Returns
@@ -54,7 +64,7 @@ above).
 """
 function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
                         n_bin;
-                        n_block = min(n_bin, 4 * Threads.nthreads()),
+                        n_block = min(n_bin, CSR_N_BLOCK),
                         all_bin_quadrature::Bool = false)
   T = table_type(geom, kp, dz)
   I_csr = zeros(T, n_bin)
@@ -106,8 +116,8 @@ is at the lags in both cases.
   ...; y_source)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of bins (`params.n_bin`).
-- `n_block`: maximum number of blocks (default `min(2n_bin + 1, 4 *
-  Threads.nthreads())`).
+- `n_block`: maximum number of blocks (default `min(2n_bin + 1,
+  CSR_N_BLOCK)`).
 - `bin_integrate`: hat-weighted bin integral (above).
 - `rtol`: relative tolerance of the adaptive Simpson (above).
 
@@ -117,8 +127,7 @@ is at the lags in both cases.
 """
 function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
                          n_bin;
-                         n_block = min(2n_bin + 1,
-                                       4 * Threads.nthreads()),
+                         n_block = min(2n_bin + 1, CSR_N_BLOCK),
                          bin_integrate::Bool = false,
                          rtol = 1e-6)
   n = 2n_bin + 1

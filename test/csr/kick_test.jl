@@ -84,7 +84,6 @@
     @test err_c > err
 
     # Every bin by quadrature (default) vs first bin only
-    # (planning/upstream-bin.md, options B and A)
     res_a = csr_kick!(zeros(length(z)), z, q, alive, geom, n_ele,
                       ds_kick, L_ele / 2, gamma, electron,
                       CSRSettings(n_bin = 200, particle_bin_span = 2,
@@ -124,8 +123,8 @@
   @testset "Bin integrals: every bin by quadrature" begin
     # Entrance transient of the Bmad regression-test bend (42 MeV, B =
     # 0.17 T, L = 0.1 m), kick at s = 0.05: the integrand is steep
-    # over the first bins (planning/upstream-bin.md). Reference: every
-    # bin by quadrature, 1600 bins.
+    # over the first bins. Reference: every bin by quadrature, 1600
+    # bins.
     gam = 42e6 / massof(electron)
     rho2 = sqrt(42e6^2 - massof(electron)^2) / C_LIGHT / 0.17
     sig2 = 0.000899377

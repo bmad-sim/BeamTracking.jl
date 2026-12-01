@@ -185,7 +185,7 @@ end
 
     # A prepared chain run on a bunch of another size
     r = tr_line_bunch(1e-3, 1e-9, 101, pq)
-    @test_throws ErrorException track!(r, chains)
+    @test_throws "the bunch has 101 particles" track!(r, chains)
   end
 
   @testset "Record and replay" begin
@@ -237,7 +237,7 @@ end
 
     # Other slicing than recorded
     t = tr_line_bunch(1e-3, 1e-9, 201, pq)
-    @test_throws ErrorException track!(t, tr_beamline(mk(2), pq);
+    @test_throws "2 slice(s), but 3" track!(t, tr_beamline(mk(2), pq);
       notify = false, csr = replay)
 
     # The record is emptied at the next tracking call

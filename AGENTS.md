@@ -722,22 +722,29 @@ Moved from CSR.jl (archived). Every difference from Bmad is behind `bmad_compat`
 documentation: the `CSRSettings` docstring.
 
 - Path: `csr_setup` (survey, centroid orbit, geometry, charges; per `track!` call, once in
-  `prepare`, per call via the `CSRSetupAtCall` chain under a time-dependent reference) -> per
-  slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the table from `csr_table`
-  (a `PreParameter` when preparing) -> `csr_binned_kick` (binning on the bunch's device,
-  tables on CPU threads, convolution).
+  `prepare`, per call via the `CSRSetupAtCall` chain if the reference or an element parameter
+  depends on time) -> per slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the
+  table from `csr_table` (a `PreParameter` when preparing) -> `csr_binned_kick` (binning on
+  the bunch's device, tables on CPU threads, convolution).
 - CSR works host-side between launches; the kernel only interpolates the table. `csr =
   nothing` must leave `track!` and `prepare` unchanged (bitwise snapshot).
 - Scalarize at the entry points only (`csr_binned_kick`, `csr_bin_particles`, `CSRGeometry`,
   `csr_kick_point`); the kick changes only the value of `pz`.
-- Deposit: CPU chunks of 4096 particles summed in chunk order (independent of the thread
-  count); GPU group-local bins with atomics (last bits vary).
+- Deposit: CPU chunks of 4096 particles summed in chunk order; tables in a fixed number of
+  lag blocks (`CSR_N_BLOCK`): CPU results independent of the thread count. GPU group-local
+  bins with atomics (last bits vary).
+- Read element parameters with `csr_group` (applies `ignore_params`, as `_track!`), not
+  `ele.X`.
+- SIMD vs `use_KA`/scalar loop: not bitwise once pz varies (the bend kernels, ~1e-16, also
+  without CSR); compare the KA path with its own recorded kicks applied by hand.
 - Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.
   Changes to results need bitwise before/after snapshots of kicks, tables and tracking.
 - Cost (Apple M1 Pro, chicane, 52 kicks, `n_bin = 100`, 10^5 particles): 314 ms per pass at
   -t1, 188 at -t8; per kick a wake table independent of N (~1.5 ms at -t1) plus binning
   (~25 ns per particle). Metal, 10^6 Float32 particles: 245 ms.
-- Untested: KernelAbstractions 0.9 GPU kernels, CUDA. Not supported: `Branch` tracking, bends
+- Untested: the KernelAbstractions kernels (CPU runs host loops; GPU kernels only on Metal
+  with KA 0.10), CUDA; the GPU deposit's group memory (`2 n_bin` floats) limits `n_bin`
+  (not checked). Not supported: `Branch` tracking, bends
   out of the horizontal plane.
 
 ## Status (Nov 2026)

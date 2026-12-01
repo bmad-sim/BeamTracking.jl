@@ -1,4 +1,4 @@
-# CSR during tracking, stage 3: physics and equivalence checks of
+# CSR during tracking: physics and equivalence checks of
 # track!(bunch, bl; csr) and prepare. Ported from CSR.jl's
 # effect_test.jl (floor conventions, linearity) and extended: sliced
 # elements, species, number types, a time-dependent reference. The

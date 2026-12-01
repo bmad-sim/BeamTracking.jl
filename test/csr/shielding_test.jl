@@ -84,7 +84,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     @test abs(img_c[i] - ana) > 5abs(ana)
   end
 
-  @testset "V8: source direction for a source ahead in the kick element" begin
+  @testset "Source direction for a source ahead in the kick element" begin
     for g in (0.0, 0.5), bc in (false, true)
       geom = CSRGeometry([1.0], [g], zeros(2, 6); bmad_compat = bc)
       kp = CSR.csr_kick_point(geom, 1, 0.3, 100.0;

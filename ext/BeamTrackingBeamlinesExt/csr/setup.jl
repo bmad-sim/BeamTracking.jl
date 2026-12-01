@@ -70,10 +70,57 @@ Charge-weighted mean of the live particles' coordinates.
 - `alive`: live-particle mask (a host array).
 """
 function bunch_centroid(v, w, alive)
+  any(alive) || error("CSRSettings: no live particles")
   wa = w .* alive
   Beamlines.scalarize(sum(wa)) > 0 ||
-    error("CSRSettings: no live particles")
-  return vec(sum(v .* wa; dims = 1)) ./ sum(wa)
+    error("CSRSettings: the live particles have zero total weight")
+  # (lost particles as 0: their coordinates may be NaN or Inf)
+  vl = ifelse.(alive, v, zero(eltype(v)))
+  return vec(sum(vl .* wa; dims = 1)) ./ sum(wa)
+end
+
+"""
+    csr_group(ele, G, context)
+
+Parameter group `G` of `ele` evaluated in `context`, or `nothing` if
+the element has none or ignores it (`ignore_params`), as tracking
+reads it.
+"""
+function csr_group(ele, G, context)
+  ip = ele.IgnoreParams
+  !isnothing(ip) && G in ip.ignore_params && return nothing
+  return deval(getproperty(ele, nameof(G)), context)
+end
+
+# Whether a parameter value varies in time: a non-constant
+# TimeDependentParam, also in arrays and tuples
+csr_varies(x::TimeDependentParam) = !x._isconst
+csr_varies(x::Union{AbstractArray,Tuple,NamedTuple}) =
+  any(csr_varies, x)
+csr_varies(x) = false
+
+# The parameter groups that tracking reads
+const CSR_TRACKED_GROUPS = (UniversalParams, AlignmentParams,
+  BendParams, BMultipoleParams, PatchParams, ApertureParams, MapParams,
+  RFParams, FourPotentialParams, EMultipoleParams, EMFieldParams,
+  IBSParams)
+
+"""
+    csr_time_dependent(bl) -> Bool
+
+Whether a parameter of an element of `bl` that tracking reads (not
+ignored) depends on time (`TimeDependentParam`), so that the centroid
+orbit can differ between tracking calls.
+"""
+function csr_time_dependent(bl::Beamline)
+  for ele in bl.line, G in CSR_TRACKED_GROUPS
+    p = csr_group(ele, G, bl.context)
+    isnothing(p) && continue
+    for f in fieldnames(typeof(p))
+      csr_varies(getfield(p, f)) && return true
+    end
+  end
+  return false
 end
 
 """
@@ -101,8 +148,8 @@ particle tracked element by element without CSR, with the keywords
 `kwargs` of the tracking call), `CSRGeometry` and macroparticle
 charges. Called once per `track!(bunch, bl; csr)` or
 `prepare(bunch, bl; csr)` call, after the reference is resolved, and
-by prepared tracking at each call when the reference energy depends
-on time (`CSRSetupAtCall`). Empties `settings.record` (unless
+by prepared tracking at each call when the line depends on time
+(`CSRSetupAtCall`). Empties `settings.record` (unless
 `empty_record = false`). Errors if the centroid particle is lost.
 
 # Arguments
@@ -139,9 +186,9 @@ function csr_setup(settings::CSRSettings, bunch::Bunch, bl::Beamline;
   for (i, ele) in enumerate(line)
     L[i] = Beamlines.scalarize(
       float(deval(ele.UniversalParams, context).L))
-    pp = deval(ele.PatchParams, context)
+    pp = csr_group(ele, PatchParams, context)
     g[i] = isactive(pp) ? 0.0 :
-           csr_ref_curvature(deval(ele.BendParams, context), i)
+           csr_ref_curvature(csr_group(ele, BendParams, context), i)
     f = csr_ref_exit(f, L[i], g[i], pp)
     ref_exit[i] = f
   end
@@ -214,8 +261,8 @@ end
     csr_state(st)
 
 The CSR setup (from `csr_setup`): `st` itself, or the setup in the
-`Ref` `st` that prepared tracking with a time-dependent reference
-energy rebuilds at each call (`CSRSetupAtCall`).
+`Ref` `st` that prepared tracking of a time-dependent line rebuilds at
+each call (`CSRSetupAtCall`).
 """
 csr_state(st) = st
 csr_state(st::Base.RefValue) = st[]
@@ -223,11 +270,12 @@ csr_state(st::Base.RefValue) = st[]
 """
     CSRSetupAtCall(cell, bl, kwargs)
 
-First chain of `prepare(bunch, bl; csr)` when the reference energy
-depends on time: under a ramp the centroid orbit
-depends on the call, so `run!` rebuilds the CSR setup in `cell` (the
-`Ref` the kick tables read, `csr_state`) from the bunch at the start
-of each call, as `track!(bunch, bl; csr)` does, and launches nothing.
+First chain of `prepare(bunch, bl; csr)` when the reference energy or
+an element parameter depends on time (`csr_time_dependent`): the
+centroid orbit then depends on the call, so `run!` rebuilds the CSR
+setup in `cell` (the `Ref` the kick tables read, `csr_state`) from
+the bunch at the start of each call, as `track!(bunch, bl; csr)`
+does, and launches nothing.
 The record keeps the points of earlier calls.
 
 # Fields
