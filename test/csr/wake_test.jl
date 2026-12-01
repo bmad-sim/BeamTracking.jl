@@ -34,13 +34,13 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
       @test k.theta_lk ≈ phi / 2 rtol = 2e-3
       # Kick integral vs the circle closed form, and vs the γ → ∞
       # steady-state kernel
-      k = I_csr_calc(k, 2, dz, geom, kp, 0.0)
+      I_csr = CSR.I_csr_value(k, kp)
       th = phi / 2
       I_circle = -2 * (k.dL / dz + gamma^2 * th^2 / (1 + gamma^2 *
           th^2)) / k.L
-      @test k.I_csr ≈ I_circle rtol = 5e-3
+      @test I_csr ≈ I_circle rtol = 5e-3
       if gamma * phi > 100
-        @test k.I_csr ≈ -2 / cbrt(3) * rho^(-2/3) *
+        @test I_csr ≈ -2 / cbrt(3) * rho^(-2/3) *
             dz^(-1/3) rtol = 1e-2
       end
     end
@@ -74,7 +74,7 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
       kpg = csr_kick_point(g, n_ele, s_kick, gamma)
       k = csr_kick1(Float64; ix_ele_source = n_ele, dz_particles = dz)
       k, _ = s_source_calc(k, g, kpg)
-      k = I_csr_calc(k, 1, dz, g, kpg, 0.0)
+      k = I_csr_calc(k, g, kpg)
       return k
     end
     # Source inside the kick element: Bmad's closed form
@@ -107,9 +107,8 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
       k, _ = s_source_calc(csr_kick1(Float64; ix_ele_source = 3,
                                     dz_particles = dz), g, kpg)
       @test (k.ix_ele_source == 3) == (dz < 1e-6)
-      @test abs(I_csr_calc(k, 1, dz, g, kpg,
-                           # measured ≤ 2e-9 of it
-                           0.0).I_int_csr) < 1e-6 / (4γ^4)
+      # (measured ≤ 2e-9 of the bound)
+      @test abs(I_csr_calc(k, g, kpg).I_int_csr) < 1e-6 / (4γ^4)
     end
   end
 
@@ -144,7 +143,7 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
     # Kick insensitive to the round-off centroid angle
     z, q, alive = gaussian_line_bunch(1e-3, 1e-9, 201)
     p = CSRSettings(n_bin = 40)
-    ds = 0.1 / max(1, round(Int, 0.1 / 0.05, RoundNearestTiesAway))
+    ds = 0.1 / 2
     r0 = csr_kick!(zeros(201), z, q, alive, CSRGeometry([0.1, 0.1],
         [0.1, 0.1], zeros(3, 6)), 2, ds, 0.1, 1e4,
                    Species("electron"), p)

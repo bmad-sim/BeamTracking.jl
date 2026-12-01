@@ -1,4 +1,24 @@
-# Conversions between reference s and the centroid chord coordinate.
+# Conversions between reference s and the centroid chord coordinate,
+# and floor positions on the chord spline.
+
+"""
+    chord_point(e, s_chord, y) -> SVector{3}
+
+Floor position [m] of the centroid spline of element `e` at chord
+coordinate `s_chord`, at height `y`.
+
+# Arguments
+- `e`: `CSRElementInfo` (`geom.ele[i]`).
+- `s_chord`: chord coordinate [m] in `e`.
+- `y`: vertical position [m] (`0.0`, or `kp.y_source` for a source
+  of an image layer).
+"""
+@inline function chord_point(e::CSRElementInfo, s_chord, y)
+  x = spline_val(e.spline, s_chord)
+  c, s = cos(e.theta_chord), sin(e.theta_chord)
+  return SVector(x * c + s_chord * s, y, -x * s + s_chord * c) +
+         e.floor0.r
+end
 
 """
     s_ref_to_s_chord(s_ref, e::CSRElementInfo; bmad_compat = false)

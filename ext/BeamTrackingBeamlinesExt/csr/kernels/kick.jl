@@ -1,21 +1,21 @@
-# Kick interpolation kernel. Port of the CSR-only branch of Bmad's
-# csr_and_sc_apply_kicks.
+# Interpolation cell of the kick table (port of the CSR-only branch of
+# Bmad's csr_and_sc_apply_kicks; csr_dpz in csr_bl.jl applies it) and
+# the count of particles outside a table.
 
 """
     kick_cell(zp, z_center, dz) -> (i0, inside)
 
-Interpolation cell of a particle at `zp` for
-`csr_apply_kicks_kernel!`: `i0` from the scalar value of `zp`
-(`Beamlines.scalarize`; Fortran `int` truncation toward zero, as
-Bmad), and `inside = true` if `1 ≤ i0 < n_bin` and `r1 = (zp -
-z_center[i0]) / dz` lies in `[-0.01, 1.01]`. A non-finite `zp` (NaN,
-±Inf) or one at least `n_bin + 1` bins from `z_center[1]` gives `(0,
-false)`. The count (`csr_count_outside_kernel!`) and the kick use the
-same cells.
+Interpolation cell of a particle at `zp` (`csr_dpz`): `i0` from the
+scalar value of `zp` (`Beamlines.scalarize`; Fortran `int` truncation
+toward zero, as Bmad), and `inside = true` if `1 ≤ i0 < n_bin` and `r1
+= (zp - z_center[i0]) / dz` lies in `[-0.01, 1.01]`. A non-finite `zp`
+(NaN, ±Inf) or one at least `n_bin + 1` bins from `z_center[1]` gives
+`(0, false)`. The count (`csr_count_outside_kernel!`) and the kick use
+the same cells.
 
 # Arguments
 - `zp`: longitudinal position [m] of one particle, `z[i]`.
-- `z_center`: bin centres [m], `bins.z_center` (`CSRBins`);
+- `z_center`: bin centres [m], `bin_centers(bins)`;
   `n_bin = length(z_center)`.
 - `dz`: bin width [m], `bins.dz`.
 
@@ -42,70 +42,19 @@ same cells.
 end
 
 """
-    csr_apply_kicks_kernel!(pz, n_outside, z, alive, z_center, kick,
-                            dz, pz_scale)
-
-One work item per particle (`_csr_apply_kicks_kernel!`; see
-`csr_launch!`): `pz += pz_scale (r0 kick[i0] + r1 kick[i0+1])`,
-linear interpolation between the bin centres around the scalar value
-of `z` (`Beamlines.scalarize`), with the cell and the range test from
-`kick_cell`. The added term is a real number, so only
-the value of `pz` changes (a `Dual` or TPS `pz` keeps its partials or
-higher coefficients). Particles outside the table are counted in
-`n_outside` (`Int32`: no 64-bit atomics on some GPUs). Launched by
-`apply_kicks_outside!`.
-
-# Arguments
-- `pz`: particle momentum deviations (modified for live particles
-  inside the table).
-- `n_outside`: one-element `Int32` array (modified: incremented per
-  live particle outside the table).
-- `z`: particle longitudinal positions [m].
-- `alive`: live-particle mask (`Bool`).
-- `z_center`: bin centres [m], `bins.z_center` (`CSRBins`).
-- `kick`: Δpz per bin, `st.kick` of `csr_binned_kick` or
-  `csr_bins_kick`.
-- `dz`: bin width [m], `bins.dz`.
-- `pz_scale`: factor on the applied kick (as in `csr_kick!`).
-"""
-@kernel function csr_apply_kicks_kernel!(pz, n_outside, @Const(z),
-    @Const(alive), @Const(z_center), @Const(kick), dz, pz_scale)
-  i = @index(Global)
-  @inline _csr_apply_kicks_kernel!(i, pz, n_outside, z, alive, z_center,
-                                   kick, dz, pz_scale)
-end
-
-@inline function _csr_apply_kicks_kernel!(i, pz, n_outside, z, alive,
-                                          z_center, kick, dz, pz_scale)
-  @inbounds if alive[i]
-    zp = Beamlines.scalarize(z[i])
-    i0, inside = kick_cell(zp, z_center, dz)
-    if inside
-      r1 = (zp - z_center[i0]) / dz
-      r0 = 1 - r1
-      pz[i] += pz_scale * (r0 * kick[i0] + r1 * kick[i0+1])
-    else
-      Atomix.@atomic n_outside[1] += one(eltype(n_outside))
-    end
-  end
-  return nothing
-end
-
-"""
     csr_count_outside_kernel!(n_outside, z, alive, z_center, dz)
 
 One work item per particle (`_csr_count_outside_kernel!`; see
-`csr_launch!`): count the live particles that
-`csr_apply_kicks_kernel!` would not kick (outside the table,
-`kick_cell`) in `n_outside` (`Int32`). Modifies nothing else.
-Launched by `count_outside`.
+`csr_launch!`): count the live particles that `csr_dpz` would not
+kick (outside the table, `kick_cell`) in `n_outside` (`Int32`).
+Modifies nothing else. Launched by `count_outside`.
 
 # Arguments
 - `n_outside`: one-element `Int32` array (modified: incremented per
   live particle outside the table).
 - `z`: particle longitudinal positions [m].
 - `alive`: live-particle mask (`Bool`).
-- `z_center`: bin centres [m], `bins.z_center` (`CSRBins`).
+- `z_center`: bin centres [m], `bin_centers(bins)`.
 - `dz`: bin width [m], `bins.dz`.
 """
 @kernel function csr_count_outside_kernel!(n_outside, @Const(z),

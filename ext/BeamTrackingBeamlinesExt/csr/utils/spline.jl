@@ -5,11 +5,10 @@
 # (Bmad spline_struct with x0 = 0).
 """
     spline_val(c, s)
-    spline_d1(c, s)
-    spline_d2(c, s)
 
-Value, first and second derivative at `s` of the cubic `x(s) = c[1] +
-c[2] s + c[3] s² + c[4] s³` (Bmad `spline_struct` with `x0 = 0`).
+Value at `s` of the cubic `x(s) = c[1] + c[2] s + c[3] s² + c[4] s³`
+(Bmad `spline_struct` with `x0 = 0`); derivatives `spline_d1`,
+`spline_d2`.
 Centroid offsets from an element's chord are such cubics
 (`chord_spline`).
 
@@ -40,6 +39,33 @@ Second derivative of the cubic `c` at `s` (see `spline_val`).
 - `c`, `s`: as in `spline_val`.
 """
 spline_d2(c, s) = 6c[4] * s + 2c[3]
+
+"""
+    spline_curvature(c, s)
+
+Curvature [1/m] `-x″/(1 + x′²)^(3/2)` of the cubic `c` at `s` (`g`
+convention: positive bends towards `-x`).
+
+# Arguments
+- `c`, `s`: as in `spline_val`.
+"""
+spline_curvature(c, s) = -spline_d2(c, s) / sqrt(1 + spline_d1(c,
+    s)^2)^3
+
+"""
+    spline_secant(c, s0, ds)
+
+Slope of the secant of the cubic `c` from `s0` to `s0 + ds`,
+`(x(s0 + ds) - x(s0)) / ds` without the linear term's cancellation
+(Bmad's `dtheta_L` in `ddz_calc_csr` and `I_csr`).
+
+# Arguments
+- `c`: as in `spline_val`.
+- `s0`: start of the secant [m].
+- `ds`: secant length [m] (nonzero).
+"""
+spline_secant(c, s0, ds) = c[2] + c[3] * (2s0 + ds) + c[4] * (3s0^2 +
+    3s0 * ds + ds^2)
 
 """
     chord_spline(L_chord, slope0, slope1) -> SVector{4}
@@ -153,14 +179,15 @@ modes (`Float64` for `Float32` arguments).
 """
 function path_excess(s0, s1, c, dtheta_ref = 0.0;
                      bmad_compat::Bool = false)
-  R = float(promote_type(eltype(GL4_WEIGHTS), eltype(c), typeof(s0),
-                         typeof(s1), typeof(dtheta_ref)))
+  # (the integral without dtheta_ref; R with it)
+  Ta = float(promote_type(eltype(GL4_WEIGHTS), eltype(c), typeof(s0),
+                          typeof(s1)))
+  R = float(promote_type(Ta, typeof(dtheta_ref)))
   bmad_compat && return convert(R, dspline_len(s0, s1, c, dtheta_ref;
       bmad_compat))
   h = (s1 - s0) / 2
   m = (s0 + s1) / 2
-  acc = zero(float(promote_type(eltype(GL4_WEIGHTS), eltype(c),
-                                typeof(s0), typeof(s1))))
+  acc = zero(Ta)
   for i in 1:4
     xp = spline_d1(c, m + h * GL4_NODES[i])
     acc += GL4_WEIGHTS[i] * xp^2 / (1 + sqrt(1 + xp^2))

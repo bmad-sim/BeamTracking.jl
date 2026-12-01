@@ -13,27 +13,6 @@ function tr_kick_diff(ra, rb)
   return [maximum(abs, p.kick .- q.kick) / K for (p, q) in zip(ra, rb)]
 end
 
-# Per element: the kick at its entrance (csr_kick!, γ of the bunch
-# there unless gamma_of is given), then track! of the element
-function tr_manual(mk, pq, bunch; params, species = TR_E,
-                   gamma_of = (b, bl) -> tr_gamma(b), kw...)
-  bl = tr_beamline(mk(), pq)
-  st = CSR.csr_setup(params, bunch, bl; kw...)
-  v = bunch.coords.v
-  n = size(v, 1)
-  bunch.s = 0.0
-  bunch.step = 0
-  for (ix, ele) in enumerate(bl.line)
-    if ix >= st.first_bend
-      csr_kick!(view(v, :, 6), view(v, :, 5), st.q, trues(n), st.geom,
-                ix, bl.line[ix].L, 0.0, gamma_of(bunch, bl), species,
-                params)
-    end
-    track!(bunch, ele; notify = false, kw...)
-  end
-  return bunch
-end
-
 @testset "CSR tracking cases" begin
   @testset "Floor conventions match BeamTracking" begin
     # With no fields a particle moves on a straight floor line; its
@@ -119,7 +98,7 @@ end
             [(2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
       # every slice entrance at the same place: same bins at the bend
       # entrance (nothing has been kicked before it)
-      @test ra[1].bins.z_center == rb[1].bins.z_center
+      @test ra[1].bins.z0_edge == rb[1].bins.z0_edge
       d = tr_kick_diff(ra, rb)
       # (in the bend, in the drift after it)
       return maximum(d[2:3]), maximum(d[4:5])

@@ -23,7 +23,6 @@ using .CSR: triangle_overlap
     @test sum(bins.n_particle) ≈ count(alive) rtol = 1e-12
     @test bins.charge[1] == 0
     @test bins.charge[end] == 0
-    @test bins.z_center ≈ bins.z0_edge .+ bins.dz / 2
     zl, zr = extrema(z[alive])
     @test bins.dz ≈ 1.0000001 * (zr - zl) / (30 - 2 - 3)
     @test (bins.z0_edge[1] + bins.z0_edge[end] + bins.dz) /
@@ -34,6 +33,8 @@ using .CSR: triangle_overlap
 
     @test_throws ErrorException csr_bin_particles(zeros(5), ones(5),
         fill(true, 5), params)
+    @test_throws "no live particles" csr_bin_particles(z, q,
+        fill(false, length(z)), params)
 
     # Float32 particles keep a Float32 grid (GPUs without Float64,
     # e.g. Metal)

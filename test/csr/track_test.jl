@@ -10,9 +10,7 @@ tr_pq(gamma) = Beamlines.E_to_R(TR_E, gamma * massof(TR_E))
 # Line bunch: n particles on a z grid over ±6σ, Gaussian weights for a
 # total charge Q [C], all at x (and px = 0)
 function tr_line_bunch(sigma, Q, n, pq; x = 0.0, species = TR_E)
-  z = collect(range(-6sigma, 6sigma; length = n))
-  w = gaussian.(z, sigma)
-  w .*= (Q / E_CHARGE) / sum(w)
+  z, w, _ = gaussian_line_bunch(sigma, Q / E_CHARGE, n)
   v = zeros(n, 6)
   v[:, 1] .= x
   v[:, 5] .= z
@@ -24,6 +22,29 @@ tr_beamline(line, pq) =
 
 # Lorentz factor as csr_table computes it
 tr_gamma(b) = Beamlines.R_to_E(TR_E, b.p_over_q_ref) / massof(TR_E)
+
+# Per element: the kick at its entrance (csr_kick!, γ of the bunch
+# there unless gamma_of is given), then track! of the element; with
+# late = true the kick after the element (a negative control)
+function tr_manual(mk, pq, bunch; params, species = TR_E,
+                   gamma_of = (b, bl) -> tr_gamma(b), late = false,
+                   kw...)
+  bl = tr_beamline(mk(), pq)
+  st = CSR.csr_setup(params, bunch, bl; kw...)
+  v = bunch.coords.v
+  n = size(v, 1)
+  kick!(ix) = csr_kick!(view(v, :, 6), view(v, :, 5), st.q, trues(n),
+                        st.geom, ix, bl.line[ix].L, 0.0,
+                        gamma_of(bunch, bl), species, params)
+  bunch.s = 0.0
+  bunch.step = 0
+  for (ix, ele) in enumerate(bl.line)
+    ix >= st.first_bend && !late && kick!(ix)
+    track!(bunch, ele; notify = false, kw...)
+    ix >= st.first_bend && late && kick!(ix)
+  end
+  return bunch
+end
 
 @testset "CSR tracking" begin
   @testset "Kicked slices" begin
@@ -82,44 +103,36 @@ tr_gamma(b) = Beamlines.R_to_E(TR_E, b.p_over_q_ref) / massof(TR_E)
     b = tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4)
     track!(b, tr_beamline(mk(), pq); notify = false, csr = params)
 
-    function manual(late)
-      h = tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4)
-      bl = tr_beamline(mk(), pq)
-      st = CSR.csr_setup(params, h, bl)
-      @test st.first_bend == 2
-      v = h.coords.v
-      kick!(ix) = csr_kick!(view(v, :, 6), view(v, :, 5), st.q,
-        trues(201), st.geom, ix, bl.line[ix].L, 0.0, tr_gamma(h),
-        TR_E, params)
-      h.s = 0.0
-      h.step = 0
-      for (ix, ele) in enumerate(bl.line)
-        ix >= 2 && !late && kick!(ix)
-        track!(h, ele; notify = false)
-        # (negative control: the kick after the element)
-        ix >= 2 && late && kick!(ix)
-      end
-      return h
-    end
+    @test CSR.csr_setup(params, tr_line_bunch(1e-3, 1e-9, 201, pq),
+                        tr_beamline(mk(), pq)).first_bend == 2
+    manual(late) = tr_manual(mk, pq,
+                             tr_line_bunch(1e-3, 1e-9, 201, pq; x = 1e-4);
+                             params, late)
     h = manual(false)
     @test b.coords.v == h.coords.v
     @test b.t_ref == h.t_ref
     @test b.coords.v != manual(true).coords.v
 
     # The kernel alone, with explicit SIMD (the table read by gathers)
-    # and the scalar loop: bitwise equal to the array kernel
-    # (csr_apply_kicks!); lost particles are not kicked
+    # and the scalar loop: bitwise equal to the interpolation written
+    # out (Bmad's cell: truncation toward zero); lost particles are
+    # not kicked
     n = 203
     zb = collect(range(-5e-3, 5e-3; length = n)) .+ 1e-6 .* sin.(1:n)
     bins = csr_bin_particles(zb, fill(1e-12, n), trues(n), params)
-    kick = 1e-5 .* cos.(1:length(bins.z_center))
+    zc, dz = CSR.bin_centers(bins), bins.dz
+    kick = 1e-5 .* cos.(1:length(zc))
     alive = trues(n)
     alive[[3, 50, 117]] .= false
     pz0 = 1e-4 .* sin.(1:n)
-    pz_ref = CSR.csr_apply_kicks!(copy(pz0), zb, alive, bins, kick)
-    @test pz_ref[.!alive] == pz0[.!alive]
+    pz_ref = copy(pz0)
+    for i in findall(alive)
+      i0 = trunc(Int, (zb[i] - zc[1]) / dz) + 1
+      r1 = (zb[i] - zc[i0]) / dz
+      pz_ref[i] += (1 - r1) * kick[i0] + r1 * kick[i0+1]
+    end
     kc = make_kernel_call(CSR.csr_pz_kick!,
-                          ((bins.z_center, kick, bins.dz),))
+                          ((zc, kick, dz),))
     for use_explicit_SIMD in (true, false)
       v = zeros(n, 6)
       v[:, 5] = zb
@@ -210,6 +223,17 @@ tr_gamma(b) = Beamlines.R_to_E(TR_E, b.p_over_q_ref) / massof(TR_E)
     track!(tn, tr_beamline(mk(), pq); notify = false)
     @test ForwardDiff.partials.(td.coords.v[1, :]) ==
           ForwardDiff.partials.(tn.coords.v[1, :])
+
+    # A live particle outside the recorded table (computed tables
+    # cover the bunch; a replayed one may not). Control: inside.
+    t = Bunch([0.0 0.0 0.0 0.0 0.02 0.0]; species = TR_E,
+              p_over_q_ref = pq)
+    @test_throws "outside the bin range of the replayed kick" track!(
+      t, tr_beamline(mk(), pq); notify = false, csr = replay)
+    t = Bunch([0.0 0.0 0.0 0.0 1e-3 0.0]; species = TR_E,
+              p_over_q_ref = pq)
+    track!(t, tr_beamline(mk(), pq); notify = false, csr = replay)
+    @test t.coords.v[1, 6] != 0
 
     # Other slicing than recorded
     t = tr_line_bunch(1e-3, 1e-9, 201, pq)

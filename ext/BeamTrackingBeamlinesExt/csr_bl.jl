@@ -5,8 +5,7 @@
 # csr_setup (csr/setup.jl).
 @inline function csr_kick(kc, bunch, c, s0, L_slice, preparing)
   if preparing
-    table = PreParameter((b, c, s0, L) -> csr_table(b, c, s0, L),
-                         (c, s0, L_slice))
+    table = PreParameter(csr_table, (c, s0, L_slice))
   else
     table = csr_table(bunch, c, s0, L_slice)
   end
@@ -22,8 +21,9 @@ Kick table of one slice for the bunch as it is now: the bins and the
 or, for a replay, those recorded. Calls `settings.diagnostics` and
 appends to `settings.record`. In the number type of the scalar `z`
 coordinates, on their device. Errors if the bunch has another number
-of particles than at `csr_setup`, or a live particle lies outside the
-table.
+of particles than at `csr_setup`, or a live particle lies outside a
+replayed table (a computed table covers the live particles: its grid
+extends at least 1.5 bins beyond them, `csr_bin_particles`).
 
 # Arguments
 - `bunch`: the `Bunch` at the slice entrance.
@@ -40,12 +40,12 @@ function csr_table(bunch, c, s0, L_slice)
   size(v, 1) == length(st.q) || error("CSRSettings: the bunch has " *
     "$(size(v, 1)) particles, $(length(st.q)) at the setup")
   alive = bunch.coords.state .== BeamTracking.STATE_ALIVE
-  z = view(v, :, BeamTracking.ZI)
+  zs = scalar_array(view(v, :, BeamTracking.ZI))
   if isnothing(s.replay)
     species = bunch.species
     gamma = R_to_E(species, Beamlines.scalarize(bunch.p_over_q_ref)) /
             massof(species)
-    r = csr_binned_kick(z, st.q, alive, st.geom, c.ix, L_slice, s0,
+    r = csr_binned_kick(zs, st.q, alive, st.geom, c.ix, L_slice, s0,
                         gamma, species, s)
     bins, kick = r.bins, r.kick
     isnothing(s.diagnostics) ||
@@ -56,13 +56,14 @@ function csr_table(bunch, c, s0, L_slice)
     p = s.replay[st.replay_ix[(c.ix, c.k)]]
     bins, kick = p.bins, p.kick
   end
-  zs = scalar_array(z)
-  n = count_outside(get_backend(zs), zs, alive, bins.z_center,
-                    bins.dz)
-  n == 0 || error("CSRSettings: $n live particle(s) outside the " *
-    "bin range of the kick in element $(c.ix)")
+  zc = bin_centers(bins)
+  if !isnothing(s.replay)
+    n = count_outside(get_backend(zs), zs, alive, zc, bins.dz)
+    n == 0 || error("CSRSettings: $n live particle(s) outside the " *
+      "bin range of the replayed kick in element $(c.ix)")
+  end
   T = eltype(zs)
-  return (csr_table_array(zs, T, bins.z_center),
+  return (csr_table_array(zs, T, zc),
           csr_table_array(zs, T, kick), T(bins.dz))
 end
 
@@ -73,8 +74,7 @@ csr_table_array(zs, T, x) = get_backend(zs) isa CPU ?
   copyto!(similar(zs, T, length(x)), convert(Vector{T}, Array(x)))
 
 # Δpz of one particle at the scalar value of z, and whether it is
-# inside the table: the arithmetic of _csr_apply_kicks_kernel!
-# (kick_cell)
+# inside the table (kick_cell)
 @inline function csr_dpz(zp, z_center, kick, dz)
   zp = Beamlines.scalarize(zp)
   i0, inside = kick_cell(zp, z_center, dz)

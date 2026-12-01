@@ -35,7 +35,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     # Without images the chamber height is ignored
     z, q, alive = gaussian_line_bunch(1e-3, 1e-9, 401)
     geom = CSRGeometry(circle_lattice(10.0, 0.1, 10)...)
-    ds = 0.1 / max(1, round(Int, 0.1 / 0.1, RoundNearestTiesAway))
+    ds = 0.1
     r1 = csr_kick!(zeros(401), z, q, alive, geom, 10, ds, 0.05, 1e3,
                    electron, CSRSettings(n_bin = 40))
     r2 = csr_kick!(zeros(401), z, q, alive, geom, 10, ds, 0.05, 1e3,
@@ -167,18 +167,16 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     n_bin = 40
     geom = CSRGeometry([10.0], [0.0], zeros(2, 6))
     kp = CSR.csr_kick_point(geom, 1, 5.0, gamma; y_source = y)
-    hat, _ = CSR.csr_image_table(geom, kp, dz, n_bin,
-                                        CSR.CPU();
-                                        bin_integrate = true)
+    hat, _ = CSR.csr_image_table(geom, kp, dz, n_bin;
+                                 bin_integrate = true)
     ana = [hat_uniform_field(l, dz, y, gamma) for l in -n_bin:n_bin]
     @test maxrel(hat, ana) < 1e-4
     # Point sampling misses the structure when dz ≫ y/γ
-    point, _ = CSR.csr_image_table(geom, kp, dz, n_bin,
-        CSR.CPU())
+    point, _ = CSR.csr_image_table(geom, kp, dz, n_bin)
     gamma * dz > 10y && @test maxrel(point, ana) > 0.5
   end
 
-  # Kernels vs. serial reference, image table independent of the lag
+  # Images change the kick; image table independent of the lag
   # blocking
   L3 = [0.2, 0.3, 0.2]
   g3 = [0.0, 1.5, 0.0]
@@ -195,26 +193,15 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     ("kick near the lattice end, sources past it", 3, 0.195, 0.002,
      true),
   )
-  @testset "csr_kick! vs reference: $name, bmad_compat = $bc" for (
+  @testset "Images change the kick: $name, bmad_compat = $bc" for (
       name, ix, s_kick, h, bc) in cases
-    p = CSRSettings(n_bin = 120, n_shield_images = 3,
-                  beam_chamber_height = h, bmad_compat = bc)
     geom = CSRGeometry(L3, g3, c3; bmad_compat = bc)
-    ds = L3[ix] / max(1, round(Int, L3[ix] / 0.1,
-                               RoundNearestTiesAway))
-    pz1 = zeros(length(z)); pz2 = zeros(length(z))
-    r1 = csr_kick!(pz1, z, q, alive, geom, ix, ds, s_kick, 200.0,
-                   electron, p; kick_factor = 0.5)
-    r2 = CSR.csr_kick_reference!(pz2, z, q, alive, geom, ix,
-                                        ds, s_kick, 200.0, electron,
-                                        p; kick_factor = 0.5)
-    @test maxrel(r1.kick_per_meter, r2.kick_per_meter) < 1e-12
-    @test maxrel(pz1, pz2) < 1e-12
-    # Images change the kick
-    r0 = csr_kick!(zeros(length(z)), z, q, alive, geom, ix, ds,
-                   s_kick, 200.0, electron,
-                   CSRSettings(n_bin = 120, bmad_compat = bc);
-                   kick_factor = 0.5)
+    ds = L3[ix] / (ix == 2 ? 3 : 2)   # steps of about 0.1 m
+    kick(p) = csr_kick!(zeros(length(z)), z, q, alive, geom, ix, ds,
+                        s_kick, 200.0, electron, p; kick_factor = 0.5)
+    r1 = kick(CSRSettings(n_bin = 120, n_shield_images = 3,
+                          beam_chamber_height = h, bmad_compat = bc))
+    r0 = kick(CSRSettings(n_bin = 120, bmad_compat = bc))
     @test maxrel(r1.kick_per_meter, r0.kick_per_meter) > 1e-3
   end
 
@@ -224,14 +211,14 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
       kp = CSR.csr_kick_point(geom, 3, 0.195, 200.0;
                                    y_source = 0.002,
                                    kick_factor = -2.0)
-      tables = [CSR.csr_image_table(geom, kp, 1e-4, 120,
-          CSR.CPU(); n_block) for n_block in (1, 7, 241)]
+      tables = [CSR.csr_image_table(geom, kp, 1e-4, 120; n_block)
+                for n_block in (1, 7, 241)]
       @test tables[2] == tables[1]
       @test tables[3] == tables[1]
       # sources past the lattice end are reached
       bc || @test maximum(tables[1][2]) > sum(L3)
-      hats = [CSR.csr_image_table(geom, kp, 1e-4, 120,
-          CSR.CPU(); n_block, bin_integrate = true)
+      hats = [CSR.csr_image_table(geom, kp, 1e-4, 120; n_block,
+                                  bin_integrate = true)
               for n_block in (1, 7, 241)]
       @test hats[2] == hats[1]
       @test hats[3] == hats[1]
@@ -247,7 +234,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     N = 40001
     zb, qb, aliveb = gaussian_line_bunch(1e-3, 1e-9, N)
     geom = CSRGeometry(circle_lattice(10.0, 0.1, 80)...)
-    ds = 0.1 / max(1, round(Int, 0.1 / 0.1, RoundNearestTiesAway))
+    ds = 0.1
     kick(p) = csr_kick!(zeros(N), zb, qb, aliveb, geom, 80, ds, 0.05,
                         1e4, electron, p)
     r0 = kick(CSRSettings(n_bin = 480))
@@ -316,7 +303,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     N = 20001
     zb, qb, aliveb = gaussian_line_bunch(1e-3, 1e-9, N)
     geom = CSRGeometry(circle_lattice(10.0, 0.1, 400)...)
-    ds = 0.1 / max(1, round(Int, 0.1 / 0.1, RoundNearestTiesAway))
+    ds = 0.1
     kick(M, k) = csr_kick!(zeros(N), zb, qb, aliveb, geom, 400, ds,
                            0.05, 1e4, electron,
                            CSRSettings(n_bin = 120, n_shield_images = M,

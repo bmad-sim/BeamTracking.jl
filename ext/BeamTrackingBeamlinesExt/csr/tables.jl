@@ -21,7 +21,7 @@ table_type(geom::CSRGeometry{T}, kp::NamedTuple,
                                               typeof(dz)))
 
 """
-    csr_wake_table(geom, kp, dz, n_bin, backend; n_block,
+    csr_wake_table(geom, kp, dz, n_bin; n_block,
                    all_bin_quadrature = false) -> (I_csr, I_int,
                        s_source)
 
@@ -44,24 +44,22 @@ above).
 - `kp`: kick point, from `csr_kick_point(geom, ...)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of lags (`params.n_bin`).
-- `backend`: KernelAbstractions backend of the tables (the CPU;
-  `table_backend`).
 - `n_block`: maximum number of blocks (default `min(n_bin, 4 *
   Threads.nthreads())`).
 - `all_bin_quadrature`: bin integral by quadrature (above).
 
 # Returns
-- `I_csr`, `I_int`, `s_source` [m]: length-`n_bin` arrays on
-  `backend`, element type `table_type(geom, kp, dz)`.
+- `I_csr`, `I_int`, `s_source` [m]: length-`n_bin` CPU arrays of
+  element type `table_type(geom, kp, dz)`.
 """
 function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
-                        n_bin, backend;
+                        n_bin;
                         n_block = min(n_bin, 4 * Threads.nthreads()),
                         all_bin_quadrature::Bool = false)
   T = table_type(geom, kp, dz)
-  I_csr = KernelAbstractions.zeros(backend, T, n_bin)
-  I_int = KernelAbstractions.zeros(backend, T, n_bin)
-  s_source = KernelAbstractions.zeros(backend, T, n_bin)
+  I_csr = zeros(T, n_bin)
+  I_int = zeros(T, n_bin)
+  s_source = zeros(T, n_bin)
   n_lag = cld(n_bin, n_block)
   Threads.@threads for b in 1:cld(n_bin, n_lag)
     csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz, n_lag)
@@ -83,14 +81,14 @@ function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
 end
 
 """
-    csr_image_table(geom, kp, dz, n_bin, backend; n_block,
+    csr_image_table(geom, kp, dz, n_bin; n_block,
                     bin_integrate = false, rtol = 1e-6) -> (image,
                         s_source)
 
 Image-charge kick (`image_charge_kick`) and reference s of the source
 point for lags `i * dz`, `i = -n_bin:n_bin` (index `i + n_bin + 1`),
 at kick point `kp` with `kp.y_source ≠ 0`. Blocks of lags as in
-`csr_wake_table`. CPU backend only.
+`csr_wake_table`, on the CPU.
 
 `bin_integrate = false` samples the kernel at the lags (Bmad).
 `bin_integrate = true` integrates it against the hat function of width
@@ -108,27 +106,25 @@ is at the lags in both cases.
   ...; y_source)`.
 - `dz`: bin width [m] (`bins.dz` from `csr_bin_particles`).
 - `n_bin`: number of bins (`params.n_bin`).
-- `backend`: KernelAbstractions backend of the tables (the CPU;
-  `table_backend`).
 - `n_block`: maximum number of blocks (default `min(2n_bin + 1, 4 *
   Threads.nthreads())`).
 - `bin_integrate`: hat-weighted bin integral (above).
 - `rtol`: relative tolerance of the adaptive Simpson (above).
 
 # Returns
-- `image`, `s_source` [m]: length-`2n_bin + 1` arrays on
-  `backend`, element type `table_type(geom, kp, dz)`.
+- `image`, `s_source` [m]: length-`2n_bin + 1` CPU arrays of
+  element type `table_type(geom, kp, dz)`.
 """
 function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
-                         n_bin, backend;
+                         n_bin;
                          n_block = min(2n_bin + 1,
                                        4 * Threads.nthreads()),
                          bin_integrate::Bool = false,
                          rtol = 1e-6)
   n = 2n_bin + 1
   T = table_type(geom, kp, dz)
-  image = KernelAbstractions.zeros(backend, T, n)
-  s_source = KernelAbstractions.zeros(backend, T, n)
+  image = zeros(T, n)
+  s_source = zeros(T, n)
   n_lag = cld(n, n_block)
   Threads.@threads for b in 1:cld(n, n_lag)
     csr_image_kernel!(b, image, s_source, geom, kp, dz, n_lag)
@@ -137,8 +133,8 @@ function csr_image_table(geom::CSRGeometry, kp::NamedTuple, dz,
 
   u_min = image_u_min(kp)
   tol = image_hat_tol(geom, kp, image, dz, rtol, u_min)
-  rise = KernelAbstractions.zeros(backend, T, n + 1)
-  fall = KernelAbstractions.zeros(backend, T, n + 1)
+  rise = zeros(T, n + 1)
+  fall = zeros(T, n + 1)
   n_int = cld(n + 1, min(n + 1, n_block))
   Threads.@threads for b in 1:cld(n + 1, n_int)
     csr_image_hat_kernel!(b, rise, fall, geom, kp, dz, tol, u_min, n_int)

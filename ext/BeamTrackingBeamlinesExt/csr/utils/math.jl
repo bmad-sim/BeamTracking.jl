@@ -39,21 +39,11 @@ function modulo2(x, amp)
 end
 
 """
-    cross3(a, b)
-
-Cross product of two 3-vectors (indexable), as an `SVector`.
-
-# Arguments
-- `a`, `b`: 3-vectors, indexed `1:3` (e.g. `SVector`s).
-"""
-cross3(a, b) = SVector(a[2] * b[3] - a[3] * b[2],
-                       a[3] * b[1] - a[1] * b[3],
-                       a[1] * b[2] - a[2] * b[1])
-
-"""
     dot3(a, b)
 
-Dot product of two 3-vectors (indexable).
+Dot product of two 3-vectors (indexable), summed left to right.
+`LinearAlgebra.dot` of `SVector`s starts from `0 + 0` and sums in an
+`@simd` loop (another sign of zero, and possibly another order).
 
 # Arguments
 - `a`, `b`: 3-vectors, indexed `1:3` (e.g. `SVector`s from

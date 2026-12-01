@@ -19,9 +19,8 @@ default (docs, "Physics decisions", V2). Errors unless `gamma > 1`
   `Species` (e.g. `Species("electron")`); errors if its charge is
   zero.
 - `gamma`: Lorentz factor of the reference particle.
-- `ds`: step length [m]; the kick functions (`csr_bins_kick`,
-  `csr_kick_reference!`) pass their `ds` scaled by `L_chord / L` of
-  the kick element.
+- `ds`: step length [m]; `csr_binned_kick` passes its `ds` scaled by
+  `L_chord / L` of the kick element.
 - `bmad_compat`: callers pass `params.bmad_compat` (`CSRSettings`).
 
 `gamma` and `ds` may be ForwardDiff `Dual` or GTPSA TPS: they are

@@ -2,8 +2,8 @@
 # in these tests is the extension's `x`.
 using BeamTracking: CSRGeometry, CSRElementInfo, CSRBins
 const CSR = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
-using .CSR: planar_survey, csr_bin_particles, csr_kick!, csr_kick_pz, csr_kick_coef,
-            dspline_len, csr_kick_point
+using .CSR: planar_survey, csr_bin_particles, csr_kick_coef, dspline_len,
+            csr_kick_point
 
 include("csr/utils.jl")
 
@@ -14,7 +14,6 @@ include("csr/utils.jl")
   include("csr/kick_test.jl")
   include("csr/kernels_test.jl")
   include("csr/shielding_test.jl")
-  include("csr/tps_test.jl")
   include("csr/tps_collective_test.jl")
   include("csr/type_stability_test.jl")
   include("csr/review_fixes_test.jl")

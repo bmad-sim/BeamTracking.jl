@@ -37,8 +37,7 @@
     # negligible.
     rho = 10.0; L_ele = 0.1; n_ele = 80; gamma = 1e4
     params = CSRSettings(n_bin = 200, particle_bin_span = 2)
-    ds_kick = L_ele / max(1, round(Int, L_ele / L_ele,
-                                   RoundNearestTiesAway))
+    ds_kick = L_ele
     geom = CSRGeometry(circle_lattice(rho, L_ele, n_ele)...)
     pz = zeros(length(z))
     res = csr_kick!(pz, z, q, alive, geom, n_ele, ds_kick, L_ele / 2,
@@ -113,9 +112,8 @@
     params = CSRSettings(n_bin = 100, particle_bin_span = 2)
     geom = CSRGeometry(fill(0.5, 20), zeros(20), zeros(21, 6))
     pz = zeros(length(z))
-    res = csr_kick!(pz, z, q, alive, geom, 20, 0.5 / max(1, round(Int,
-        0.5 / 0.5, RoundNearestTiesAway)),
-                    0.25, gamma, electron, params)
+    res = csr_kick!(pz, z, q, alive, geom, 20, 0.5, 0.25, gamma,
+                    electron, params)
     # Compare with the bend kick scale for the same bunch and step
     N = Q / E_CHARGE
     bend_scale = abs(steady_state_dpz_ds(0.0, x -> dgaussian(x,
@@ -133,12 +131,10 @@
     sig2 = 0.000899377
     z2, q2, a2 = gaussian_line_bunch(sig2, 77e-12, 40001)
     g2 = CSRGeometry([0.1], [1 / rho2], zeros(2, 6))
-    kick(nb, ab) = csr_kick!(zeros(40001), z2, q2, a2, g2, 1,
-                             0.1 / max(1, round(Int,
-        0.1 / 0.01, RoundNearestTiesAway)),
+    kick(nb, ab) = csr_kick!(zeros(40001), z2, q2, a2, g2, 1, 0.1 / 10,
                              0.05, gam, electron,
                              CSRSettings(n_bin = nb,
-                                       all_bin_quadrature = ab))
+                                         all_bin_quadrature = ab))
     ref = kick(1600, true)
     zt = range(-2sig2, 2sig2; length = 41)
     interp(r, x) = (i = searchsortedlast(r.z_center, x);
@@ -157,19 +153,17 @@
 
     # all_bin_quadrature = false: trapezoid for bins ≥ 2
     kp = CSR.csr_kick_point(g2, 1, 0.05, gam)
-    I_csr, I_int, _ = CSR.csr_wake_table(g2, kp, 1e-4, 40,
-        CSR.CPU(); all_bin_quadrature = false)
+    I_csr, I_int, _ = CSR.csr_wake_table(g2, kp, 1e-4, 40;
+                                         all_bin_quadrature = false)
     @test I_int[2:end] == (I_csr[2:end] .+ I_csr[1:end-1]) .* 1e-4 ./
         2
     # bmad_compat ignores all_bin_quadrature (Bmad: trapezoid)
     g2c = CSRGeometry([0.1], [1 / rho2], zeros(2, 6);
                       bmad_compat = true)
-    kc(ab) = csr_kick!(zeros(40001), z2, q2, a2, g2c, 1,
-                       0.1 / max(1, round(Int, 0.1 / 0.01,
-                                          RoundNearestTiesAway)),
+    kc(ab) = csr_kick!(zeros(40001), z2, q2, a2, g2c, 1, 0.1 / 10,
                        0.05, gam, electron,
                        CSRSettings(n_bin = 40, all_bin_quadrature = ab,
-                                 bmad_compat = true)).kick_per_meter
+                                   bmad_compat = true)).kick_per_meter
     @test kc(true) ≈ kc(false) rtol = 1e-12
   end
 
@@ -177,29 +171,21 @@
     params = CSRSettings(n_bin = 100)
     geom = CSRGeometry([0.1], [0.1], zeros(2, 6))
     zz, qq, aa = gaussian_line_bunch(1e-3, 1e-9, 50)
-    @test_throws ErrorException csr_kick!(zeros(50), zz, qq, aa, geom,
-        1,
-                                          0.1 / max(1, round(Int,
-        0.1 / 0.1, RoundNearestTiesAway)),
-                                          0.05, 100.0, electron,
-        params)
+    @test_throws "less than n_bin" csr_kick!(zeros(50), zz, qq, aa,
+        geom, 1, 0.1, 0.05, 100.0, electron, params)
   end
 
   @testset "bmad_compat must match" begin
     params = CSRSettings(n_bin = 40, bmad_compat = true)
     geom = CSRGeometry([0.1], [0.1], zeros(2, 6))
-    @test_throws ErrorException csr_kick!(zeros(length(z)), z, q,
-        alive, geom, 1,
-                                          0.1 / max(1, round(Int,
-        0.1 / 0.1, RoundNearestTiesAway)),
-                                          0.05, 100.0, electron,
-        params)
+    @test_throws "bmad_compat differ" csr_kick!(zeros(length(z)), z,
+        q, alive, geom, 1, 0.1, 0.05, 100.0, electron, params)
   end
 
   @testset "Step length" begin
     geom = CSRGeometry([0.1], [0.1], zeros(2, 6))
     zz, qq, aa = gaussian_line_bunch(1e-3, 1e-9, 401)
-    @test_throws ErrorException csr_kick_pz(zeros(401), zz, qq, aa,
+    @test_throws "ds must be > 0" csr_kick!(zeros(401), zz, qq, aa,
         geom, 1, 0.0, 0.05, 100.0, electron, CSRSettings(n_bin = 40))
     @test_throws MethodError CSRSettings(; ds_step = 0.02)
   end

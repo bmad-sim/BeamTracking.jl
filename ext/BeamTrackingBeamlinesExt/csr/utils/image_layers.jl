@@ -58,8 +58,7 @@ round-off noise.
   table of `csr_image_table` before the hat integration.
 - `dz`: bin width [m] (`bins.dz`).
 - `rtol`: relative tolerance, the `rtol` keyword of
-  `csr_image_table` (default `1e-6`); `csr_kick_reference!` passes
-  `1e-6`.
+  `csr_image_table` (default `1e-6`).
 - `u_min`: smallest node spacing [m], from `image_u_min(kp)`.
 
 # Returns

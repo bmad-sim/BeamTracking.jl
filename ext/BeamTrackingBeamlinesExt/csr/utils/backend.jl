@@ -50,6 +50,8 @@ Widest float type the kernels use on `backend`: `Float64`, or
 """
 csr_float_type(backend) = KernelAbstractions.supports_float64(
     backend) ? Float64 : Float32
+# (a constant for the CPU: KernelAbstractions 0.10 asks the device)
+csr_float_type(::CPU) = Float64
 
 """
     device_scalar(backend, x)
@@ -60,30 +62,16 @@ lacks Float64.
 # Arguments
 - `backend`: KernelAbstractions backend (e.g. `get_backend(pz)`).
 - `x`: number to pass to a kernel (e.g. the kick coefficient from
-  `csr_kick_coef`, or `pz_scale`).
+  `csr_kick_coef`).
 
 # Returns
 - `x`, or `csr_float_type(backend)(x)` on a backend without
   `Float64`.
 """
-device_scalar(backend,
-              x) = KernelAbstractions.supports_float64(
-                  backend) ? x : csr_float_type(backend)(x)
-
-"""
-    table_backend(backend)
-
-Backend the kick tables are computed on: always the CPU (non-isbits
-geometry, errors and recursion in the source search; see
-`csr_wake_table`).
-
-# Arguments
-- `backend`: KernelAbstractions backend of the particle arrays.
-
-# Returns
-- `backend` if it is a `CPU`, else `CPU()`.
-"""
-table_backend(backend) = backend isa CPU ? backend : CPU()
+function device_scalar(backend, x)
+  F = csr_float_type(backend)
+  return F === Float64 ? x : F(x)
+end
 
 """
     to_backend(backend, A)
@@ -94,7 +82,7 @@ the CPU.
 # Arguments
 - `backend`: KernelAbstractions backend of the particle arrays.
 - `A`: array on the CPU (e.g. a table from `csr_wake_table` or
-  `csr_image_table`, computed on `table_backend(backend)`).
+  `csr_image_table`).
 
 # Returns
 - `A` itself on a `CPU` backend, else a new array on `backend`.

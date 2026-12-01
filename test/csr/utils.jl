@@ -1,4 +1,4 @@
-# Test utilities.
+# Test utilities (the kick on plain arrays, csr_kick!, at the end).
 
 using AtomicAndPhysicalConstants
 
@@ -53,4 +53,27 @@ function gaussian_line_bunch(sigma, Q, n)
   w = gaussian.(z, sigma)
   q = Q .* w ./ sum(w)
   return z, q, fill(true, n)
+end
+
+"""
+    csr_kick!(pz, z, q, alive, geom, ix_ele_kick, ds, s_kick, gamma,
+              species, params; kick_factor = 1.0) -> NamedTuple
+
+One CSR kick on plain arrays, as tracking applies it: the Δpz per bin
+of `CSR.csr_binned_kick`, interpolated for each live particle with
+`CSR.csr_dpz` (the arithmetic of `csr_pz_kick!`). Errors if a live
+particle is outside the table. Returns `CSR.csr_step_result`.
+"""
+function csr_kick!(pz, z, q, alive, geom, ix_ele_kick, ds, s_kick,
+                   gamma, species, params; kick_factor = 1.0)
+  st = CSR.csr_binned_kick(z, q, alive, geom, ix_ele_kick, ds, s_kick,
+                           gamma, species, params; kick_factor)
+  zc, dz = CSR.bin_centers(st.bins), st.bins.dz
+  for i in eachindex(pz, z, alive)
+    alive[i] || continue
+    dk, inside = CSR.csr_dpz(z[i], zc, st.kick, dz)
+    inside || error("csr_kick!: particle $i outside the table")
+    pz[i] += dk
+  end
+  return CSR.csr_step_result(st)
 end

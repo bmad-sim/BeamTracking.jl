@@ -1,11 +1,11 @@
-# Stage 04 review fixes (2026-10-18), core parts: sub-stage B (W5),
-# sub-stage D (S10 reference range) and the final review fixes (input
-# lengths and non-finite z). S2f removed the derivative parts and W4
-# (test/MOVED.md). The BeamTracking-dependent parts (W3, S2, S7, S10
-# SaganCavity, D.10, and the SaganCavity and gamma-ramp checks of the
-# final review fixes) are not here: per spec 4.7.4 they go to CSR.jl's
-# CSR-effect tests (stage S7). test/MOVED.md lists them. Uses
-# kernel_test_bunch (kernels_test.jl), included before this file.
+# Stage 04 review fixes (2026-10-18), core parts: sub-stage B (W5) and
+# the final review fixes (input lengths and non-finite z). S2f removed
+# the derivative parts and W4 (test/MOVED.md). The
+# BeamTracking-dependent parts (W3, S2, S7, S10 SaganCavity, D.10, and
+# the SaganCavity and gamma-ramp checks of the final review fixes) are
+# not here: per spec 4.7.4 they go to CSR.jl's CSR-effect tests (stage
+# S7). test/MOVED.md lists them. Uses kernel_test_bunch
+# (kernels_test.jl), included before this file.
 
 @testset "Review fixes 2026-10-18" begin
   L3 = [0.2, 0.3, 0.2]
@@ -30,30 +30,13 @@
     @test csr_kick_point(geom, 3, 0.1, 1.0001) isa NamedTuple
   end
 
-  @testset "S10 reference range test" begin
-    z, q, alive = kernel_test_bunch(1e-3, 1e-9, 400)
-    params = CSRSettings(n_bin = 40)
-    bins = csr_bin_particles(z, q, alive, params)
-    kick = zeros(40)
-    for zf in (bins.z_center[end] + 10bins.dz,
-               bins.z_center[1] - 10bins.dz)
-      @test_throws(ErrorException,
-          CSR.csr_apply_kicks_reference!(
-              [0.0], [zf], [true], bins, kick))
-    end
-  end
-
   @testset "Final review fixes" begin
     geom = CSRGeometry(L3, [0.0, 1.5, 0.0], c3)
     z, q, alive = kernel_test_bunch(1e-3, 1e-9, 400)
     params = CSRSettings(n_bin = 40)
     e = Species("electron")
-    ds = L3[3] / max(1, round(Int, L3[3] / 0.05,
-                              RoundNearestTiesAway))
     @test_throws "equal lengths" csr_bin_particles(z, q[1:end-1],
         alive, params)
-    @test_throws "equal lengths" csr_kick!(zeros(length(z) - 1), z, q,
-        alive, geom, 3, ds, 0.1, 200.0, e, params)
     z2 = copy(z)
     z2[findfirst(alive)] = NaN
     @test_throws "non-finite" csr_bin_particles(z2, q, alive, params)

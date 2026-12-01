@@ -2,6 +2,14 @@
 # csr_bin_particles.
 
 """
+    bin_centers(bins::CSRBins)
+
+Bin centers [m], `bins.z0_edge .+ bins.dz / 2` (a new array on the
+backend of `bins`).
+"""
+bin_centers(bins::CSRBins) = bins.z0_edge .+ bins.dz / 2
+
+"""
     csr_bin_particles(z, q, alive, params) -> CSRBins
 
 Bin the live particles (`alive[i] == true`) with longitudinal
@@ -67,7 +75,7 @@ function csr_bin_particles(z::AbstractVector, q::AbstractVector,
   z0_edge = KernelAbstractions.allocate(backend, Tz, n_bin)
   # not range arithmetic: Float32 ranges carry Float64 internals
   z0_edge .= (i -> z_min + i * dz).(0:n_bin-1)
-  bins = CSRBins(dz, z0_edge, z0_edge .+ dz / 2,
+  bins = CSRBins(dz, z0_edge,
                  KernelAbstractions.zeros(backend, Tq, n_bin),
                  KernelAbstractions.zeros(backend, Tz, n_bin),
                  KernelAbstractions.allocate(backend, Tq, n_bin))

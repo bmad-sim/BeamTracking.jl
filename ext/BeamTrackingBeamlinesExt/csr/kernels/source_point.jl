@@ -31,10 +31,7 @@ fields and `s_chord_source` set, and the separation.
                               geom::CSRGeometry, kp::NamedTuple)
   es = geom.ele[k.ix_ele_source]
   bc = geom.bmad_compat
-  x = spline_val(es.spline, s_chord_source)
-  c, s = cos(es.theta_chord), sin(es.theta_chord)
-  rs = SVector(x * c + s_chord_source * s, kp.y_source,
-               -x * s + s_chord_source * c) + es.floor0.r
+  rs = chord_point(es, s_chord_source, kp.y_source)
 
   L_vec = kp.floor_k.r - rs
   L2 = L_vec[1]^2 + L_vec[2]^2 + L_vec[3]^2
@@ -52,19 +49,12 @@ fields and `s_chord_source` set, and the separation.
     if bc
       # Bmad: dtheta_L = slope of the L line in the centroid chord
       # frame (the secant of the spline)
-      dtheta_L = sp[2] + sp[3] * (2s0 + ds) + sp[4] * (3s0^2 + 3s0 *
-          ds + ds^2)
+      dtheta_L = spline_secant(sp, s0, ds)
       # = Ls - L
       dL = path_excess(s0, s1, sp, dtheta_L; bmad_compat = bc)
       # Ls is negative if the source point is ahead of the kick point
       # (ds < 0), but L is always positive.
       ds < 0 && (dL += 2ds)
-      theta_sl = spline_d1(sp, s0) - dtheta_L
-      theta_lk = dtheta_L - spline_d1(sp, s1)
-      # For a source ahead of the kick point L_vec points backwards,
-      # and this is the source direction + π (PLAN.md, V8). Only the
-      # image-charge kick uses it.
-      theta_s = theta_sl + theta_L
     else
       # The angle of the L line in the chord frame, as in the other
       # branches, so that ddz is continuous across element boundaries
@@ -76,10 +66,13 @@ fields and `s_chord_source` set, and the separation.
       # -(excess + 2 L_plane) (as for downstream sources; Bmad's 2ds
       # is the chord-coordinate difference).
       ds < 0 && (dL -= 2Lp)
-      theta_sl = spline_d1(sp, s0) - dtheta_L
-      theta_lk = dtheta_L - spline_d1(sp, s1)
-      theta_s = spline_d1(sp, s0) + es.theta_chord
     end
+    theta_sl = spline_d1(sp, s0) - dtheta_L
+    theta_lk = dtheta_L - spline_d1(sp, s1)
+    # Bmad: for a source ahead of the kick point L_vec points
+    # backwards, and this is the source direction + π (PLAN.md, V8).
+    # Only the image-charge kick uses it.
+    theta_s = bc ? theta_sl + theta_L : spline_d1(sp, s0) + es.theta_chord
   elseif k.ix_ele_source > kp.ix_ele_kick
     # Source downstream of the kick element (image charges, source
     # ahead of the kick point; not in Bmad). Ls = -(path length from

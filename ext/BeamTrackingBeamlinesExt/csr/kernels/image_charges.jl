@@ -30,21 +30,20 @@ function image_charge_kick(k::NamedTuple, geom::CSRGeometry,
   ix = k.ix_ele_source
   if 1 <= ix <= length(geom.ele)
     sp = geom.ele[ix].spline
-    g_bend = -spline_d2(sp, k.s_chord_source) / sqrt(1 + spline_d1(sp,
-        k.s_chord_source)^2)^3
+    g_bend = spline_curvature(sp, k.s_chord_source)
   else
     g_bend = zero(promote_type(eltype(geom.start.r), typeof(k.L)))
   end
   theta = k.floor_s.theta
   # Direction of motion at the source point
-  t_vec = SVector(sin(theta), 0.0, cos(theta))
+  t_vec = z_axis(theta)
   # Acceleration vector
   G_vec = kp.beta^2 * g_bend * SVector(-cos(theta), 0.0, sin(theta))
 
   N_vec = (kp.floor_k.r - k.floor_s.r) / k.L
   theta = kp.floor_k.theta
   # β direction at the kick point
-  B_vec = SVector(sin(theta), 0.0, cos(theta))
+  B_vec = z_axis(theta)
 
   # 1 - N⋅β′ and N - β′ (β′ = β t) without cancellation,
   # from d = N - t (|N| = |t| = 1) and 1 - β = 1/(γ²(1 + β)): 1 -
@@ -55,7 +54,7 @@ function image_charge_kick(k::NamedTuple, geom::CSRGeometry,
   one_m_beta = 1 / (kp.gamma2 * (1 + kp.beta))
   OneNBp3 = (one_m_beta + kp.beta * dd / 2)^3
   NBp_vec = d_vec + one_m_beta * t_vec
-  rad_cross_vec = cross3(N_vec, cross3(NBp_vec, G_vec))
+  rad_cross_vec = cross(N_vec, cross(NBp_vec, G_vec))
 
   radiate = dot3(B_vec, rad_cross_vec) / (k.L * OneNBp3)
   B_NBp = dot3(B_vec - t_vec,

@@ -34,23 +34,16 @@ floor positions are NamedTuples `(; r, theta, s)` (above). Built by
 - `dL_s`: centroid path length minus `L_chord` [m].
 """
 struct CSRElementInfo{T<:Number}
-  L::T                         # Element (reference) length
-  # Reference curvature (0 for straight elements)
+  L::T
   g::T
-  # Reference floor positions at the entrance and exit
   ref_floor0::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   ref_floor1::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
-  # Centroid floor positions at the entrance and exit
   floor0::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   floor1::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
-  # Angle of the chord in the floor Z-X plane
   theta_chord::T
-  # Chord length. Negative if the centroid moves backwards in the
-  # element
   L_chord::T
-  # Centroid offset from the chord vs. chord distance
   spline::SVector{4,T}
-  dL_s::T                      # Centroid path length minus L_chord
+  dL_s::T
 end
 
 function CSRElementInfo(L, g, ref_floor0::NamedTuple,
@@ -81,7 +74,7 @@ position at the start of the lattice (Bmad `eleinfo(0)%floor1`), and
   the lattice.
 - `ele`: `Vector{CSRElementInfo{T}}`, one entry per element.
 - `bmad_compat`: the constructor's `bmad_compat`; must equal
-  `CSRSettings` `bmad_compat` in `csr_kick!`.
+  `CSRSettings` `bmad_compat` in `csr_binned_kick`.
 """
 struct CSRGeometry{T<:Number}
   start::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
@@ -96,12 +89,12 @@ Longitudinal bins. Bin `i` spans `[z0_edge[i], z0_edge[i] + dz)`.
 `edge_dcharge_density_dz[i]` is the charge density gradient at the
 left edge of bin `i`: `(charge[i] - charge[i-1]) / dz²` (zero for `i
 = 1`). Arrays live on the backend of the particle coordinates.
-Produced by `csr_bin_particles` (and `csr_bin_particles_reference`).
+Produced by `csr_bin_particles`.
 
 # Fields
 - `dz`: bin width [m].
-- `z0_edge`: left edge [m] of each bin.
-- `z_center`: center [m] of each bin, `z0_edge .+ dz / 2`.
+- `z0_edge`: left edge [m] of each bin (the centers:
+  `bin_centers` in the Beamlines extension).
 - `charge`: charge [C] deposited in each bin.
 - `n_particle`: particle weight in each bin (sum of the triangle
   overlaps).
@@ -111,7 +104,6 @@ Produced by `csr_bin_particles` (and `csr_bin_particles_reference`).
 struct CSRBins{T,V<:AbstractVector,W<:AbstractVector}
   dz::T
   z0_edge::V
-  z_center::V
   charge::W
   n_particle::V
   edge_dcharge_density_dz::W
@@ -147,7 +139,7 @@ element after the first bend of the line, except zero-length elements,
 elements tracked with `SaganCavity`, and elements where `on(ele)` is
 false. Bunch coordinates and element parameters may be ForwardDiff
 `Dual` or GTPSA TPS; no derivatives are tracked through the kick (see
-`csr_kick!`). Bends out of the horizontal plane are an error.
+`csr_binned_kick`). Bends out of the horizontal plane are an error.
 
 # Fields
 - `n_bin`: Number of longitudinal bins. Must satisfy `n_bin - 2 -
@@ -233,8 +225,7 @@ false. Bunch coordinates and element parameters may be ForwardDiff
   tracking call through the same `Beamline`. The recorded kicks (the
   first one of each slice) are then applied instead of computed
   (test particles: they get the bunch's kicks without contributing to
-  them), each particle at its scalar `z` (as
-  `csr_apply_test_kicks!`). Tracking errors if a recorded
+  them), each particle at its scalar `z`. Tracking errors if a recorded
   element has another number of slices than when it was recorded, or
   a live particle is outside the bunch's bin range. Cannot be set
   together with `record`.

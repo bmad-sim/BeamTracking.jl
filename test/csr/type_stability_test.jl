@@ -38,10 +38,8 @@
       @test k1 isa typeof(k0)
       @test (@inferred CSR.ddz_calc_csr(k1, s1, geom,
           kp)) isa Any
-      @test (@inferred CSR.I_csr_calc(k1, 1, lag, geom, kp,
-          0.0)) isa Any
-      @test (@inferred CSR.I_csr_calc(k1, 2, lag, geom, kp,
-          0.0)) isa Any
+      @test (@inferred CSR.I_csr_calc(k1, geom, kp)) isa Any
+      @test (@inferred CSR.I_csr_value(k1, kp)) isa Any
       @test (@inferred convert(typeof(k0),
           merge(k0, (; dz_particles = 2 * lag)))) isa Any
       @test (@inferred convert(typeof(k0),

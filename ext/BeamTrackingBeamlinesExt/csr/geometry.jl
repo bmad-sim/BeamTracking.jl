@@ -31,7 +31,7 @@ the geometry holds real numbers.
 - `bmad_compat`: stored as `geom.bmad_compat`, which selects the
   Bmad forms of the geometry-dependent steps (e.g. `dL_s` by
   `path_excess`, `s_ref_to_s_chord`; see `CSRSettings`). Must equal
-  `params.bmad_compat` in `csr_kick!`.
+  `params.bmad_compat` in `csr_binned_kick`.
 
 # Returns
 - `CSRGeometry{T}`, `T` promoted from all arguments (as a float).
@@ -42,7 +42,6 @@ function CSRGeometry(L::AbstractVector, g::AbstractVector,
                      bmad_compat::Bool = false)
   L = scalar_array(L)
   g = scalar_array(g)
-  centroid = scalar_array(centroid)
   ref_start = map(Beamlines.scalarize, ref_start)
   return CSRGeometry(L, g, planar_survey(L, g; start = ref_start),
                      centroid; ref_start, bmad_compat)
@@ -158,7 +157,7 @@ steps, image sign and weight). Errors unless `gamma > 1` (NaN fails).
 - `s_kick`: reference position [m] of the kick point from the
   entrance of element `ix_ele_kick`.
 - `gamma`: Lorentz factor of the reference particle (`> 1`).
-- `y_source`: source height [m]; `csr_bins_kick` passes
+- `y_source`: source height [m]; `csr_binned_kick` passes
   `ns * params.beam_chamber_height` for image layer `ns`.
 - `kick_factor`: kick multiplier (above).
 
@@ -184,10 +183,7 @@ function csr_kick_point(geom::CSRGeometry, ix_ele_kick, s_kick, gamma;
   gamma > 1 || error("csr_kick_point: gamma must be > 1 (got $gamma)")
   e = geom.ele[ix_ele_kick]
   s_chord_kick = s_ref_to_s_chord(s_kick, e; geom.bmad_compat)
-  x = spline_val(e.spline, s_chord_kick)
-  c, s = cos(e.theta_chord), sin(e.theta_chord)
-  r = SVector(x * c + s_chord_kick * s, 0.0,
-              -x * s + s_chord_kick * c) + e.floor0.r
+  r = chord_point(e, s_chord_kick, 0.0)
   theta = e.theta_chord + spline_d1(e.spline, s_chord_kick)
   s_floor = e.ref_floor0.s + s_kick
   beta = sqrt(1 - 1 / gamma^2)
@@ -258,9 +254,8 @@ csr_kick1(geom::CSRGeometry{T}, kp; ix_ele_source::Integer = kp.ix_ele_kick,
 Copy with every number scalarized (`Beamlines.scalarize`: the value
 of a ForwardDiff `Dual`, the scalar part of a GTPSA TPS); `geom`
 itself (no copy) for an `AbstractFloat` number type. Used for
-entry-point scalarization: `csr_kick_point`, `csr_kick!`,
-`csr_kick_pz`, `csr_binned_kick`, `csr_bins_kick` and
-`csr_kick_reference!` apply it to `geom`. The `CSRElementInfo` method
+entry-point scalarization: `csr_kick_point` and `csr_binned_kick`
+apply it to `geom`. The `CSRElementInfo` method
 serves the `CSRGeometry` one. Floor positions (NamedTuples) are
 scalarized field by field (`map(Beamlines.scalarize, f)`).
 
