@@ -149,8 +149,8 @@ Adapt.adapt_structure(to, ref::RefState{T}) where {T} = RefState{T}(
     beval(ref.ds_step, i, batch_start),
     beval(ref.s0, i, batch_start),
     beval(ref.s_enter, i, batch_start),
-    ref.step0,
-    ref.n_steps
+    _reg(ref.step0), # not copied from memory next to Vecs: see `_reg` in time.jl
+    _reg(ref.n_steps)
   )
 end
 

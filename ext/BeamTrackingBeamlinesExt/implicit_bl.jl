@@ -27,8 +27,8 @@
     bp.e1 == 0 && bp.e2 == 0 || error("Implicit is not compatible with elements with nonzero bend edge angles e1 or e2")
     g = bp.g_ref
     ntilt = -bp.tilt_ref
-    w = ntilt == 0 ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = ntilt == 0 ? nothing : inv_rot_quaternion(0, 0, ntilt)
+    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
+    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
   end
 
   fpp = ele.fourpotentialparams

@@ -58,6 +58,13 @@ using Random
   fixed = Beamline([
     LatElement(L=0.5, Bn1=1.0, Bs2=2.0, tracking_method=MatrixKick(order=4)),
     LatElement(L=0.5, Kn1=-0.3, Bs2=2.0, tracking_method=MatrixKick(order=4)),
+    # (upright, negative, skew and tilted unnormalized quadrupoles, straight dipoles of both
+    # signs and skew: whether a magnet is upright is decided from its stored values then)
+    LatElement(L=0.5, Bn1=-1.0, tracking_method=MatrixKick(order=4)),
+    LatElement(L=0.5, Bs1=0.5, Bn1=0.2, tracking_method=MatrixKick(order=4)),
+    LatElement(L=0.5, Bn1=0.7, tilt1=0.2, tracking_method=MatrixKick(order=4)),
+    LatElement(L=0.5, Bn0=-0.01, tracking_method=BendKick(order=4)),
+    LatElement(L=0.5, Bn0=0.01, Bs0=0.005, tracking_method=BendKick(order=4)),
     LatElement(L=0.2, Kn2=1.2, Bn3=5.0, tracking_method=DriftKick(order=4)),
     LatElement(L=1.0, angle=0.05, Bn1=0.5, tracking_method=BendKick(order=4)),
     LatElement(L=1.0, g_ref=0.05, Bn0=0.05*R, tracking_method=BendKick(order=4)),
