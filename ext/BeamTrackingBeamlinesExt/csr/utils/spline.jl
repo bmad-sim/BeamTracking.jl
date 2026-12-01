@@ -98,8 +98,7 @@ line, `½∫ (x′ - dtheta_ref)² ds` from `s0` to `s1`. The
 reference line is the spline axis rotated by `dtheta_ref`.
 
 With `bmad_compat = true`, the s⁴ term uses Bmad's coefficient
-`9c₃²` instead of the integral's `9c₃²/5` (docs, "Physics
-decisions", V1).
+`9c₃²` instead of the integral's `9c₃²/5`.
 
 # Arguments
 - `s0`, `s1`: start and end [m] of the interval along the spline
@@ -159,9 +158,9 @@ slope term by 4-point Gauss–Legendre (exact for its `x′²/2` part;
 With `bmad_compat = true`, Bmad's small-angle form `dspline_len(...;
 bmad_compat = true)`. That form drops the `dθ⁴` terms: on a circle
 of radius ρ it overestimates the excess over an arc Ls by
-`Ls⁵/(1920ρ⁴)`, which shifts image sources at large heights
-(docs, "Physics decisions", V9). The result type is the same in both
-modes (`Float64` for `Float32` arguments).
+`Ls⁵/(1920ρ⁴)`, which shifts image sources at large heights. The
+result type is the same in both modes (`Float64` for `Float32`
+arguments).
 
 # Arguments
 - `s0`, `s1`: start and end [m] of the interval along the spline

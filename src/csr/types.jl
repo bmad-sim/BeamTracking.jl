@@ -125,110 +125,61 @@ const N_BIN_QUAD = 8
                 centroid_start = nothing, diagnostics = nothing,
                 record = nothing, replay = nothing)
 
-Settings of 1D CSR: the parameters of the calculation (names follow
-Bmad's `space_charge_com` components) and, for CSR kicks during
-tracking through a `Beamline`, which elements are kicked, the
-centroid orbit, diagnostics and the recording and replay of kicks.
-The constructor errors if a constraint below is not met.
+One-dimensional coherent synchrotron radiation (CSR) kicks during
+tracking, ported from Bmad's `csr_method = one_dim`, optionally shielded
+by parallel plates: `track!(bunch, bl; csr = CSRSettings(...))`, or
+`chains = prepare(bunch, bl; csr)` and `track!(bunch, chains)`.
 
-During tracking, one kick is applied at the entrance of each slice
-(`n_slices` of the element; a whole element is one slice), covering
-the slice length, computed for the reference energy of the bunch
-there. Kicked are the bending elements (nonzero `g_ref`) and every
-element after the first bend of the line, except zero-length elements,
-elements tracked with `SaganCavity`, and elements where `on(ele)` is
-false. Bunch coordinates and element parameters may be ForwardDiff
-`Dual` or GTPSA TPS; no derivatives are tracked through the kick (see
-`csr_binned_kick`). Bends out of the horizontal plane are an error.
+One kick at the entrance of each slice (`n_slices`), covering the
+slice, with γ from `bunch.p_over_q_ref` there (also under a ramp).
+Kicked: bends and every element after the first bend, except
+zero-length elements, `SaganCavity` and where `on(ele)` is false. The
+centroid geometry has one spline per element: a sliced element is not
+equal to its pieces (difference falls with the bend angle; with
+`bmad_compat` it does not converge). Each call computes a centroid
+orbit and geometry; `prepare` does this once, or at each call under a
+time-dependent reference energy. Not in `track!(bunch, ele)`. Bends
+out of the horizontal plane are an error. `Dual`/TPS coordinates:
+kicked at their scalar values, no derivatives through the kick.
+
+GPU bunches: binning and kicks on the device; the kick tables (cost
+independent of the number of particles, threaded) on the CPU. The CPU
+results do not depend on the number of threads; on GPUs the bin
+charges' last bits vary (atomic adds).
 
 # Fields
-- `n_bin`: Number of longitudinal bins. Must satisfy `n_bin - 2 -
-  (particle_bin_span + 1) ≥ 1`.
-- `particle_bin_span`: Width of each particle's triangular charge
-  distribution, in units of the bin width. At least 1.
-- `n_shield_images`: Number of image-charge layers for shielding by
-  parallel plates (0 = free space; must be ≥ 0). Layer `n` is a pair
-  of images at heights `±n * beam_chamber_height` with sign
-  `(-1)^n`, as in Bmad.
-- `beam_chamber_height`: Height of the beam chamber [m], i.e. the
-  distance between the plates. Must be positive when `n_shield_images
-  > 0`.
-- `image_sum_order`: Order `k` of the averaging applied to the
-  image-layer sum (0 = plain sum, at most 60). The layer terms
-  alternate in sign and decay only as ~1/n, so the plain sum converges
-  slowly. With `M = n_shield_images`, the kick is the binomially
-  weighted average `2^-k Σ_j C(k, j) S_{M-k+j}` of the partial sums
-  `S_m` (free space plus layers 1..m), i.e. layer `n` is weighted by
-  `2^-k Σ_{j ≥ n-M+k} C(k, j)` (1 for `n ≤ M - k`); `k` is capped
-  at `M`. Default 8: with `M ≥ 32` the steady-state kick agrees with
-  a 1024-layer reference to ~1e-6 (docs, "Physics decisions", D24).
-  Use `M` of 32–64 when the chamber height is comparable to or
-  smaller than the bunch length. Ignored with `bmad_compat = true`
-  (Bmad: plain sum).
-- `all_bin_quadrature`: Integrate the kick integrand over every bin by
-  quadrature (Simpson in `u^(1/3)`, 8 intervals (9 nodes) per bin),
-  instead of the trapezoid `(I_csr[i] + I_csr[i-1]) dz / 2` for bins
-  `i ≥ 2`. Default `true` (docs, "Physics decisions", V5). `false`
-  integrates by quadrature over the first bin only. Ignored with
-  `bmad_compat = true` (Bmad: trapezoid).
-- `bmad_compat`: If `true`, reproduce Bmad expressions that BeamTracking
-  replaces, for like-for-like comparison with Bmad output. Default
-  `false`. 1. `dspline_len` s⁴ term: Bmad uses `9c₃²`, the
-  integral gives `9c₃²/5` (docs, "Physics decisions", V1). 2.
-  First-bin kick integral when the source lies outside the kick
-  element: Bmad holds `I_csr` constant over the rest of the bin (2/3
-  of the integral in steady state); BeamTracking integrates by quadrature
-  (docs, "Physics decisions", V5). 3. Image charges, source ahead of
-  the kick point: Bmad gives the source the reverse direction of
-  motion, and does not look for sources beyond the end of the kick
-  element (docs, "Physics decisions", V8). 4. Image charges: Bmad
-  samples the image kernel at the bin centres and sums the layers
-  plainly; BeamTracking integrates the kernel against the bin hat function
-  and averages the layer sum (`image_sum_order`). 5. Path-length
-  excess of the centroid over the source–kick line (retardation):
-  Bmad's small-angle form `½∫(x′ - dθ)²` (`dspline_len`);
-  BeamTracking the exact form (`path_excess`). They differ by
-  `~Ls²/(80ρ²)` relative. 6. Kick coefficient (`csr_kick_coef`):
-  Bmad's carries an extra `1/rel_mass` (`rel_mass = m/m_e`) and omits
-  the `1/β²` of `Δpz = ΔE/(β²E)` (docs, "Physics decisions",
-  V2). 7. Kick point in a bend (`s_ref_to_s_chord`, set by the
-  geometry's `bmad_compat`): Bmad's formula places it upstream by `≈
-  7L³/(24ρ²)` at the exit of an on-axis bend; BeamTracking takes the
-  crossing of the centroid spline with the reference normal plane
-  (V3). 8. Retardation condition (`ddz_calc_csr`): Bmad's source in
-  the kick element uses the secant slope of the spline as the angle of
-  the source–kick line and `2Δs_chord` for sources ahead, and
-  `L/(2γ²)` for `L(1 - β)`. These make `ddz` jump at the kick
-  element's ends and the lattice ends, giving two roots or none for
-  some lags (the source then depends on where the search starts).
-  BeamTracking uses the angle, `2 L_plane` and `L/(γ²(1 + β))`: `ddz` is
-  continuous and each lag has one source (docs, "Physics decisions",
-  seam). 9. First-bin closed form over the kick element: Bmad's
-  `log(2γ² z/Ls)` vanishes on a straight line only with its
-  `L/(2γ²)` retardation; BeamTracking uses `log(γ²(1 + β) z/Ls)` to
-  match item 8 (docs, "Physics decisions", D42).
-- `on`: `ele -> Bool`, further restricts the kicked elements.
-- `centroid_start`: initial centroid (6 coordinates), or `nothing`
-  for the charge-weighted mean of the live particles.
-- `diagnostics`: `nothing` or a function
-  `(ix, k, s0, result) -> Any` called after each kick with the
-  element index, the slice number, the slice entrance [m] from the
-  element entrance and the named tuple of `csr_step_result`.
-- `record`: `nothing` or a `Vector` that receives every kick, as a
-  named tuple `(; ix, k, n_slices, bins, kick)` per kick in tracking
-  order: element index, slice number, number of slices of the
-  element, the bunch's `CSRBins` and its Δpz per bin. Emptied at the
-  start of each `track!(bunch, bl; csr)` call and by
-  `prepare(bunch, bl; csr)`; each `track!(bunch, chains)` call of
-  the prepared chains appends its kicks.
-- `replay`: `nothing` or a `Vector` filled as `record` by an earlier
-  tracking call through the same `Beamline`. The recorded kicks (the
-  first one of each slice) are then applied instead of computed
-  (test particles: they get the bunch's kicks without contributing to
-  them), each particle at its scalar `z`. Tracking errors if a recorded
-  element has another number of slices than when it was recorded, or
-  a live particle is outside the bunch's bin range. Cannot be set
-  together with `record`.
+- `n_bin`: number of bins; `n_bin ≥ 4 + particle_bin_span`.
+- `particle_bin_span`: width [bins] of each particle's triangular
+  charge, ≥ 1.
+- `n_shield_images`: image layers (0: free space). Layer `n`: images
+  at `±n * beam_chamber_height`, sign `(-1)^n`, as Bmad.
+- `beam_chamber_height`: plate distance [m], > 0 with images.
+- `image_sum_order`: order `k ∈ 0:60` of the binomial average of the
+  last `k + 1` partial layer sums (0: plain sum, which converges as
+  1/n). Use 32-64 layers when the chamber height is comparable to or
+  smaller than the bunch length.
+- `all_bin_quadrature`: every bin's integral by quadrature (default);
+  `false`: trapezoid for bins ≥ 2.
+- `bmad_compat`: reproduce Bmad where BeamTracking corrects it (Bmad's
+  approximations of the path excess, kick coefficient, kick point in
+  a bend, retardation and first-bin integral; point-sampled image
+  kernel, plain layer sum, no sources ahead of the kick element),
+  for comparisons with Bmad. Overrides `image_sum_order` and
+  `all_bin_quadrature`.
+- `on`: `ele -> Bool`, restricts the kicked elements.
+- `centroid_start`: initial centroid (6 coordinates); `nothing`: the
+  weighted mean of the live particles.
+- `diagnostics`: `(ix, k, s0, r) -> Any`, called after each kick
+  with the element index, slice, slice entrance [m] and the per-bin
+  results `r` (`z_center`, `charge_per_meter`, `kick_per_meter`,
+  `I_csr_per_meter`, `s_source`).
+- `record`: a `Vector` receiving `(; ix, k, n_slices, bins, kick)` per
+  kick; emptied by `track!(bunch, bl)` and `prepare`, appended to by
+  each prepared call.
+- `replay`: a `record` of the same `Beamline`, whose kicks (the first
+  of each slice) are applied instead of computed, e.g. to test
+  particles. Errors for other slicing or a live particle outside the
+  recorded bins. Not with `record`.
 """
 Base.@kwdef struct CSRSettings{F,C,D,R,P}
   n_bin::Int = 40

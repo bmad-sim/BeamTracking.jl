@@ -102,8 +102,8 @@ const DEPOSIT_GROUP = 256
     csr_deposit!(backend, charge, n_particle, n_outside, z, q, alive,
                  z_min, dz, dz_particle, pbs)
 
-Deposit the live particles into the bins with `deposit_particle!`
-(decision 69). On the CPU: chunks of `DEPOSIT_CHUNK` particles on
+Deposit the live particles into the bins with `deposit_particle!`.
+On the CPU: chunks of `DEPOSIT_CHUNK` particles on
 threads, each into its own bins with plain adds, summed into `charge`
 and `n_particle` in chunk order, so the result does not depend on the
 number of threads (and equals a serial deposit for one chunk). On
@@ -171,7 +171,7 @@ GPU deposit (`csr_deposit!`): each group of `DEPOSIT_GROUP` work items
 memory with atomic adds, then adds them to `charge` and `n_particle`
 with one atomic add per bin. With all particles adding to the same
 global bins, the atomics contended: 208 ms per kick for 10^6
-particles on Metal, 1.6 ms this way (decision 69). The order of the
+particles on Metal, 1.6 ms this way. The order of the
 sums varies between runs, as with any GPU atomics.
 
 # Arguments

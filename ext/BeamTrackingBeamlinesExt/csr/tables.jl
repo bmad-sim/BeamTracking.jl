@@ -97,7 +97,7 @@ between bin centres), by adaptive Simpson with absolute tolerance
 `rtol * dz * max|K|` per interval (`image_hat_tol`), down to lag
 widths of `0.01 y/γ`. The kernel's structure can be much finer than a
 bin (`~y/γ` on a drift, `~Ls³/24ρ²` in a bend), which point
-sampling does not resolve (docs, "Physics decisions", D20). `s_source`
+sampling does not resolve. `s_source`
 is at the lags in both cases.
 
 # Arguments

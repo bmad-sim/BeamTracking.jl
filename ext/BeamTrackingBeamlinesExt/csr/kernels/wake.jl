@@ -67,7 +67,7 @@ function I_csr_calc(k::NamedTuple, geom::CSRGeometry, kp::NamedTuple)
   spl = ek.spline
   g_bend = spline_curvature(spl, s_chord_kick)
   # Ls/z of a straight line: 2γ² with Bmad's retardation, γ²(1 +
-  # β) exact (D42), so the log vanishes there
+  # β) exact, so the log vanishes there
   straight = geom.bmad_compat ? 2gamma2 : gamma2 * (1 + kp.beta)
 
   if k.ix_ele_source == ix_ele_kick

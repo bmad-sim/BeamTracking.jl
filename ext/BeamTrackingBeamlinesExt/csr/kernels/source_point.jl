@@ -70,8 +70,8 @@ fields and `s_chord_source` set, and the separation.
     theta_sl = spline_d1(sp, s0) - dtheta_L
     theta_lk = dtheta_L - spline_d1(sp, s1)
     # Bmad: for a source ahead of the kick point L_vec points
-    # backwards, and this is the source direction + π (PLAN.md, V8).
-    # Only the image-charge kick uses it.
+    # backwards, and this is the source direction + π. Only the
+    # image-charge kick uses it.
     theta_s = bc ? theta_sl + theta_L : spline_d1(sp, s0) + es.theta_chord
   elseif k.ix_ele_source > kp.ix_ele_kick
     # Source downstream of the kick element (image charges, source
@@ -249,8 +249,7 @@ function s_source_calc(k::NamedTuple, geom::CSRGeometry,
       # Source beyond this element. Beyond the kick element it is
       # ahead of the kick point, which needs dz < 0 (image charges).
       # Bmad ignores it there (k is left describing the source at the
-      # end of the kick element); BeamTracking continues downstream
-      # (PLAN.md, V8).
+      # end of the kick element); BeamTracking continues downstream.
       if ix == kp.ix_ele_kick && (geom.bmad_compat || dz >= 0)
         return convert(typeof(k), merge(k, (; s_chord_source = 0.0))),
                zero(k.L)
@@ -416,7 +415,7 @@ Source at the root `s_root` of `ddz_calc_csr` in element
 `s_last`, not the returned root. These differ by up to the tolerance,
 or completely when the root is an endpoint with ddz exactly 0 (zbrent
 then returns without evaluating there). BeamTracking evaluates at the root
-unless compat (docs, "Physics decisions", V7).
+unless compat.
 
 # Arguments
 - `k`: work struct (`csr_kick1`) with the source element

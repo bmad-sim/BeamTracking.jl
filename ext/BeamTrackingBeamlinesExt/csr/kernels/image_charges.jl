@@ -11,7 +11,7 @@ the Liénard–Wiechert velocity (`coulomb1`) and acceleration
 with speed `β` along the centroid with the centroid's curvature (zero
 on the infinite drifts outside the lattice). `1 − N⋅β′ ≈
 1/(2γ²)` and `B⋅(N − β′)` are computed without cancellation
-(from `N − t`, `t` the source's direction; D43), in both modes.
+(from `N − t`, `t` the source's direction), in both modes.
 
 # Arguments
 - `k`: work struct (`csr_kick1`) describing the source (uses

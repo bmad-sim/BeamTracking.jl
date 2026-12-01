@@ -183,8 +183,7 @@ function prepare(
   # CSR: the setup (survey, centroid, geometry, charges) once, here; the
   # kick tables at each call (csr_kick). With a time-dependent reference
   # energy the centroid orbit depends on the call: the setup is kept in
-  # a Ref, rebuilt at each call by a first chain (CSRSetupAtCall,
-  # decision 66)
+  # a Ref, rebuilt at each call by a first chain (CSRSetupAtCall)
   csr_kw = (; scalar_params, ramp_particle_energy_without_rf,
             ramp_update_each_particle, rf_on, batch_start)
   st = isnothing(csr) ? nothing : csr_setup(csr, bunch, bl; csr_kw...)

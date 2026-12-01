@@ -11,7 +11,7 @@ Default: `Δpz = ΔE / (β² E)` with `ΔE = |q| e E_z ds` and `E_z =
 (rel_mass * e * β² * γ)` (`q` in units of `e`, `rel_mass = m /
 m_e`). `bmad_compat = true`: Bmad's `ds * r_c / (rel_mass * e * |q| *
 γ)` with `r_c = r_e q² / rel_mass`, i.e. `β²/rel_mass` times the
-default (docs, "Physics decisions", V2). Errors unless `gamma > 1`
+default. Errors unless `gamma > 1`
 (NaN fails).
 
 # Arguments
@@ -45,27 +45,4 @@ function csr_kick_coef(species::Species, gamma, ds;
   beta2 = 1 - 1 / gamma^2
   return ds * R_ELECTRON * abs(q) / (rel_mass * E_CHARGE * beta2 *
                                      gamma)
-end
-
-"""
-    csr_ref_energy(E_start, E_end, s, L)
-
-Reference total energy at `s` in an element of length `L` with
-entrance/exit reference energies `E_start`/`E_end`, linearly
-interpolated as in Bmad's `track1_bunch_csr` ("linear energy gain in a
-cavity").
-
-Bmad weighted the two ends the other way round until bmad-ecosystem PR
-#2199 (2026-10-06; docs, "Physics decisions", D21); BeamTracking follows the
-fixed version in both modes.
-
-# Arguments
-- `E_start`, `E_end`: reference total energies at the element
-  entrance and exit (user input; the result is in their unit).
-- `s`: position from the element entrance, in the unit of `L`.
-- `L`: element length (nonzero).
-"""
-function csr_ref_energy(E_start, E_end, s, L)
-  f1 = s / L
-  return (1 - f1) * E_start + f1 * E_end
 end

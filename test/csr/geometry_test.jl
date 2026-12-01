@@ -113,7 +113,7 @@ using .CSR: planar_survey, chord_spline,
     @test s_ref_to_s_chord(0.3, geom.ele[1]) ≈ 0.3
   end
 
-  @testset "s_ref_to_s_chord in a bend (V3)" begin
+  @testset "s_ref_to_s_chord in a bend" begin
     rho = 5.0; L = 0.5; phi = L / rho
     geom = CSRGeometry([1.0, L], [0.0, 1 / rho], zeros(3, 6))
     gc = CSRGeometry([1.0, L], [0.0, 1 / rho], zeros(3, 6);

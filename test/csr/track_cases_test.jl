@@ -75,7 +75,7 @@ end
   @testset "Sliced element vs pieces" begin
     # The geometry is one spline per element (as Bmad's), with nodes
     # at the element ends only: a bend in n slices is not its n
-    # pieces. The difference falls with the bend angle (decision 65).
+    # pieces. The difference falls with the bend angle.
     pq = tr_pq(100)
     function diffs(g; bmad_compat = false)
       A = [Drift(L = 0.1),
@@ -109,7 +109,7 @@ end
     @test d1[1] / d03[1] > 6 && d03[1] / d01[1] > 6
     @test d1[2] / d03[2] > 2 && d03[2] / d01[2] > 2
     @test max(d01...) < 1e-3
-    # Negative control: Bmad's first-bin integral (V5) depends on
+    # Negative control: Bmad's first-bin integral depends on
     # where the kick element begins and does not converge (0.23 in
     # the bend, 0.64 in the drift at g = 0.1)
     c03, c01 = diffs(0.3; bmad_compat = true),
@@ -188,7 +188,7 @@ end
     @test maximum(abs, c32.coords.v .- b64.coords.v) > 1e-3 * effect
 
     # TPS coordinates: the kicks are those of csr_kick! on the values
-    # (decision 24: no derivatives through the kick), every
+    # (no derivatives through the kick), every
     # coefficient equal
     d = Descriptor(6, 2)
     dx = @vars(d)
@@ -217,8 +217,8 @@ end
   @testset "Time-dependent reference energy" begin
     # γ is that of the bunch's reference at the kick, the one pz is
     # relative to (without the per-particle ramp, the reference of the
-    # previous element; decision 63). Both ramp modes; prepared ==
-    # track!, the setup rebuilt at each call (decision 66).
+    # previous element). Both ramp modes; prepared == track!, the
+    # setup rebuilt at each call.
     pq = tr_pq(100)
     pqt = pq * (1 + 1e6 * Time())
     mk() = [Drift(L = 0.1), SBend(L = 0.3, g_ref = 1.0, Kn0 = 1.0),

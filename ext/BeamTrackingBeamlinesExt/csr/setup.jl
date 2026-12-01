@@ -111,9 +111,9 @@ on time (`CSRSetupAtCall`). Empties `settings.record` (unless
 - `bl`: the `Beamline`.
 - `empty_record`: whether to empty `settings.record` (`false` when
   prepared tracking rebuilds the setup at a call: the record keeps
-  the points of earlier calls, decision 62).
+  the points of earlier calls).
 - `kwargs`: keywords of the tracking call, passed on to the
-  centroid's `track!` (decision 40).
+  centroid's `track!`.
 
 # Returns
 - `(; settings, geom, q, first_bend, replay_ix)`: the settings, the
@@ -224,11 +224,11 @@ csr_state(st::Base.RefValue) = st[]
     CSRSetupAtCall(cell, bl, kwargs)
 
 First chain of `prepare(bunch, bl; csr)` when the reference energy
-depends on time (decision 66): under a ramp the centroid orbit
+depends on time: under a ramp the centroid orbit
 depends on the call, so `run!` rebuilds the CSR setup in `cell` (the
 `Ref` the kick tables read, `csr_state`) from the bunch at the start
 of each call, as `track!(bunch, bl; csr)` does, and launches nothing.
-The record keeps the points of earlier calls (decision 62).
+The record keeps the points of earlier calls.
 
 # Fields
 - `cell`: `Ref` of the setup (`csr_setup`).

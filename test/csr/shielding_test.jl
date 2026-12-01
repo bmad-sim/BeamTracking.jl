@@ -69,7 +69,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
     # some sources are downstream of the kick element
     length(L) > 1 && @test maximum(ixs) > ix
     # bmad_compat: no downstream search, and the source direction is
-    # reversed for sources ahead (V8)
+    # reversed for sources ahead
     geom_c = CSRGeometry(L, zeros(length(L)), zeros(length(L) + 1, 6);
                          bmad_compat = true)
     img_c, ixs_c = image_kicks(geom_c, CSR.csr_kick_point(geom_c,
@@ -299,7 +299,7 @@ eloss(r) = sum(r.kick_per_meter .* r.charge_per_meter) *
 
     # Steady-state bend on a 40 m arc (sources of high layers stay on
     # the arc), h = 3 mm: the averaged sum is converged at 32 layers,
-    # the plain sum is not (PLAN.md, D24).
+    # the plain sum is not.
     N = 20001
     zb, qb, aliveb = gaussian_line_bunch(1e-3, 1e-9, N)
     geom = CSRGeometry(circle_lattice(10.0, 0.1, 400)...)

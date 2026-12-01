@@ -96,7 +96,7 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
                         3 rtol = 1e-2
   end
 
-  @testset "First-bin integral vanishes on a straight line (D42)" begin
+  @testset "First-bin integral vanishes on a straight line" begin
     # Closed form with exact retardation; with 2γ² in the log it was
     # 1/(4γ⁴) (diagnostics/first_bin_straight.jl)
     g = CSRGeometry(fill(0.5, 4), zeros(4), zeros(5, 6))
@@ -125,7 +125,7 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
     beta = sqrt(1 - 1 / 50.0^2)
     @test (k.L + k.dL) - beta * k.L ≈ 1e-3 rtol = 1e-8
   end
-  @testset "Source fields match the returned root (V7)" begin
+  @testset "Source fields match the returned root" begin
     # At dz = zz the root is the kick element's entrance with ddz(0)
     # == 0 exactly; zbrent returns s = 0 without evaluating there. k
     # must still describe the source at s = 0, not zbrent's last

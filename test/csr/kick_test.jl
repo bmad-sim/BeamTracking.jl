@@ -17,7 +17,7 @@
     @test csr_kick_coef(Species("positron"), gamma,
                         0.01) == csr_kick_coef(electron, gamma, 0.01)
     # Same field, same γ: Δpz ∝ 1/m. Bmad's has an extra
-    # 1/rel_mass (V2).
+    # 1/rel_mass.
     proton = Species("proton")
     rel_mass = massof(proton) / massof(electron)
     @test csr_kick_coef(proton, gamma,
@@ -77,7 +77,7 @@
     res2 = csr_kick!(pz2, z, q, alive, geom_c, n_ele, ds_kick,
                      L_ele / 2, gamma, electron, params_c)
     # Differs by the source fields at zbrent's last evaluation vs. the
-    # root (V7; tolerance 1e-8 m) and by the small-angle path excess
+    # root (tolerance 1e-8 m) and by the small-angle path excess
     # (Ls²/(80ρ²) relative, ~7e-4 at the longest lags here)
     @test res2.I_csr_per_meter ≈ res.I_csr_per_meter rtol = 1e-3
     err_c = maximum(abs.(res2.kick_per_meter[core] .- W)) / scale

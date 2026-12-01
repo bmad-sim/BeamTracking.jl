@@ -32,7 +32,7 @@ reference normal plane at `s_ref` (`chord_normal_offset` = 0; Newton
 steps); `0` and `L_chord` at the element ends. `bmad_compat = true`:
 Bmad's formula `|ρ| atan(s_ref cos dθ, |ρ + x + s_ref sin dθ|)`,
 which on an on-axis bend gives `ρ atan(s/ρ)` instead of the chord
-coordinate (docs, "Physics decisions", V3).
+coordinate.
 
 # Arguments
 - `s_ref`: reference position [m] from the entrance of the element
