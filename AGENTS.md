@@ -716,6 +716,43 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 - AtomicAndPhysicalConstants: `gyromagnetic_anomaly` is `NaN` for atomic species (spin tracking 
   gives NaN); `Species` equality compares every field.
 
+## CSR (`ext/BeamTrackingBeamlinesExt/csr/`, `csr_bl.jl`; types in `src/csr/types.jl`)
+
+Moved from CSR.jl (archived). Every difference from Bmad is behind `bmad_compat`. User
+documentation: the `CSRSettings` docstring.
+
+- Path: `csr_setup` (survey, charges, and unless replaying the centroid orbit and geometry;
+  per `track!` call; in `prepare` once, with the `CSRSetupAtCall` first chain renewing the
+  charges at each call, or the whole setup if the reference or an element parameter depends
+  on time) -> per slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the
+  table from `csr_table` (a `PreParameter` when preparing) -> `csr_binned_kick` (binning on
+  the bunch's device, tables on CPU threads, convolution).
+- CSR works host-side between launches; the kernel only interpolates the table. `csr =
+  nothing` must leave `track!` and `prepare` unchanged (bitwise snapshot).
+- Scalarize at the entry points only (`csr_binned_kick`, `csr_bin_particles`, `CSRGeometry`,
+  `csr_kick_point`); the kick changes only the value of `pz`.
+- Deposit: CPU chunks of 4096 particles summed in chunk order; tables in a fixed number of
+  lag blocks (`CSR_N_BLOCK`): CPU results independent of the thread count. GPU group-local
+  bins with atomics (last bits vary).
+- Read element parameters with `csr_group` (applies `ignore_params`, as `_track!`), not
+  `ele.X`.
+- Geometry: one cubic chord spline per element. Validated against Saldin et al., NIM A 398
+  (1997) 373 and Sagan et al., PRST-AB 12, 040703 (2009) (kernels to the papers' own
+  approximation error; shielded steady state 0.15-0.43%): the spline adds no measurable error
+  up to ~0.1 rad per bend element, ~0.5% at 0.2 rad, up to 88% near the entrance of a
+  0.67 rad element (user decision: documented limit, no splitting in `csr_setup`).
+- SIMD vs `use_KA`/scalar loop: not bitwise once pz varies (the bend kernels, ~1e-16, also
+  without CSR); compare the KA path with its own recorded kicks applied by hand.
+- Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.
+  Changes to results need bitwise before/after snapshots of kicks, tables and tracking.
+- Cost (Apple M1 Pro, chicane, 52 kicks, `n_bin = 100`, 10^5 particles): 314 ms per pass at
+  -t1, 188 at -t8; per kick a wake table independent of N (~1.5 ms at -t1) plus binning
+  (~25 ns per particle). Metal, 10^6 Float32 particles: 245 ms.
+- Untested: the KernelAbstractions kernels (CPU runs host loops; GPU kernels only on Metal
+  with KA 0.10), CUDA; the GPU deposit's group memory (`2 n_bin` floats) limits `n_bin`
+  (not checked). Not supported: `Branch` tracking, bends
+  out of the horizontal plane.
+
 ## Status (Nov 2026)
 
 The restructured extension (`n-slices`), Beamlines 0.12 and `followups2` (Float32 time dependence 
