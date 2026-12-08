@@ -34,8 +34,8 @@
     x, px, y, py, z, pz = @vars(D2)
     function edge(kn, ks, alpha, sgn)
       c = Coords(fill(STATE_ALIVE, 1), collect(transpose(@vars(D2))), nothing, nothing, ())
-      BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, nothing, nothing, nothing, kn,
-                           ks, SA[1], SA[kn], SA[ks], alpha, alpha, 2, 2, Val(sgn))
+      BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, kn, ks, SA[1], SA[kn], SA[ks],
+                           alpha, 2, Val(sgn))
       return c.v[1, 1:5]
     end
     function expected(kn, ks, alpha, sgn)
@@ -151,6 +151,20 @@
     b3 = run([LatElement(; L=0.5, fringe_in=fout, kw...),
               LatElement(; L=0.5, fringe_out=fin, kw...)])
     @test maxd(b1, b3) > 1e-6 # (control: the models swapped)
+
+    # fringe_at says which ends are included: an end it leaves out has no edge, and setting it
+    # keeps the models, so turning the ends on again gives the edges back
+    el = LatElement(; L=1.0, n_slices=2, fringe_in=fin, fringe_out=fout, kw...)
+    for (fa, fi, fo) in ((Fringe.EntranceEnd, fin, nothing), (Fringe.ExitEnd, nothing, fout),
+                         (Fringe.NoEnd, nothing, nothing))
+      el.fringe_at = fa
+      b4 = run([LatElement(; L=1.0, n_slices=2, fringe_in=fi, fringe_out=fo, kw...)])
+      @test run([el]).coords.v == b4.coords.v
+      @test run([el]).coords.q == b4.coords.q
+    end
+    el.fringe_at = Fringe.BothEnds
+    @test run([el]).coords.v == b1.coords.v
+    @test run([el]).coords.q == b1.coords.q
 
     # Multipoles above max_multipole have no edge
     oct(f) = run([LatElement(L=0.5, Kn3=50.0, Ks3=20.0, tracking_method=DriftKick(order=4);
@@ -271,8 +285,8 @@
   @testset "Each edge map loses the particles outside its domain" begin
     # One edge alone (entrance and exit), each bad particle above lost by the step named there
     # (the square root of Forest's edge has sgn*k: the opposite field at the exit)
-    edge!(c, sgn, Kn0, mm, kn) = BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing,
-      nothing, nothing, nothing, Kn0, nothing, mm, kn, SA[0.0], 0.0, 0.0, 2, 2, Val(sgn))
+    edge!(c, sgn, Kn0, mm, kn) = BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, Kn0,
+      nothing, mm, kn, SA[0.0], 0.0, 2, Val(sgn))
     for (bad, f!) in (([0.0 0.8 0.0 0.7 0.0 0.0], (c, sgn) -> edge!(c, sgn, -0.5, SA[1], SA[-0.5])),
                       ([0.0 0.6 1.0 0.6 0.0 0.0],
                        (c, sgn) -> edge!(c, sgn, -0.5*sgn, SA[1], SA[-0.5*sgn])),
@@ -303,6 +317,14 @@
       @test bi.coords.v[1, :] == b64.coords.v[i, :]
       @test bi.coords.q[1, :] == b64.coords.q[i, :]
     end
+
+    # A thin dipole whose strength is a Taylor series (a corrector as a knob): no edges for zero
+    # length, and no strengths computed for them (dividing a Taylor series by L = 0 aborts GTPSA)
+    D = Descriptor(6, 1, 1, 1)
+    bt = Bunch(collect(transpose(@vars(D))); p_over_q_ref=R, species=e)
+    track!(bt, line([Multipole(L=0.0, Kn0L=1e-3 + @params(D)[1])]))
+    @test bt.coords.v[1, 2][0] == -1e-3
+    @test bt.coords.v[1, 2][params=(1 => 1,)] == -1
   end
 
   @testset "Edge integrals" begin

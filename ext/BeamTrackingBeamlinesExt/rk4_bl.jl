@@ -1,4 +1,4 @@
-@inline function fringe_body_fringe(tm::RK4, kc, bunch, ele)
+@inline function body(tm::RK4, kc, bunch, ele)
   L = ele.universalparams.L
   p_over_q_ref = ele.ref.p_over_q_ref
   isnothing(bunch.coords.q) || error("RK4 is not compatible with spin tracking")
@@ -16,8 +16,9 @@
     bp = ele.bendparams
     bp.edge1_int == 0 && bp.edge2_int == 0 || error("RK4 is not compatible with elements with nonzero edge1_int or edge2_int")
     bp.e1 == 0 && bp.e2 == 0 || error("RK4 is not compatible with elements with nonzero bend edge angles e1 or e2. Try BendKick or Exact instead")
-    gx = bp.g_ref * cos(bp.tilt_ref)
-    gy = bp.g_ref * sin(bp.tilt_ref)
+    # In the body frame (rolled by tilt_ref: see alignment)
+    gx = bp.g_ref
+    gy = zero(bp.g_ref)
   end
 
   if isnothing(ele.bmultipoleparams)
@@ -26,6 +27,9 @@
     multipole_normalized = ()
   else
     mm = ele.bmultipoleparams.order
+    # As in BendKick, the multipoles are straight (multipole_field), also in a curved frame
+    isnothing(ele.bendparams) || length(mm) == 1 && first(mm) == 1 ||
+      @warn "Straight multipoles are being used in a curved reference system. Maxwell's equations in free space are not satisfied." maxlog=1
     bn, bs = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
     multipole_functions = (BeamTracking.multipole_field,)
     multipole_parameters = ((mm, bn, bs),)

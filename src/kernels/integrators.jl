@@ -3,15 +3,12 @@
 #
 
 # Tracks n_steps integration steps, each made of the substeps of lengths ws (the scheme of the
-# integrator), with the fringes, radiation and callbacks. `ker` has a single call site, so it is
+# integrator), with radiation and callbacks (the edges are kernels of their own, see universal!). `ker` has a single call site, so it is
 # inlined once: written out per substep it was inlined at every substep (up to 70 copies of the
 # kernel for order 10), which multiplied the compile time and the size of the compiled code.
 # `ker::K` forces specialization on the kernel (it is not called directly, only splatted)
-function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ws) where {K, fringe_in, fringe_out}
+function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_step, n_steps, ws) where {K}
   @inbounds begin
-    if !isnothing(edge_params) && fringe_in
-      fringe!(i, coords, edge_params..., Val{1}())
-    end
     s = zero(first(ws))
     if !isnothing(photon_params)
       stochastic_radiation!(i, coords, s, photon_params..., ds_step / 2)
@@ -32,18 +29,15 @@ function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_s
     if !isnothing(photon_params)
       stochastic_radiation!(i, coords, s, photon_params..., ds_step / 2)
     end
-    if !isnothing(edge_params) && fringe_out
-      fringe!(i, coords, edge_params..., Val{-1}())
-    end
   end
   return nothing
 end
 
-@inline function order_two_integrator!(i, coords::Coords, ker, params, photon_params, ds_step, n_steps, edge_params, fringe_in, fringe_out, use_optimized_schemes, L)
-  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, fringe_in, fringe_out, (ds_step,))
+@inline function order_two_integrator!(i, coords::Coords, ker, params, photon_params, ds_step, n_steps, use_optimized_schemes, L)
+  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, (ds_step,))
 end
 
-@inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+@inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       -0.6579630871775028477799196480191312730312347412109375,
@@ -70,12 +64,12 @@ end
       w1 = $(c[2]) * ds_step
       ws = (w1, w0, w1)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws)
   end
 end
 
 
-@inline @generated function order_six_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+@inline @generated function order_six_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       0.39907751534871587459988795520665,
@@ -119,12 +113,12 @@ end
       w3 = $(c[4]) * ds_step
       ws = (w3, w2, w1, w0, w1, w2, w3)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws)
   end
 end
 
 
-@inline @generated function order_eight_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+@inline @generated function order_eight_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       -0.38263596012643665350944670744040,
@@ -184,12 +178,12 @@ end
       w7 = $(c[8]) * ds_step
       ws = (w7, w6, w5, w4, w3, w2, w1, w0, w1, w2, w3, w4, w5, w6, w7)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws)
   end
 end
 
 
-@inline @generated function order_ten_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, use_optimized_schemes, L) where {V, fringe_in, fringe_out}
+@inline @generated function order_ten_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, use_optimized_schemes, L) where {V}
   c = (
     0.049317735759594537917680008339338 ,
     0.049674370639729879054568800279461 ,
@@ -234,6 +228,6 @@ end
     w16 = $(c[17]) * ds_step
     w17 = $(c[18]) * ds_step
     ws = (w17, w16, w15, w14, w13, w12, w11, w10, w9, w8, w7, w6, w5, w4, w3, w2, w1, w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15, w16, w17)
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws)
   end
 end

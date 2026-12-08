@@ -62,9 +62,10 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 - `general_bl.jl`: `ibs_kick`, `alignment(kc, alignmentparams, bendparams, L, s, entering)`, `aperture`. 
   `ibs_kick` computes the bunch statistics and the number of particles from the live particles 
   only (`weights` zero for lost ones; `w`/`w_inv` there are the bend tilt rotations).
-- `symplectic_bl.jl`: `fringe_in`/`fringe_out`, `integration_launcher(ker, params, photon_params, edge_params, tm, universalparams)` 
+- `symplectic_bl.jl`: `integration_launcher(ker, params, photon_params, tm, universalparams)` 
   (for `AbstractSymplectic` and `Exact`; picks `order_{two,…,ten}_integrator!` statically).
-- One file per tracking method, each defining `fringe_body_fringe(tm, kc, bunch, ele)`: 
+- One file per tracking method, each defining `body(tm, kc, bunch, ele)` (the body only: the
+  magnetic edges are kernels of their own, pushed by `universal!`): 
   `driftkick_bl.jl`, `matrixkick_bl.jl`, `solenoidkick_bl.jl`, `bendkick_bl.jl`, `implicit_bl.jl`, 
   `exact_bl.jl`, `rk4_bl.jl`. `sagancavity_bl.jl` has its own `universal!(…, tm::SaganCavity, …)` 
   with the same signature.
@@ -92,20 +93,21 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
      precision. **Only the `RefState` gets values lowered** to the coordinate number type 
      (`num_lower`); `push` lowers kernel arguments itself, and host-side differences (times, 
      energies, `bunch.t_ref`) must not be rounded to e.g. Float32.
-   - Builds `KernelChain(Val{11}(), refstate)` and pushes, in order: IBS, entrance ramp 
-     (`reference_momentum_shift!`), entrance aperture/alignment, `fringe_body_fringe`, exit 
-     aperture/alignment, exit ramp (per-particle ramp only), `reference_time_shift!` (different 
-     species only). The `LoweredElement` is built just before `fringe_body_fringe`.
+   - Builds `KernelChain(Val{13}(), refstate)` and pushes, in order: IBS, entrance ramp 
+     (`reference_momentum_shift!`), entrance aperture/alignment (with the `tilt_ref` roll), the
+     entrance magnetic edge, `body`, the exit magnetic edge, exit aperture/alignment, exit ramp
+     (per-particle ramp only), `reference_time_shift!` (different species only). The
+     `LoweredElement` is built just before the edges (`edge`, `fringe_bl.jl`).
    - Tracking (`sink` is the Bunch): `@noinline run_chain!(bunch, kc)` (evaluates the `PreParameter`s, 
      launches), then sets `bunch.t_ref` and `bunch.p_over_q_ref`. Otherwise `push_chain!(sink, …)` 
      (see "Kernel chains and prepared tracking").
    - `ref` (`TrackReference`) is the only source of the tracking `p_over_q_ref`. In 
-     `fringe_body_fringe`, `ele.ref.p_over_q_ref` is that value evaluated at the element entrance, 
+     `body` and the edges, `ele.ref.p_over_q_ref` is that value evaluated at the element entrance, 
      except with the per-particle ramp, where it is the `TimeDependentParam` (so everything derived 
      from it, e.g. `drift_params` and `omega`, is evaluated per particle). SaganCavity gets the 
      unevaluated `ref`.
 
-### `fringe_body_fringe` conventions
+### `body` conventions
 
 - Compatibility checks first (`isnothing(ele.xparams) || error(...)`), then `drift_params`.
 - Each case ends in its own `return push(kc, integration_launcher(...))`: never merge different 
@@ -116,27 +118,51 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 - Edges (Dec 2026; design and soft-edge scripts in `~/scibmad-handoff-fringe.md`): each end has a
   fringe field model, Beamlines' `fringe_in`/`fringe_out` (`nothing` or `HardEdge(alpha,
   max_multipole)`; kind constructors `HardEdge()` (alpha = 1/8), `SBend` `HardEdge(alpha=0)`, a
-  `LatElement` none; `fringe_at` is a setter/getter of both). Every method builds its edge
-  arguments with `magnetic_edge_params` (`utils_bl.jl`): `(a, tilde_m, beta_0, w, w_inv, e1, e2,
-  Ksol, Kn0, Ks0, mm, kn, ks, alpha_in, alpha_out, nmax_in, nmax_out)`, `nothing` without a model
-  at either end of the slice; the strengths are those of the body frame (`w` rotates into it). So
-  the edge does not depend on the method or on `BendParams` (`g_ref = 0` and none are bitwise
-  equal, BendKick/DriftKick/MatrixKick; before, BendParams chose Forest's edge). One kernel,
-  `fringe!` (`src/kernels/fringe.jl`), at the entrance (mirrored at the exit): rotate by `w`,
+  `LatElement` none; the fields are untyped like `tracking_method`, no model supertype).
+  `fringe_at` (stored, as before; maintainer, Dec 8 2026) says which ends are included: the
+  slice loop (`unpack_bl.jl`) passes an end's model only if `fringe_at` includes it, so ends can
+  be turned off and on without losing their models (test "Ends, slices and max_multipole"; with
+  `fringe_at` ignored 6 checks fail and the edge-integral test errors). A plain `LatElement` with
+  `fringe_at = BothEnds` has no models, hence no edges: tests that need edges on one set
+  `fringe_in=HardEdge(), fringe_out=HardEdge()` (what the earlier `fringe_at` setter gave them).
+  The edges are kernels of their own around the body, pushed by `universal!` (Dec 8 2026; before
+  inside the integrators and built by every method: bitwise equal, 112 cases): `edge(model, tm, kc,
+  bunch, ele, shape, Val(sgn))` (`fringe_bl.jl`; `shape` below), dispatching on the model as `body`
+  on the tracking method; a method for a (model, tracking
+  method) pair may replace the general one. `edge(::Nothing, …)` does nothing. The models of the
+  slice's ends are arguments of `universal!` (`fringe_in` only for the first slice, `fringe_out`
+  only for the last), so their types are known after the barrier without a type parameter of
+  `_SliceUniversalParams`. `edge(::HardEdge, …)`: none for zero length; the multipole field
+  (`BMultipoleParams`) gets `fringe!` with `hard_edge_params` (this end only: face angle `e1` or
+  `e2`, its edge integral must be 0, the model's `alpha`, `max_multipole`; Ks0 is `nothing` for a
+  magnet without a skew dipole, by `exactly_zero`, so knobs at zero keep it); an electric dipole
+  (`EMultipoleParams`, Exact) gets `electric_edge!` (only with spin: its orbit part is the
+  conversion to Exact's canonical coordinates), on the coordinates outside the element (bitwise
+  equal to the old edge inside Exact's conversion, 10 cases with and without spin, slices,
+  misalignment, skew; without the edge the spin differs by 3e-7). Only the multipole field has
+  edges: a field map (`EMFieldParams`) or a four-potential (`FourPotentialParams`) is a field of
+  its own with its ends (an error for them was considered: kind constructors default to
+  `HardEdge()`, so every such element would have needed `fringe_in = nothing`). RK4 now gets the
+  edges of its multipoles (before: none); Implicit has no `BMultipoleParams`. SaganCavity applies
+  no edges (it normalizes its multipoles by the reference before the cavity, `ele.ref` is the one
+  after it; a `(HardEdge, SaganCavity)` method would need both: open). The strengths are those of
+  the body frame. So the edge does not depend on the method or on `BendParams` (`g_ref = 0` and none
+  are bitwise equal, BendKick/DriftKick/MatrixKick; before, BendParams chose Forest's edge). One
+  kernel,
+  `fringe!` (`src/kernels/fringe.jl`), per end, at the entrance (mirrored at the exit):
   `polar_Y!(e1)`, half the spin rotation (Bz = jump of the scalar potential of the orders 0 to
   `max_multipole`, solenoid Bx, By with the vector potential), Forest's exact dipole edge for Kn0
   (`dipole_edge!`), the same for Ks0 in the frame x' = -y, y' = x (vertical poles), one point
   transformation (`multipole_edge!`: the alpha term and the multipole edges of orders 1 to
-  `max_multipole`), the other half of the spin rotation, `exact_wedge!(-e1)`, rotate back. A bend
+  `max_multipole`), the other half of the spin rotation, `exact_wedge!(-e1)`. A bend
   with Kn0 only and alpha = 0 is bitwise the old bend edge (ESR `twiss` bitwise before the wedge
   change below). A face is skipped only for an exactly zero `e1`/`e2` (`has_face`;
   a Taylor series knob at zero compares equal to 0, and `!(e1 == 0)` lost its derivative; a
   literal 0 from the builder instead split the bend kernels by type: +1.5 s first calls on ESR).
   Nonzero `edge1_int`/`edge2_int` is an error with an edge model (they were silently ignored).
   DriftKick and MatrixKick accept `BendParams` with `g_ref` exactly 0 (rectangular magnets with
-  face angles): edges in the `tilt_ref` frame, the body with the strengths rotated by `tilt_ref`
-  as `get_strengths` rotates by a tilt (`straight_body_frame`); equal to BendKick to the
-  integration error (2e-14) for tilt_ref 0.3, 2.3, π (control -tilt_ref: 0.015).
+  face angles); equal to BendKick to the integration error (2e-14) for tilt_ref 0.3, 2.3, π
+  (control -tilt_ref: 0.015).
 - Dipole edge physics: the hard-edge limit of the Maxwell-consistent fringe fields
   ψ = b y − b''(α x² y + β y³), β = (1 − 2α)/6, to first order in the field and second order in
   the coordinates: Δx = k(α x² + (1 − 2α) y²/2), Δy = −2α k x y, Δpx = 2α k (y py − x px),
@@ -165,8 +191,9 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   Im[(Kn + iKs) zⁿ⁺¹]/(n+1)!). Equal to the old hand-written n = 1, 2 terms to round-off (7e-16),
   which match Xsuite and MAD-NG (orbit, to 1e-18) and the zero-edge-length limit of a
   Maxwell-consistent soft-edge sextupole with Thomas-BMT (orbit, dominant spin rotation; tested in
-  `BeamlinesExt_symplectic_test.jl`); n = 1, 2, 3 against the soft-edge limit of ψ = Im[K zⁿ⁺¹]/(n+1)! (g − g'' r²/(4(n+2)))
-  at map order n + 2 (and n + 3 for n = 1, 2): converged (∝ λ²; without the edge 0.5, 1.9, 5).
+  `BeamlinesExt_symplectic_test.jl`); n = 1, 2, 3 against the soft-edge limit of ψ = Im[K
+  zⁿ⁺¹]/(n+1)! (g − g'' r²/(4(n+2))) at map order n + 2 (and n + 3 for n = 1, 2): converged (∝ λ²;
+  without the edge 0.5, 1.9, 5).
   Now also in bends (in the face frame; Bmad has the k1 edge there). Exactly symplectic (tested
   to order 5 with extreme geometries); the multipole edges roll with the magnet (alignment tilt vs
   rotated strengths, n up to 10, test).
@@ -175,10 +202,112 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   Kn0 = 0 (it was Inf for e1 ≠ 0 with Kn0 = 0 and multipoles), and more accurate (BigFloat: 2x
   Float64, up to 5x Float32; the old θ + atan2(...) cancelled: 3e-6 relative at small Kn0).
   Changes bends with face angles at round-off (ESR `twiss` ≤ 2e-13 relative, tunes bitwise).
-- Open (Dec 2026): a bend with `tilt_ref` ≠ 0 and `AlignmentParams` (even all zero) is rolled by
-  `tilt_ref` twice: `coord_alignment_bend_mid` maps into Bmad's body frame including `tilt_ref`
-  and the kernels rotate by `w` again (0.06 for g_ref = 0, 0.003 for g_ref = 0.05, tilt_ref 0.7;
-  the same in 0.10.4). Needs a decision on the convention (Bmad comparison).
+- Edge argument types decided before the barrier (Dec 8 2026, maintainer's choice of three
+  options): `Ksol`, `Kn0`, `Ks0` of `fringe!` are `nothing` or a number depending on the orders
+  (`bm.order` is an `SVector` of values) and the values (the `Ks0` rule). Decided in
+  `universal!`, every edge's argument tuple, `KernelCall` and the chain types after it were built
+  at run time (type cache hashing, allocation): building the kernels of a magnet took 1.3 µs
+  instead of 0.6 µs (ESR plain `track!` of one particle 3.1 -> 5.0 ms, `find_closed_orbit`
+  6.7 -> 8.5 ms; kernels unaffected). `edge_shape` (`fringe_bl.jl`) decides it before the barrier
+  (`_track!`, per slice with an edge) as `Val((Ksol, Kn0, Ks0 are numbers))`, with the same
+  `get_strengths` call as `hard_edge_params`: the body's reference momentum as `universal!` takes
+  it (a time dependent one at `bunch.t_ref`, the slice's entrance, or itself with the per-particle
+  ramp; preparing with a time dependent reference it is only known at the call, so `nothing`:
+  decided after the barrier as before), and `shaped` asserts that the values agree (a wrong flag
+  is an error: checked). Not for zero length (no edges there): computing the strengths divided by L
+  = 0 aborted GTPSA for a thin dipole with a Taylor series strength (a corrector as a knob; found
+  by the SciBmad suite, test in "Number types"). First version decided only for a number reference:
+  the test "ramping costs about the same as a static reference" failed (2.7x, limit 1.5; per
+  particle 4.05, limit 4), because the static ring got faster and the ramped one did not. Kernels
+  unchanged (bitwise 112 + 10 electric cases, the time cases, and ramped dipole magnets plain, per
+  particle,
+  sliced, prepared: `perf/time_cases2.jl`). Final A/B (`perf/ab_final.sh`, `ab_final.log`; 0.10.4 /
+  option B (edges inside the integrator) / before this / now; Julia 1.10, M4, 2 alternating
+  rounds): ESR plain `track!` of one particle 3.6-3.7 / 3.2-3.3 / 5.0-5.3 / 3.67-3.69 ms;
+  `prepare` 3.8 / 3.3 / 5.1-5.4 / 3.8; `find_closed_orbit` 6.9 / 6.4-6.5 / 8.5 / 6.9-7.0;
+  `twiss` 206-207 / 207-210 / 213.5 / 209.5-210.4; test ESR static 3.0 / 2.5 / 4.1 / 3.0 and
+  per-particle ramp 5.7-5.9 / 5.8 / 8.6 / 5.75. Per element (ns, `track!`, 500 of a kind): quad
+  800 / 727 / 1306 / 717; sext 810/796/1400/714; kicker 789/801/1298/784; bend 998/536/1359/807;
+  bend_k1 1517/1014/1922/1379; bend_roll 1203/684/1590/992; bend_mis 1402/753/1868/1203; drift
+  238/248/295/297. The bends' remaining gap to option B is their body (see "one shape per
+  element" below). Compile cost (SciBmad workload, one build each; 0.10.4 / before this / now):
+  build 195 / 205 / 207 s, peak 12.6 / 14.8 / 14.8 GB, image 705 / 791 / 815 MB; first ESR calls
+  unchanged; first track of a kind outside the workload: kicker with a skew dipole 0 / 0.55 /
+  0.65 s, combined-function bend 0.53 / 1.30 / 1.23 s; methods compiled at run time 240 / 286 /
+  280 (`perf/wl.sh`, `wl_final.log`, `wl_preshape.log`). Dead ends
+  (no gain, reverted): edges and body behind one barrier (fewer dynamic calls; the cost is the
+  run-time types, not the calls), a `@noinline` `KernelCall` constructor. Scripts
+  `~/scibmad-benchmarks/fringe/perf/` (`unpack.jl`, `ab_unpack3.sh`, `prof.jl`, `esr_e2e.jl`).
+  Per-particle ramp (`ramp_update_each_particle=true`, fixed Dec 8 2026): it was 45% slower than
+  0.10.4 since the edge split (test ESR, 1 particle, plain `track!`: 5.9 ms in 0.10.4, 8.5 after
+  the split). Its reference momentum is a `TimeDependentParam` (type depth 19 for
+  `E_ref*(1 + 1e3*Time())`), and (1) `get_strengths` converted every strength to one before the
+  rotation, nesting closures until inference gave up, and (2) its branch on `normalized` (run-time
+  values) returned different types; so every kernel of the element (now body and two edges, before
+  one) was built with types found at run time (profile `perf/prof_ramp.jl`: `make_kernel_call`
+  self time 4154 vs 895 samples). Fixes: a time dependent reference no longer enters the type of
+  the strengths in `get_strengths`/`get_integrated_strengths` (as a `PreParameter` one): normalized
+  strengths stay numbers, unnormalized ones are `num/p(t)`; with both kinds in one element the
+  normalized ones are wrapped as constant `TimeDependentParam`s (one kind of number for the
+  kernels: plain numbers next to them failed an assertion in `normalized_field` with SIMD); and
+  `edge_shape` adds the normalization pattern (`:all`, `:none`, `:mixed`), passed to
+  `get_strengths` as `Val` (`all_normalized`, `none_normalized`), so its branch is static.
+  Deciding the pattern from the values inside `get_strengths` instead made the type of the
+  strengths value dependent: 13.6 ms. Results: per-particle ramp 5.9-6.1 ms (ratio to static 2.0,
+  as before the split; it was 3.0-3.45, limit 4), bitwise equal (`perf/time_cases.jl`, 9 cases;
+  `perf/time_cases2.jl`: ramped mixed, all-normalized and all-unnormalized magnets, plain, per
+  particle, sliced, prepared); a wrong pattern changes the per-particle results (4e-8 orbit, 2e-6
+  spin: the check sees it). `perf/ramp_ratio.jl` measures the ratios.
+  To explore later (maintainer, Dec 8 2026): one shape per element for every value-dependent type
+  choice, bodies included (MatrixKick upright or coupled, `ks1 = nothing`; BendKick `w = nothing`
+  for an exactly zero tilt; the bends' remaining run-time types), decided before the barrier as
+  `edge_shape` is, so that `universal!` builds every chain with known types. Measure first: the
+  bends are still 0.1-0.25 µs above the version with the edges inside the integrator.
+- Multipoles in a curved frame (`g_ref ≠ 0`, open; maintainer, Dec 8 2026: no code until curved
+  multipoles exist). Today the multipoles of BendKick and RK4 are straight (`Im[K (x+iy)^(n+1)]`
+  in the curved frame) in the body and in the edges (Forest-Milutinovic): consistent with each
+  other and not Maxwellian, and both warn ("Straight multipoles ... curved reference system", RK4
+  since Dec 8 2026; test "Straight multipoles in a curved frame warn"; Exact allows only a pure
+  dipole with `BendParams`, DriftKick/MatrixKick refuse `g_ref ≠ 0`). With curved multipoles the
+  edge changes: in the Frenet frame (h = 1 + g x) Laplace is ψ_xx + (g/h)ψ_x + ψ_yy + ψ_ss/h² = 0
+  and B_s = ψ_s/h. For a body whose midplane field is the straight multipole (B_y(x,0) = b xⁿ/n!),
+  the integral of B_s through the end (the quantity the leading-order multipole edge comes from)
+  is, to first order in g (sympy, Dec 8 2026): quadrupole b x y − g b (x² y + y³/6), sextupole
+  b(x² y/2 − y³/6) − g b x³ y/2. So the edge gains terms of first order in Kₙ and in g, one degree
+  higher in the coordinates, which depend on how the curved body is defined (the harmonic added to
+  the potential). In a bend g ≈ K0, so they are of order K0·Kₙ: the order of the dipole-multipole
+  cross terms that the sequence of the dipole and the multipole edges already leaves out (the
+  expert: "it might not matter to leading order in the field"). The fringe terms (b'') also get
+  1/h² factors, and the Lorentz force h factors. To do with curved multipoles: derive the edge
+  from the same curvilinear potential as the body, and check it as the α family was checked:
+  tracking through tanh fringes of decreasing length in the curved frame (RK4 with `gx` and a
+  field function of this potential) against body + hard edge; see whether a g·Kₙ term of degree
+  n + 2 survives the limit, and that the derived edge removes it.
+- `tilt_ref` (Dec 2026, maintainer: PALS convention): the body frame of a bend is rolled by
+  `tilt_ref` (PALS "Bend Element Misalignment Transformation": branch -> mid arc -> mid chord ->
+  offsets and rotations (`x_rot`, `y_rot`, `tilt`, about the chord midpoint, in the unrolled
+  orientation) -> R_z(tilt_ref) -> mid arc -> along the unrolled arc). The roll is part of the
+  branch <-> body transform (`alignment` in `general_bl.jl`): with `AlignmentParams` the PALS
+  transform (`coord_alignment_bend_mid`/`_at_s`), without them a pure roll (`track_roll!`, also as
+  the callback transform; `rolled_body`); no tracking method rolls by `tilt_ref` itself (all
+  kernels track in the body frame; strengths are given in it). Per slice end, like misalignments:
+  callbacks inside a slice see the rolled body frame, at a slice end the branch frame.
+  Before (also 0.10.4) the alignment transform already ended in the rolled frame and the kernels
+  rolled again: a misaligned rolled bend (even all-zero AlignmentParams) was rolled twice (0.06 for
+  g_ref = 0, tilt_ref 0.7), and RK4 put the curvature in the tilted plane but evaluated the fields
+  in the branch frame (0.064 off from BendKick). Checked: Tao (Bmad 2026, `bmad_standard`/
+  `runge_kutta`/`symp_lie_ptc` agree) for offsets, pitches and roll at tilt_ref 0, 0.7, -2.3 to
+  ≤ 8e-13 (before: 3e-4 to 1e-3 off), sign (tilt_ref = π/2 with g > 0 bends toward -y, as Bmad's
+  `ref_tilt`); sliced = pieces = unsliced (1e-15); callbacks inside a sliced rolled bend = exit
+  coordinates of the bend ending there (6e-16); zero misalignment = none (1e-17); g_ref = 0:
+  tilt_ref = alignment `tilt`, also with other misalignments (1e-16); unrolled bends bitwise.
+  Bmad pivots `x_pitch`/`y_pitch` at the arc midpoint A (its roll on the chord), PALS and
+  BeamTracking at the chord midpoint C: Bmad's offsets d correspond to d + (R_z(roll) - W)(A - C),
+  A - C = (1 - cos(L g/2))/g (cos tilt_ref, sin tilt_ref, 0) (checked to 1e-13). The rolled
+  bend's two rotations per substep cost 8-28% of its tracking time (one roll per slice end now).
+  The test `bline_bend1` (alignment_lat.jl) held BeamTracking's own double-rolled values (0.035
+  from Tao): now Tao's. Bmad digests lattices: a lattice file rewritten within the same second is
+  read from the stale `.digested` file (delete it before each Tao run).
 - Strengths: `get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)` with the 
   **element** length `L` (integrated strengths are per element length, also in a slice).
 - RF: `omega = rf_omega_calc(ele.rfparams, ele.beamlineparams, ele.ref)`, `t_ref = (rf_phi0_calc(ele.rfparams, ele.ref.species_ref) - 3pi/2)/omega` (see "RF phase"), 
@@ -235,6 +364,21 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+- **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
+  at the entrance of the element (of each slice: each slice is its own chain), once for every
+  kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
+  `TrackPoint.t_particle`): from its coordinates before any kernel, in the reference it arrives
+  with (a reference momentum change at the entrance keeps the momentum, so its old reference energy
+  is used); with the per-particle ramp `t_initial`, computed the same way. So a time dependent
+  element tracks each particle bitwise like the element with the constant values at its entrance
+  time, edges, misalignments, callbacks inside and the per-particle ramp included (test "Time
+  dependent parameters at the entrance time"; with each kernel's own time 9 of 12 fail). Before,
+  each kernel computed the time from its own coordinates with the entrance reference time: the
+  kernels after the body (exit alignment and aperture; the exit edge once it became a kernel of its
+  own) and the callbacks saw it shifted by the particle's slip (time dependent bend 6.6e-13,
+  misaligned bend with a time dependent tilt 3e-10 in the orbit and 3e-8 in spin, per-particle ramp
+  2e-12; the field held at the entrance time through the body is a much larger approximation,
+  L/(beta c) against the slip time). Nothing changes without time dependent parameters (bitwise).
 - A `BatchParam` inside a time-dependent parameter (`A*sin(2pi*BatchParam(f)*Time())`, e.g. an AC 
   kicker with a frequency per particle) is captured by the closure like a number. `map_batches` 
   (batch.jl) rebuilds the closure tree with a function applied to each captured batch, as 
@@ -434,17 +578,17 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   is re-evaluated (ramped) and IBS recomputed at its start; the entrance fringe and aperture only 
   in the first slice, the exit ones only in the last; misalignments transform in at the slice 
   entrance and out at its exit, so the Bunch is in the lab frame between slices.
-- `_SliceUniversalParams{A,F,RD,RF,FIRST,LAST}` (also for a whole element, k = 1 of 1; it replaced 
-  `_ConcreteUniversalParams`) has the element `L`, per-slice `n_steps`/`ds_step`, `s0`, `L_slice`, 
-  and `fringe_at` reduced to the element ends (with the models `fringe_in`/`fringe_out` as fields,
-  returned only for the ends in `fringe_at`). Its `getproperty` returns `s0 = 0` (an `Int` 
+- `_SliceUniversalParams{A,RD,RF,FIRST,LAST}` (also for a whole element, k = 1 of 1; it replaced 
+  `_ConcreteUniversalParams`) has the element `L`, per-slice `n_steps`/`ds_step`, `s0`, `L_slice`
+  (the fringe models of the slice's ends are arguments of `universal!`; until Dec 8 2026 a type
+  parameter `F` held which ends have one). Its `getproperty` returns `s0 = 0` (an `Int` 
   constant) for a first slice and `L_slice = L` for a whole element, as `_ConcreteUniversalParams` 
   did, so results and types are unchanged (38 tracking cases, ESR and sliced-FODO `twiss`/`track` 
   bitwise). Write the conditions as nested ternaries on the type parameters 
   (`key === :s0 ? (FIRST ? 0 : getfield(up, :s0)) : …`): with `key === :s0 && FIRST ? 0 : …` 
   `s0` was inferred `Union{Int, Float64}` and the `KernelChain` was boxed (+0.7 MB per ESR turn). 
-  A whole element's struct is built by `_whole_element`, which branches on `fringe_at`, 
-  `rad_damping` and `rad_fluctuations` (16 cases) so that each branch builds a type known at 
+  A whole element's struct is built by `_whole_element`, which branches on `rad_damping` and
+  `rad_fluctuations` (4 cases; 16 with `fringe_at` before) so that each branch builds a type known at 
   compile time: built from those run-time values, the type is looked up in Julia's type cache at 
   every element, and the lookup grows with the number of type parameters (`_ConcreteUniversalParams` 
   124 ns per element, with `FIRST`/`LAST` 144-152 ns, `_whole_element` 24 ns). `track!` for one 
@@ -750,8 +894,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   Multipole/Drift/kickers → DriftKick, Marker/BPM/Patch/Map and zero length → Exact, 
   BeamBeam → Implicit).
 - Element settings in `UniversalParams`: `n_steps`/`ds_step` (per slice, one independent 
-  variable), `n_slices`, `fringe_in`, `fringe_out` (`Union{Nothing,HardEdge}`; `fringe_at` sets
-  and reads both), `rad_damping`, `rad_fluctuations`; IBS in 
+  variable), `n_slices`, `fringe_at`, `fringe_in`, `fringe_out` (`Union{Nothing,HardEdge}`, the
+  models; `fringe_at` the ends that use them), `rad_damping`, `rad_fluctuations`; IBS in 
   `IBSParams` (`ibs_model::IBSModel.T`). Setting `L = 0` switches to `Exact()`.
 - Every element in a `Beamline` is an `InheritParams` child of the element it was made from. 
   Setting a property on a child writes to the shared parent; only a group put in the child's 

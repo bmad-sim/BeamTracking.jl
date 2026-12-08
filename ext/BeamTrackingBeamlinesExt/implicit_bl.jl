@@ -1,4 +1,4 @@
-@inline function fringe_body_fringe(tm::Implicit, kc, bunch, ele)
+@inline function body(tm::Implicit, kc, bunch, ele)
   L = ele.universalparams.L
   p_over_q_ref = ele.ref.p_over_q_ref
   isnothing(ele.bmultipoleparams) || error("Implicit is not compatible with elements containing BMultipoleParams. Include the multipole fields in the FourPotentialParams instead")
@@ -15,7 +15,7 @@
     isnothing(ele.bendparams) || error("Implicit is not compatible with elements containing BendParams but no FourPotentialParams. Try BendKick instead")
     tm_new = @set tm.order = 2
     params = (beta_0, gamsqr_0, tilde_m)
-    return push(kc, integration_launcher(BeamTracking.exact_drift!, params, nothing, nothing, tm_new, ele.universalparams))
+    return push(kc, integration_launcher(BeamTracking.exact_drift!, params, nothing, tm_new, ele.universalparams))
   end
 
   if isnothing(ele.bendparams)
@@ -25,10 +25,10 @@
   else
     bp = ele.bendparams
     bp.e1 == 0 && bp.e2 == 0 || error("Implicit is not compatible with elements with nonzero bend edge angles e1 or e2")
+    # In the body frame (rolled by tilt_ref: see alignment)
     g = bp.g_ref
-    ntilt = -bp.tilt_ref
-    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
+    w = nothing
+    w_inv = nothing
   end
 
   fpp = ele.fourpotentialparams
@@ -61,7 +61,7 @@
   else
     kc = push(kc, make_kernel_call(BeamTracking.callback_implicit!, (s0, 0, beta_0, tilde_m, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())))
   end
-  kc = push(kc, integration_launcher(BeamTracking.implicit_integrator!, params, photon_params, nothing, tm, ele.universalparams))
+  kc = push(kc, integration_launcher(BeamTracking.implicit_integrator!, params, photon_params, tm, ele.universalparams))
   if ele.universalparams.last_slice
     kc = push(kc, make_kernel_call(BeamTracking.mad_to_bmad!, (beta_0, tilde_m, 0)))
   else

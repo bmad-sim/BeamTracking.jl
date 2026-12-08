@@ -64,9 +64,7 @@
       ker = BeamTracking.bkb_multipole!
       n_steps = 10
       ds_step = T(0.2)
-      # Edges with zero fields (the map compared has none)
-      edge = (a, tilde_m, beta_0, nothing, nothing, nothing, nothing, Ks1, Ks1, Ks1, mm, ks, ks, T(1/8), T(1/8), 2, 2)
-      return ker, params, nothing, ds_step, n_steps, edge, Val{true}(), Val{true}(), Val{false}(), L
+      return ker, params, nothing, ds_step, n_steps, Val{false}(), L
     end
 
     function integrator_args(::Type{T}) where {T}
@@ -88,9 +86,7 @@
       ker = BeamTracking.dkd_multipole!
       n_steps = 1
       ds_step = T(2)
-      # Edges with zero fields (the map compared has none)
-      edge = (a, tilde_m, beta_0, nothing, nothing, nothing, nothing, Ks4, Ks4, Ks4, mm, ks, ks, T(1/8), T(1/8), 2, 2)
-      return ker, params, nothing, ds_step, n_steps, edge, Val{true}(), Val{true}(), Val{false}(), L
+      return ker, params, nothing, ds_step, n_steps, Val{false}(), L
     end
     
     # Scalar parameters

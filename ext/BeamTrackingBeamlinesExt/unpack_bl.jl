@@ -1,59 +1,43 @@
 # Slice k of an element (k = 1 of 1 for an element with n_slices == 1). Each slice is tracked by its
 # own universal! (and launch!) like an element of length L_slice = L/n_slices starting at s0, so the
 # reference energy is ramped and collective effects are recomputed at the start of each slice. L is
-# still the element length (strengths are per element length), n_steps and ds_step are per slice,
-# and fringe_at (F) only includes the element entrance in the first slice and the element exit in
-# the last slice. fringe_at, rad_damping, rad_fluctuations, and FIRST and LAST (the first_slice and
-# last_slice properties) are type parameters, and getproperty returns those, so that they are known
-# to the compiler after the function barrier. The fringe field models of the ends (fringe_in,
-# fringe_out, a HardEdge or nothing) are fields, which getproperty returns as such if F includes
-# that end, else nothing.
-struct _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}
+# still the element length (strengths are per element length), n_steps and ds_step are per slice.
+# rad_damping, rad_fluctuations, and FIRST and LAST (the first_slice and last_slice properties) are
+# type parameters, and getproperty returns those, so that they are known to the compiler after the
+# function barrier. (The fringe field models of the ends are arguments of universal!: the entrance
+# one only for the first slice, the exit one only for the last.)
+struct _SliceUniversalParams{A,RD,RF,FIRST,LAST}
   L::A
   n_steps::Int
   ds_step::A
   n_slices::Int
   s0::A
   L_slice::A
-  fringe_in::Union{Nothing,HardEdge}
-  fringe_out::Union{Nothing,HardEdge}
   # With the type parameters given (see _whole_element)
-  _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in,
-                                              fringe_out) where {A,F,RD,RF,FIRST,LAST} =
-    new{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in, fringe_out)
+  _SliceUniversalParams{A,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice) where {A,RD,RF,FIRST,LAST} =
+    new{A,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice)
   function _SliceUniversalParams(up::UniversalParams, k::Int)
     L = float(up.L)
     n_steps = up.n_steps
     n_slices = up.n_slices
-    n_slices == 1 && return _whole_element(L, n_steps, up.fringe_at, up.rad_damping,
-                                           up.rad_fluctuations, up.fringe_in, up.fringe_out)
+    n_slices == 1 && return _whole_element(L, n_steps, up.rad_damping, up.rad_fluctuations)
     L_slice = L / n_slices
     ds_step = L_slice / n_steps
     s0 = (k - 1)*L_slice
-    first_slice = k == 1
-    last_slice = k == n_slices
-    fringe_in = first_slice ? up.fringe_in : nothing
-    fringe_out = last_slice ? up.fringe_out : nothing
-    fin = !isnothing(fringe_in)
-    fout = !isnothing(fringe_out)
-    fringe_at = fin ? (fout ? Fringe.BothEnds : Fringe.EntranceEnd) : (fout ? Fringe.ExitEnd : Fringe.NoEnd)
-    return new{typeof(L),fringe_at,up.rad_damping,up.rad_fluctuations,first_slice,last_slice}(
-      L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in, fringe_out)
+    return new{typeof(L),up.rad_damping,up.rad_fluctuations,k == 1,k == n_slices}(
+      L, n_steps, ds_step, n_slices, s0, L_slice)
   end
 end
 
 # The whole element (k = 1 of 1, n_slices == 1), with its type parameters compile-time constants in
-# each branch. Built from the run-time values of fringe_at, rad_damping and rad_fluctuations, the
-# type would be looked up in Julia's type cache at every element (~150 ns per element vs ~120 ns
-# for _ConcreteUniversalParams, which it replaces, with two fewer type parameters). The most common
-# case (both fringes, no radiation) is tested first
-@eval function _whole_element(L::A, n_steps, fringe_at, rad_damping, rad_fluctuations, fringe_in,
-                              fringe_out) where {A}
-  $(let ex = :(error("Unknown fringe_at = ", fringe_at))
-      for F in (Fringe.ExitEnd, Fringe.EntranceEnd, Fringe.NoEnd, Fringe.BothEnds), RD in (true, false), RF in (true, false)
-        ex = :(fringe_at == $F && rad_damping == $RD && rad_fluctuations == $RF ?
-               _SliceUniversalParams{A,$F,$RD,$RF,true,true}(L, n_steps, L / n_steps, 1, zero(L), L,
-                                                              fringe_in, fringe_out) : $ex)
+# each branch. Built from the run-time values of rad_damping and rad_fluctuations, the type would be
+# looked up in Julia's type cache at every element (~150 ns per element vs ~120 ns for
+# _ConcreteUniversalParams, which it replaces). The most common case (no radiation) is tested first
+@eval function _whole_element(L::A, n_steps, rad_damping, rad_fluctuations) where {A}
+  $(let ex = :(error("Unknown rad_damping, rad_fluctuations = ", rad_damping, ", ", rad_fluctuations))
+      for RD in (true, false), RF in (true, false)
+        ex = :(rad_damping == $RD && rad_fluctuations == $RF ?
+               _SliceUniversalParams{A,$RD,$RF,true,true}(L, n_steps, L / n_steps, 1, zero(L), L) : $ex)
       end
       ex
     end)
@@ -62,12 +46,8 @@ end
 # The first slice starts at s0 = 0 and a single slice is the whole element (L_slice = L): returned
 # as such, so that an element with n_slices == 1 sees the constant 0 and L itself (not 0.0, or L/1, a
 # new TPS for a TPS length)
-Base.getproperty(up::_SliceUniversalParams{A,F,RD,RF,FIRST,LAST}, key::Symbol) where {A,F,RD,RF,FIRST,LAST} =
-  key === :fringe_at ? F : key === :rad_damping ? RD : key === :rad_fluctuations ? RF :
-  key === :fringe_in ? (F == Fringe.BothEnds || F == Fringe.EntranceEnd ?
-                        getfield(up, :fringe_in)::HardEdge : nothing) :
-  key === :fringe_out ? (F == Fringe.BothEnds || F == Fringe.ExitEnd ?
-                         getfield(up, :fringe_out)::HardEdge : nothing) :
+Base.getproperty(up::_SliceUniversalParams{A,RD,RF,FIRST,LAST}, key::Symbol) where {A,RD,RF,FIRST,LAST} =
+  key === :rad_damping ? RD : key === :rad_fluctuations ? RF :
   key === :first_slice ? FIRST : key === :last_slice ? LAST : key === :s0 ? (FIRST ? 0 : getfield(up, :s0)) :
   key === :L_slice ? (FIRST && LAST ? getfield(up, :L) : getfield(up, :L_slice)) : getfield(up, key)
 
@@ -229,7 +209,24 @@ function _track!(
     isnothing(mapparams) || error("Elements with n_slices > 1 are not compatible with MapParams. Try n_slices = 1 instead")
   end
   for k in 1:n_slices
-    @noinline universal!(bunch, tm, ele, _SliceUniversalParams(universalparams, k), alignmentparams, bendparams, bmultipoleparams,
+    # The fringe field models of the ends of the slice that fringe_at includes (types known after
+    # the barrier)
+    fringe_at = universalparams.fringe_at
+    at_in = fringe_at == Fringe.BothEnds || fringe_at == Fringe.EntranceEnd
+    at_out = fringe_at == Fringe.BothEnds || fringe_at == Fringe.ExitEnd
+    fringe_in = k == 1 && at_in ? universalparams.fringe_in : nothing
+    fringe_out = k == n_slices && at_out ? universalparams.fringe_out : nothing
+    # Which edge kernel arguments are nothing, decided before the barrier (fringe_bl.jl) with the
+    # reference momentum of the body as universal! takes it (at bunch.t_ref, the entrance of the
+    # slice, for a time dependent one, itself with the per-particle ramp; preparing with a time
+    # dependent reference it is only known at the call: decided after the barrier)
+    p = ref.p_over_q_ref
+    p_body = !(p isa TimeDependentParam) || ramp_update_each_particle isa Val{true} ? p :
+             sink isa Bunch ? p(bunch.t_ref) : nothing
+    shape = isnothing(fringe_in) && isnothing(fringe_out) || isnothing(bmultipoleparams) ||
+            isnothing(p_body) ? nothing :
+            edge_shape(bmultipoleparams, float(universalparams.L), p_body, ref.field_scale)
+    @noinline universal!(bunch, tm, ele, _SliceUniversalParams(universalparams, k), fringe_in, fringe_out, shape, alignmentparams, bendparams, bmultipoleparams,
                          patchparams, apertureparams, rfparams, beamlineparams, mapparams, fourpotentialparams, emultipoleparams,
                          emfieldparams, ibsparams, ref, ramp_particle_energy_without_rf, ramp_update_each_particle,
                          shift_time, batch_start, sink; kwargs...)
@@ -242,6 +239,9 @@ function universal!(
   tm,
   fullele,
   universalparams,
+  fringe_in,
+  fringe_out,
+  shape,
   alignmentparams,
   bendparams,
   bmultipoleparams,
@@ -341,12 +341,12 @@ function universal!(
   bunch.s = oftype(bunch.s, bunch.s + L_slice)
   bunch.step = bunch.step + universalparams.n_steps
 
-  # Current KernelChain length is 11 because we have up to
-  # 2 aperture, 2 alignment, 1 body kernel, 1 IBS kernel,
+  # Current KernelChain length is 13 because we have up to
+  # 2 aperture, 2 alignment, 2 edges, 1 body kernel, 1 IBS kernel,
   # 2 kernels to update the particles' reference energy,
   # 2 for coordinate conversion with implicit,
   # and 1 to update the particles' reference time
-  kc = KernelChain(Val{11}(), refstate, batch_start)
+  kc = KernelChain(Val{13}(), refstate, batch_start)
   
   if ibs
     kc = @inline(ibs_kick(kc, bunch, ibsparams, bendparams, L_slice, preparing))
@@ -390,7 +390,8 @@ function universal!(
 
   # Entrance aperture (only at the element entrance) and alignment (at the slice entrance)
   entrance_apertureparams = universalparams.first_slice ? apertureparams : nothing
-  if !isnothing(alignmentparams)
+  body_transform = !isnothing(alignmentparams) || rolled_body(bendparams)
+  if body_transform
     if !isnothing(entrance_apertureparams)
       if entrance_apertureparams.aperture_shifts_with_body
         kc = @inline(alignment(kc, alignmentparams, bendparams, L, s0, true))
@@ -411,12 +412,15 @@ function universal!(
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
                        beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, 
                        TrackReference(ref.species_ref, p_over_q_ref, ref.field_scale))
-  kc = @inline fringe_body_fringe(tm, kc, bunch, ele)
+  # The edges of the fringe field models of the ends (fringe_bl.jl) around the body
+  kc = @inline edge(fringe_in, tm, kc, bunch, ele, shape, Val{1}())
+  kc = @inline body(tm, kc, bunch, ele)
+  kc = @inline edge(fringe_out, tm, kc, bunch, ele, shape, Val{-1}())
 
   # Exit aperture (only at the element exit) and alignment (at the slice exit)
   exit_apertureparams = universalparams.last_slice ? apertureparams : nothing
   s_exit = universalparams.last_slice ? L : s0 + L_slice
-  if !isnothing(alignmentparams)
+  if body_transform
     if !isnothing(exit_apertureparams)
       if exit_apertureparams.aperture_shifts_with_body
         kc = @inline(aperture(kc, exit_apertureparams, false))

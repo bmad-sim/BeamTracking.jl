@@ -1,4 +1,4 @@
-@inline function fringe_body_fringe(tm::BendKick, kc, bunch, ele)
+@inline function body(tm::BendKick, kc, bunch, ele)
   L = ele.universalparams.L
   p_over_q_ref = ele.ref.p_over_q_ref
   isnothing(ele.emultipoleparams) || error("BendKick is not compatible with elements containing EMultipoleParams. For an electric dipole, try Exact instead")
@@ -15,7 +15,7 @@
     # Pure drift, use order 2 (exact solution)
     tm_new = @set tm.order = 2
     params = (beta_0, gamsqr_0, tilde_m)
-    return push(kc, integration_launcher(BeamTracking.exact_drift!, params, nothing, nothing, tm_new, ele.universalparams))
+    return push(kc, integration_launcher(BeamTracking.exact_drift!, params, nothing, tm_new, ele.universalparams))
   end
 
   a = gyromagnetic_anomaly(bunch.species)
@@ -23,12 +23,10 @@
   if isnothing(ele.bmultipoleparams)
     # Pure bend, use order 2 (exact solution)
     tm_new = @set tm.order = 2
+    # In the body frame (rolled by tilt_ref: see alignment)
     g = ele.bendparams.g_ref
-    ntilt = -ele.bendparams.tilt_ref
-    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
-    params = (nothing, tilde_m, beta_0, a, g, w, w_inv, 0, SA[0], SA[0], SA[0])
-    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, nothing, nothing, tm_new, ele.universalparams))
+    params = (nothing, tilde_m, beta_0, a, g, nothing, nothing, 0, SA[0], SA[0], SA[0])
+    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, nothing, tm_new, ele.universalparams))
   end
 
   mm = ele.bmultipoleparams.order
@@ -46,18 +44,15 @@
   tm_new = (has_dipole && length(mm) == 1 && isnothing(radiation_params) && !fluctuations) ? (@set tm.order = 2) : tm
 
   if isnothing(ele.bendparams)
-    # Straight magnet fringe field model. A normal dipole (of either sign) is tracked as it is:
-    # exact_bend! takes any sign of Kn0. A skew one in the frame of its field ("tilt_ref" from
-    # Kn0, Ks0), which is not exact for every angle (sin(π) ≠ 0 would couple the planes of a
-    # negative normal dipole) and not analytic at zero field (sqrt, atan2)
-    kn0 = has_dipole ? kn[1] : zero(kn[1]) # normal/skew strengths for straight magnet fringe calc
-    ks0 = has_dipole ? ks[1] : zero(ks[1])
-    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, nothing, nothing, nothing, kn0, ks0,
-                                       mm, kn, ks)
+    # Straight magnet. A normal dipole (of either sign) is tracked as it is: exact_bend! takes any
+    # sign of Kn0. A skew one in the frame of its field ("tilt_ref" from Kn0, Ks0), which is not
+    # exact for every angle (sin(π) ≠ 0 would couple the planes of a negative normal dipole) and
+    # not analytic at zero field (sqrt, atan2)
+    kn0 = has_dipole ? kn[1] : zero(kn[1])
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
     if !has_dipole || no_skew_dipole(ele.bmultipoleparams, ks)
       params = (radiation_params, tilde_m, beta_0, a, 0, nothing, nothing, kn0, mm, kn, ks)
-      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm_new, ele.universalparams))
     else
       Kn0 = sqrt(kn[1]^2 + ks[1]^2) # In body frame dipole strength
       tilt0 = atan2(ks[1], kn[1])
@@ -67,20 +62,16 @@
       knr = @. kn*cos(mm*tilt0) + ks*sin(mm*tilt0)
       ksr = @. -kn*sin(mm*tilt0) + ks*cos(mm*tilt0)
       params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, knr, ksr)
-      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm_new, ele.universalparams))
     end
   else
+    # In the body frame (rolled by tilt_ref: see alignment), in which the strengths are given
     g = ele.bendparams.g_ref
-    ntilt = -ele.bendparams.tilt_ref
     !has_dipole || no_skew_dipole(ele.bmultipoleparams, ks) || error("BendKick is not currently compatible in an element with both BendParams and a skew dipole multipole")
     has_dipole && length(mm) == 1 || @warn "Straight multipoles are being used in a curved reference system. Maxwell's equations in free space are not satisfied." maxlog=1
     Kn0 = has_dipole ? kn[1] : zero(kn[1])
-    w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
-    w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
-    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, w, w_inv, nothing, Kn0, nothing,
-                                       mm, kn, ks)
-    params = (radiation_params, tilde_m, beta_0, a, g, w, w_inv, Kn0, mm, kn, ks)
-    photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, w, w_inv, mm, kn, ks) : nothing
-    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
+    params = (radiation_params, tilde_m, beta_0, a, g, nothing, nothing, Kn0, mm, kn, ks)
+    photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, nothing, nothing, mm, kn, ks) : nothing
+    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm_new, ele.universalparams))
   end
 end

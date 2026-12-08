@@ -9,7 +9,7 @@ using Random
   E0 = Beamlines.R_to_E(e, ring.p_over_q_ref)
   ramp_ring = Beamline([deepcopy_no_beamline(ele) for ele in ring.line]; E_ref=E0*(1 + 1e3*Time()), species_ref=e)
   sliced_line = Beamline([
-    LatElement(L=2.0, Kn1=0.1, tracking_method=MatrixKick(), n_slices=3, fringe_at=Fringe.BothEnds),
+    LatElement(L=2.0, Kn1=0.1, tracking_method=MatrixKick(), n_slices=3, fringe_in=HardEdge(), fringe_out=HardEdge()),
     LatElement(L=2.0, g=0.05, Kn0=0.05, tracking_method=BendKick(), n_slices=2, x_offset=1e-4, tilt=0.01, fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0)),
     LatElement(L=1.0, Kn1=0.2, tracking_method=RK4(), n_steps=4, n_slices=2),
   ]; p_over_q_ref=-10.0, species_ref=e)
@@ -54,7 +54,7 @@ using Random
   up = Beamlines.deval(ele.UniversalParams, bl.context)
   blp = Beamlines.deval(ele.BeamlineParams, bl.context)
   ref = ext.TrackReference(e, -10.0, 1)
-  @test_opt target_modules=(ext, BeamTracking) ext.universal!(b, ele.tracking_method, ele, ext._SliceUniversalParams(up, 1), nothing, nothing, nothing,
+  @test_opt target_modules=(ext, BeamTracking) ext.universal!(b, ele.tracking_method, ele, ext._SliceUniversalParams(up, 1), up.fringe_in, up.fringe_out, nothing, nothing, nothing, nothing,
                                                                nothing, nothing, nothing, blp, nothing, nothing, nothing, nothing, nothing, ref, Val(false), Val(false), Val(false), 1, b)
 
   # Timing ratios on the same machine (with generous margins): ramping the reference energy costs

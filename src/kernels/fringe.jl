@@ -1,34 +1,25 @@
 # Magnetic hard edge (Beamlines' HardEdge) at the entrance (sgn = 1) or the exit (sgn = -1) of a
-# magnet, in the frame of its body (rotated by w), with the face angles e1, e2 (nothing without
-# BendParams). At the entrance, in this order (reversed at the exit): the face (polar_Y!), half of
-# the spin rotation, Forest's exact edge of the normal dipole Kn0 (horizontal poles), the same edge
-# of the skew dipole Ks0 (vertical poles: in the frame rotated by 90 degrees), one point
-# transformation with the term of the shape of the dipole fringe field (alpha) and the multipole
-# edges of orders 1 to nmax (Forest-Milutinovic, to leading order), the other half of the spin
-# rotation, the wedge of field between the face and the plane of the end (exact_wedge!). Kn0, Ks0
-# and Ksol are nothing if the magnet has none; mm, kn, ks are its multipoles (solenoid and dipole
-# entries are skipped). alpha_in, nmax_in are those of the entrance, alpha_out, nmax_out those of
-# the exit
-function fringe!(i, coords::Coords, a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, Kn0, Ks0, mm, kn,
-                 ks, alpha_in, alpha_out, nmax_in, nmax_out, ::Val{sgn}) where {sgn}
+# magnet, in its body frame, with the face angle e of that end (nothing without BendParams). At the
+# entrance, in this order (reversed at the exit): the face (polar_Y!), half of the spin rotation,
+# Forest's exact edge of the normal dipole Kn0 (horizontal poles), the same edge of the skew dipole
+# Ks0 (vertical poles: in the frame rotated by 90 degrees), one point transformation with the term
+# of the shape of the dipole fringe field (alpha) and the multipole edges of orders 1 to nmax
+# (Forest-Milutinovic, to leading order), the other half of the spin rotation, the wedge of field
+# between the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the
+# magnet has none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha
+# and nmax are those of the model of that end
+function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax,
+                 ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
     v = coords.v
-    alpha = sgn == 1 ? alpha_in : alpha_out
-    nmax = sgn == 1 ? nmax_in : nmax_out
     # The field in the wedge (only with face angles, i.e. BendParams)
     Kn0_wedge = isnothing(Kn0) ? 0 : Kn0
 
-    if !isnothing(w)
-      rotation!(i, coords, w, 0)
-    end
-
-    if sgn == 1
-      if has_face(e1)
-        polar_Y!(i, coords, e1, tilde_m, beta_0, a)
-      end
-    elseif sgn == -1
-      if has_face(e2)
-        exact_wedge!(i, coords, -e2, Kn0_wedge, tilde_m, beta_0, a)
+    if has_face(e)
+      if sgn == 1
+        polar_Y!(i, coords, e, tilde_m, beta_0, a)
+      else
+        exact_wedge!(i, coords, -e, Kn0_wedge, tilde_m, beta_0, a)
       end
     end
 
@@ -59,18 +50,12 @@ function fringe!(i, coords::Coords, a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, 
       edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, Val{sgn}(), Val{false}())
     end
 
-    if sgn == -1
-      if has_face(e2)
-        polar_Y!(i, coords, e2, tilde_m, beta_0, a)
+    if has_face(e)
+      if sgn == 1
+        exact_wedge!(i, coords, -e, Kn0_wedge, tilde_m, beta_0, a)
+      else
+        polar_Y!(i, coords, e, tilde_m, beta_0, a)
       end
-    elseif sgn == 1
-      if has_face(e1)
-        exact_wedge!(i, coords, -e1, Kn0_wedge, tilde_m, beta_0, a)
-      end
-    end
-
-    if !isnothing(w_inv)
-      rotation!(i, coords, w_inv, 0)
     end
   end end
   return nothing
@@ -291,8 +276,13 @@ end
 end
 
 
-# Straight electric
-function fringe!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
+# Electric dipole edge (EMultipoleParams: the field kE along x in the frame rotated by w) at the
+# entrance (sgn = 1) or the exit (sgn = -1) of the element, on the coordinates outside it, where the
+# potential is zero. Only the spin turns: the change of the orbit at the edge is the change of the
+# potential, which the conversion to the canonical coordinates of the body takes into account
+# (exact_bl.jl). Half of the rotation with E_z of the edge and the coordinates outside, half with
+# those inside (potential phi = -kE x), in the order the particle passes them
+function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
     if !isnothing(coords.q)
       if !isnothing(w)
@@ -304,19 +294,16 @@ function fringe!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where 
       e_vec = (0, 0, -sgn*c_light(eltype(coords.v))*phi)
 
       if sgn > 0
-        phi_in = zero(phi)
-        phi_out = phi
-      else
-        phi_in = phi
-        phi_out = zero(phi)
+        rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, e_vec, (0, 0, 0), one_half(eltype(coords.v)))
       end
-
-      mad_to_bmad!(i, coords, beta_0, tilde_m, phi_in)
+      bmad_to_mad!(i, coords, beta_0, tilde_m, zero(phi))
+      mad_to_bmad!(i, coords, beta_0, tilde_m, phi)
       rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, e_vec, (0, 0, 0), one_half(eltype(coords.v)))
-      bmad_to_mad!(i, coords, beta_0, tilde_m, phi_in)
-      mad_to_bmad!(i, coords, beta_0, tilde_m, phi_out)
-      rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, e_vec, (0, 0, 0), one_half(eltype(coords.v)))
-      bmad_to_mad!(i, coords, beta_0, tilde_m, phi_out)
+      bmad_to_mad!(i, coords, beta_0, tilde_m, phi)
+      mad_to_bmad!(i, coords, beta_0, tilde_m, zero(phi))
+      if sgn < 0
+        rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, e_vec, (0, 0, 0), one_half(eltype(coords.v)))
+      end
 
       if !isnothing(w_inv)
         rotation!(i, coords, w_inv, 0)

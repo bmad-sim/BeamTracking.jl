@@ -49,8 +49,8 @@ using Random
     L = 20.0
     kw = (; Kn1=0.01, ibs_model=IBSModel.GaussianDampingOnly)
     wz = BeamTracking.quat_rotate((0.0, 0.0, 1.0), BeamTracking.rot_quaternion(al.x_rot, al.y_rot, al.tilt))
-    sliced = LatElement(; L=L, tracking_method=MatrixKick(), n_steps=3, n_slices=2, fringe_at=Fringe.BothEnds, kw..., al...)
-    halves = [LatElement(; L=L/2, tracking_method=MatrixKick(), n_steps=3, kw..., fringe_at=fa, x_rot=al.x_rot, y_rot=al.y_rot, tilt=al.tilt,
+    sliced = LatElement(; L=L, tracking_method=MatrixKick(), n_steps=3, n_slices=2, fringe_in=HardEdge(), fringe_out=HardEdge(), kw..., al...)
+    halves = [LatElement(; L=L/2, tracking_method=MatrixKick(), n_steps=3, kw..., fringe_in=HardEdge(), fringe_out=HardEdge(), fringe_at=fa, x_rot=al.x_rot, y_rot=al.y_rot, tilt=al.tilt,
                          x_offset=al.x_offset + c*wz[1], y_offset=al.y_offset + c*wz[2], z_offset=al.z_offset + c*(wz[3] - 1)) 
               for (c, fa) in ((-L/4, Fringe.EntranceEnd), (L/4, Fringe.ExitEnd))]
     v = 1e-5 .* randn(200, 6)
@@ -183,7 +183,7 @@ using Random
     sliced = track_eles([mk(; n_slices=3, n_steps=3, kw...)]; q=qq)
     unsliced = track_eles([mk(; n_steps=9, kw...)]; q=qq)
     L3 = 1.2/3 # Length of each slice
-    pieces = track_eles([mk(shifted(f, (j - 1)*L3); L=L3, n_steps=3, kw..., fringe_at=(j == 1 ? Fringe.EntranceEnd : (j == 3 ? Fringe.ExitEnd : Fringe.NoEnd))) for j in 1:3]; q=qq)
+    pieces = track_eles([mk(shifted(f, (j - 1)*L3); L=L3, n_steps=3, kw...) for j in 1:3]; q=qq)
     restarting = track_eles([mk(; L=L3, n_steps=3, kw...) for _ in 1:3]; q=qq)
     @test maxdiff(sliced.coords.v, unsliced.coords.v) <= 1e-16
     @test maxdiff(sliced.coords.v, pieces.coords.v) <= 1e-16

@@ -88,6 +88,10 @@ make_static(a) = a
 exactly_zero(x) = x == 0
 exactly_zero(x::TPS) = isequal(x, 0)
 
+# Whether the body frame of an element is rolled against its branch frame without misalignment:
+# a bend with tilt_ref (PALS). The roll is part of the branch <-> body transform (alignment)
+rolled_body(bendparams) = !isnothing(bendparams) && !exactly_zero(bendparams.tilt_ref)
+
 # True if the dipole (first entry of bm) has no skew component in the bend frame. ks[1] == 0 
 # is false for a time dependent ks[1], which it is (even if zero) whenever Kn0 is, so check the 
 # stored values then
@@ -95,8 +99,10 @@ no_skew_dipole(bm, ks) = exactly_zero(ks[1]) ||
   (exactly_zero(getfield(bm, :s)[1]) && exactly_zero(getfield(bm, :tilt)[1]))
 
 """
-    get_strengths(bm, L, p_over_q_ref, field_scale) -> Kn, Ks
+    get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing) -> Kn, Ks
 Get non-integrated magnetic multipole strength arrays. Also see get_integrated_strengths.
+`nrm`: `nothing`, or which strengths are normalized, decided before the function barrier
+(`Val(:all)`, `Val(:none)`, `Val(:mixed)`; see `all_normalized`).
 
 `p_over_q_ref` is the tracking (Bunch) reference. Unnormalized strengths are divided by it, and
 normalized strengths are multiplied by `field_scale` (see `TrackReference`), so that the physical 
@@ -111,13 +117,17 @@ Ks' = Kn*-sin(order*tilt) + Ks*cos(order*tilt)
 This works for both BMultipole and BMultipoleParams. Branchless bc SIMD -> basically 
 no loss in computing both but benefit of branchless.
 """
-@inline function get_strengths(bm, L, p_over_q_ref, field_scale)
+@inline function get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing)
   bmn = getfield(bm, :n)
   bms = getfield(bm, :s)
   bmtilt = getfield(bm, :tilt)
   # A PreParameter reference momentum (prepared tracking with a time dependent reference energy)
-  # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters
-  ptype = p_over_q_ref isa PreParameter ? typeof(L) : typeof(p_over_q_ref)
+  # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters.
+  # Nor does a TimeDependentParam one (per-particle ramp): only those divided by it are time
+  # dependent (as TimeDependentParams, the nested closures of the rotation took long to build into
+  # the types of the kernels at run time)
+  ptype = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? typeof(L) :
+          typeof(p_over_q_ref)
   if isconcretetype(eltype(bmn))
     T = promote_type(eltype(bmn),
                     typeof(L), ptype
@@ -143,18 +153,24 @@ no loss in computing both but benefit of branchless.
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
-  uniform = T <: TimeDependentParam || p_over_q_ref isa PreParameter
+  uniform = T <: TimeDependentParam || p_over_q_ref isa PreParameter ||
+            p_over_q_ref isa TimeDependentParam
   np = @. n*cos(order*tilt) + s*sin(order*tilt)
   sp = @. -n*sin(order*tilt) + s*cos(order*tilt)
   # With TimeDependentParams the two sides of an ifelse have different types, so the broadcast would 
   # build its element type at runtime (slow, especially on Julia >= 1.11). When all orders agree, 
   # do the same operations without the ifelse (uniform constant-folds for numbers)
-  if uniform && all(normalized)
+  if uniform && all_normalized(nrm, normalized)
     np = @. np*field_scale
     sp = @. sp*field_scale
-  elseif uniform && !any(normalized)
+  elseif uniform && none_normalized(nrm, normalized)
     np = @. np/p_over_q_ref
     sp = @. sp/p_over_q_ref
+  elseif p_over_q_ref isa TimeDependentParam
+    # Both kinds with a time dependent reference: all time dependent (constant for the normalized
+    # ones), so that the kernels get one kind of number
+    np = @. ifelse(!normalized, np/p_over_q_ref, TimeDependentParam(np*field_scale))
+    sp = @. ifelse(!normalized, sp/p_over_q_ref, TimeDependentParam(sp*field_scale))
   else
     np = @. ifelse(!normalized, np/p_over_q_ref, np*field_scale)
     sp = @. ifelse(!normalized, sp/p_over_q_ref, sp*field_scale)
@@ -169,13 +185,25 @@ no loss in computing both but benefit of branchless.
   return np, sp
 end
 
+# Whether all (none) of the strengths are normalized: from the values, or decided before the
+# barrier as Val(:all), Val(:none) or Val(:mixed) (edge_shape, fringe_bl.jl), which makes the branch
+# of get_strengths static (with a time dependent reference its branches have different types)
+all_normalized(::Nothing, normalized) = all(normalized)
+all_normalized(::Val{S}, normalized) where {S} = S === :all
+none_normalized(::Nothing, normalized) = !any(normalized)
+none_normalized(::Val{S}, normalized) where {S} = S === :none
+
 @inline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
   bmn = getfield(bm, :n)
   bms = getfield(bm, :s)
   bmtilt = getfield(bm, :tilt)
   # A PreParameter reference momentum (prepared tracking with a time dependent reference energy)
-  # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters
-  ptype = p_over_q_ref isa PreParameter ? typeof(L) : typeof(p_over_q_ref)
+  # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters.
+  # Nor does a TimeDependentParam one (per-particle ramp): only those divided by it are time
+  # dependent (as TimeDependentParams, the nested closures of the rotation took long to build into
+  # the types of the kernels at run time)
+  ptype = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? typeof(L) :
+          typeof(p_over_q_ref)
   if isconcretetype(eltype(bmn))
     T = promote_type(eltype(bmn),
                     typeof(L), ptype
@@ -201,7 +229,8 @@ end
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
-  uniform = T <: TimeDependentParam || p_over_q_ref isa PreParameter
+  uniform = T <: TimeDependentParam || p_over_q_ref isa PreParameter ||
+            p_over_q_ref isa TimeDependentParam
   np = @. n*cos(order*tilt) + s*sin(order*tilt)
   sp = @. -n*sin(order*tilt) + s*cos(order*tilt)
   # With TimeDependentParams the two sides of an ifelse have different types, so the broadcast would 
@@ -213,6 +242,11 @@ end
   elseif uniform && !any(normalized)
     np = @. np/p_over_q_ref
     sp = @. sp/p_over_q_ref
+  elseif p_over_q_ref isa TimeDependentParam
+    # Both kinds with a time dependent reference: all time dependent (constant for the normalized
+    # ones), so that the kernels get one kind of number
+    np = @. ifelse(!normalized, np/p_over_q_ref, TimeDependentParam(np*field_scale))
+    sp = @. ifelse(!normalized, sp/p_over_q_ref, TimeDependentParam(sp*field_scale))
   else
     np = @. ifelse(!normalized, np/p_over_q_ref, np*field_scale)
     sp = @. ifelse(!normalized, sp/p_over_q_ref, sp*field_scale)
@@ -331,42 +365,3 @@ function drift_params(species::Species, p_over_q_ref)
   return tilde_m, gamsqr_0, beta_0
 end
 
-# Arguments of the magnetic edge fringe! (kernels/fringe.jl) of the element (or of its slice: its
-# first slice has the entrance, its last the exit), or nothing if no end of it has a fringe field
-# model. Every tracking method takes its edges from here, so the edges do not depend on the method
-# or on BendParams (but on the face angles e1, e2 in them). Kn0, Ks0 (nothing if the magnet has no
-# dipole), mm, kn, ks are the strengths in the frame of the body, which w rotates into
-@inline function magnetic_edge_params(ele, a, tilde_m, beta_0, w, w_inv, Ksol, Kn0, Ks0, mm, kn, ks)
-  fin = ele.universalparams.fringe_in
-  fout = ele.universalparams.fringe_out
-  isnothing(fin) && isnothing(fout) && return nothing
-  bp = ele.bendparams
-  if isnothing(bp)
-    e1 = nothing
-    e2 = nothing
-  else
-    bp.edge1_int == 0 && bp.edge2_int == 0 || error("Fringe fields with edge integrals (edge1_int, edge2_int) are not implemented yet. Set them to 0, or fringe_in and fringe_out to nothing")
-    e1 = bp.e1
-    e2 = bp.e2
-  end
-  alpha_in = isnothing(fin) ? 0.0 : fin.alpha
-  alpha_out = isnothing(fout) ? 0.0 : fout.alpha
-  nmax_in = isnothing(fin) ? 0 : fin.max_multipole
-  nmax_out = isnothing(fout) ? 0 : fout.max_multipole
-  return (a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, Kn0, Ks0, mm, kn, ks,
-          alpha_in, alpha_out, nmax_in, nmax_out)
-end
-
-# The frame of the body of a straight element with BendParams (g_ref = 0) is rotated by tilt_ref:
-# its edges are tracked in it (w, w_inv; nothing without BendParams), its body in the frame of the
-# element with the strengths kn, ks of the body frame rotated by tilt_ref (as get_strengths rotates
-# the strengths of a multipole by its tilt)
-@inline function straight_body_frame(bp, mm, kn, ks)
-  isnothing(bp) && return nothing, nothing, kn, ks
-  tilt = bp.tilt_ref
-  w = exactly_zero(tilt) ? nothing : rot_quaternion(0, 0, -tilt)
-  w_inv = exactly_zero(tilt) ? nothing : inv_rot_quaternion(0, 0, -tilt)
-  kn_body = @. kn*cos(mm*tilt) + ks*sin(mm*tilt)
-  ks_body = @. -kn*sin(mm*tilt) + ks*cos(mm*tilt)
-  return w, w_inv, kn_body, ks_body
-end

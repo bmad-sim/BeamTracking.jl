@@ -9,8 +9,8 @@
   v0 = [1e-3 1e-4 -1e-3 2e-4 1e-3 1e-4; -2e-3 0 1e-3 -1e-4 0 -2e-4; 1e-4 0 1e-4 0 0 0]
   q0 = repeat([1.0 0 0 0], 3)
   line(els) = Beamline(els; species_ref=e, p_over_q_ref=R)
-  quad(; kw...) = LatElement(; L=0.5, tracking_method=MatrixKick(order=4), fringe_at=Fringe.BothEnds, kw...)
-  kicker(; kw...) = LatElement(; L=0.5, tracking_method=BendKick(order=4), fringe_at=Fringe.BothEnds, kw...)
+  quad(; kw...) = LatElement(; L=0.5, tracking_method=MatrixKick(order=4), fringe_in=HardEdge(), fringe_out=HardEdge(), kw...)
+  kicker(; kw...) = LatElement(; L=0.5, tracking_method=BendKick(order=4), fringe_in=HardEdge(), fringe_out=HardEdge(), kw...)
   function run(els; v=v0)
     b = Bunch(copy(v), repeat([1.0 0 0 0], size(v, 1)))
     track!(b, line(els))
@@ -147,7 +147,7 @@
       Sm[2i, 2i-1] = -1
     end
     for el in (quad(Kn1=0.3, Ks1=0.4),
-               LatElement(L=1.0, Kn1=3.0, Ks1=4.0, tracking_method=MatrixKick(order=2), fringe_at=Fringe.BothEnds))
+               LatElement(L=1.0, Kn1=3.0, Ks1=4.0, tracking_method=MatrixKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge()))
       b = Bunch(collect(transpose(@vars(D1))) .+ [0 0 0 0 0 1e-2]; p_over_q_ref=R)
       track!(b, line([el]))
       M = GTPSA.jacobian(b.coords.v)
@@ -198,7 +198,7 @@
     vb = repeat(v0[1:1, :], 9) .* (1 .+ 0.1 .* (1:9))
     kn = [0.0, 0.3, 3.0, 0.0, -0.3, 3.0, 0.0, 0.1, -3.0]
     ks = [0.0, 0.1, 4.0, 0.2, 0.0, -4.0, 0.0, 0.0, 0.0]
-    el(n, s) = LatElement(L=1.0, Kn1=n, Ks1=s, tracking_method=MatrixKick(order=2), fringe_at=Fringe.BothEnds)
+    el(n, s) = LatElement(L=1.0, Kn1=n, Ks1=s, tracking_method=MatrixKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge())
     b = Bunch(copy(vb), repeat([1.0 0 0 0], 9))
     track!(b, line([el(BatchParam(kn), BatchParam(ks))]))
     for p in 1:9
