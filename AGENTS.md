@@ -234,7 +234,12 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   build 195 / 205 / 207 s, peak 12.6 / 14.8 / 14.8 GB, image 705 / 791 / 815 MB; first ESR calls
   unchanged; first track of a kind outside the workload: kicker with a skew dipole 0 / 0.55 /
   0.65 s, combined-function bend 0.53 / 1.30 / 1.23 s; methods compiled at run time 240 / 286 /
-  280 (`perf/wl.sh`, `wl_final.log`, `wl_preshape.log`). Dead ends
+  280 (`perf/wl.sh`, `wl_final.log`, `wl_preshape.log`). Tracking per element, final vs 0.10.4
+  (prepared `track`, 500 of a kind, 1 and 1000 particles, Float64/Float32, spin; `perf/
+  ab_elements_final.sh`, `ab_elements_final.log`): quad +6 to +11%, sext −1 to +13%, kicker +30 to
+  +67%, bend −1 to +10%, combined-function bend +11 to +13%, rolled bend −11 to −20%; against the
+  version with the edges inside the integrator, bends +3 to +15% (the edges are separate kernels,
+  another pass over the particles). Dead ends
   (no gain, reverted): edges and body behind one barrier (fewer dynamic calls; the cost is the
   run-time types, not the calls), a `@noinline` `KernelCall` constructor. Scripts
   `~/scibmad-benchmarks/fringe/perf/` (`unpack.jl`, `ab_unpack3.sh`, `prof.jl`, `esr_e2e.jl`).
