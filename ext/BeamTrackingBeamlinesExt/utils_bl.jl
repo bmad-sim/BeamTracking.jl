@@ -342,8 +342,8 @@ end
   isnothing(fin) && isnothing(fout) && return nothing
   bp = ele.bendparams
   if isnothing(bp)
-    e1 = 0
-    e2 = 0
+    e1 = nothing
+    e2 = nothing
   else
     bp.edge1_int == 0 && bp.edge2_int == 0 || error("Fringe fields with edge integrals (edge1_int, edge2_int) are not implemented yet. Set them to 0, or fringe_in and fringe_out to nothing")
     e1 = bp.e1

@@ -1,13 +1,14 @@
 # Magnetic hard edge (Beamlines' HardEdge) at the entrance (sgn = 1) or the exit (sgn = -1) of a
-# magnet, in the frame of its body (rotated by w), with the face angles e1, e2. At the entrance, in
-# this order (reversed at the exit): the face (polar_Y!), half of the spin rotation, Forest's exact
-# edge of the normal dipole Kn0 (horizontal poles), the same edge of the skew dipole Ks0 (vertical
-# poles: in the frame rotated by 90 degrees), one point transformation with the term of the shape
-# of the dipole fringe field (alpha) and the multipole edges of orders 1 to nmax (Forest-
-# Milutinovic, to leading order), the other half of the spin rotation, the wedge of field between
-# the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the magnet has
-# none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha_in, nmax_in
-# are those of the entrance, alpha_out, nmax_out those of the exit
+# magnet, in the frame of its body (rotated by w), with the face angles e1, e2 (nothing without
+# BendParams). At the entrance, in this order (reversed at the exit): the face (polar_Y!), half of
+# the spin rotation, Forest's exact edge of the normal dipole Kn0 (horizontal poles), the same edge
+# of the skew dipole Ks0 (vertical poles: in the frame rotated by 90 degrees), one point
+# transformation with the term of the shape of the dipole fringe field (alpha) and the multipole
+# edges of orders 1 to nmax (Forest-Milutinovic, to leading order), the other half of the spin
+# rotation, the wedge of field between the face and the plane of the end (exact_wedge!). Kn0, Ks0
+# and Ksol are nothing if the magnet has none; mm, kn, ks are its multipoles (solenoid and dipole
+# entries are skipped). alpha_in, nmax_in are those of the entrance, alpha_out, nmax_out those of
+# the exit
 function fringe!(i, coords::Coords, a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, Kn0, Ks0, mm, kn,
                  ks, alpha_in, alpha_out, nmax_in, nmax_out, ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
@@ -75,8 +76,11 @@ function fringe!(i, coords::Coords, a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, 
   return nothing
 end
 
-# Whether there is a face angle: not for an exactly zero one, but for a Taylor series knob at zero
-# (which compares equal to 0: with !(e == 0) its derivative was lost)
+# Whether there is a face angle: not without BendParams (nothing, known to the compiler: the face
+# code with an Int angle would compute in Float64, which GPUs may not support), not for an exactly
+# zero one, but for a Taylor series knob at zero (which compares equal to 0: with !(e == 0) its
+# derivative was lost)
+has_face(::Nothing) = false
 has_face(e) = !(e == 0)
 has_face(e::TPS) = !isequal(e, 0)
 

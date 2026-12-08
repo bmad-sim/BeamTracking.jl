@@ -34,8 +34,8 @@
     x, px, y, py, z, pz = @vars(D2)
     function edge(kn, ks, alpha, sgn)
       c = Coords(fill(STATE_ALIVE, 1), collect(transpose(@vars(D2))), nothing, nothing, ())
-      BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, 0, 0, nothing, kn, ks, SA[1],
-                           SA[kn], SA[ks], alpha, alpha, 2, 2, Val(sgn))
+      BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, nothing, nothing, nothing, kn,
+                           ks, SA[1], SA[kn], SA[ks], alpha, alpha, 2, 2, Val(sgn))
       return c.v[1, 1:5]
     end
     function expected(kn, ks, alpha, sgn)
@@ -271,8 +271,8 @@
   @testset "Each edge map loses the particles outside its domain" begin
     # One edge alone (entrance and exit), each bad particle above lost by the step named there
     # (the square root of Forest's edge has sgn*k: the opposite field at the exit)
-    edge!(c, sgn, Kn0, mm, kn) = BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, 0,
-      0, nothing, Kn0, nothing, mm, kn, SA[0.0], 0.0, 0.0, 2, 2, Val(sgn))
+    edge!(c, sgn, Kn0, mm, kn) = BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing,
+      nothing, nothing, nothing, Kn0, nothing, mm, kn, SA[0.0], 0.0, 0.0, 2, 2, Val(sgn))
     for (bad, f!) in (([0.0 0.8 0.0 0.7 0.0 0.0], (c, sgn) -> edge!(c, sgn, -0.5, SA[1], SA[-0.5])),
                       ([0.0 0.6 1.0 0.6 0.0 0.0],
                        (c, sgn) -> edge!(c, sgn, -0.5*sgn, SA[1], SA[-0.5*sgn])),
