@@ -1,19 +1,19 @@
 # Fringe field models of the ends of an element (Beamlines' fringe_in, fringe_out; an end that
 # fringe_at does not include has none). For the model of an end, edge(model, tm, kc, bunch, ele,
-# shape, Val(sgn)) pushes its kernels at the entrance (sgn = 1) or the exit (sgn = -1) of the
-# element (of its first or last slice), around the body (universal!). shape: see edge_shape.
+# ecase, Val(sgn)) pushes its kernels at the entrance (sgn = 1) or the exit (sgn = -1) of the
+# element (of its first or last slice), around the body (universal!). ecase: see edge_case.
 # A method for a model and a tracking method can replace the general one of the model.
 
-@inline edge(::Nothing, tm, kc, bunch, ele, shape, sgn) = kc
+@inline edge(::Nothing, tm, kc, bunch, ele, ecase, sgn) = kc
 
 # The hard-edge limit of the fringe of the field of the element: the multipole field
 # (BMultipoleParams, fringe!) and the electric dipole (EMultipoleParams, Exact only:
 # electric_edge!), in the body frame. None for a zero length element. A field map (EMFieldParams) or
 # a four-potential (FourPotentialParams) is a field of its own, with its ends included
-@inline function edge(model::HardEdge, tm, kc, bunch, ele, shape, ::Val{sgn}) where {sgn}
+@inline function edge(model::HardEdge, tm, kc, bunch, ele, ecase, ::Val{sgn}) where {sgn}
   ele.universalparams.L == 0 && return kc
   if !isnothing(ele.bmultipoleparams)
-    args = (hard_edge_params(model, ele, bunch, shape, Val{sgn}())..., Val{sgn}())
+    args = (hard_edge_params(model, ele, bunch, ecase, Val{sgn}())..., Val{sgn}())
     kc = push(kc, make_kernel_call(BeamTracking.fringe!, args))
   end
   if !isnothing(ele.emultipoleparams) && !isnothing(bunch.coords.q)
@@ -25,63 +25,45 @@
   return kc
 end
 
-# Which of Ksol, Kn0, Ks0 (hard_edge_params) are numbers, not nothing, depends on the orders and
-# the values of the multipoles. Decided after the barrier (universal!), the types of the arguments
-# of each edge kernel, and of the kernel chain after it, would be built at run time (1.3 instead of
-# 0.6 us per magnet to build its kernels). edge_shape decides it before the barrier (unpack_bl.jl)
-# as Val((Ksol, Kn0, Ks0 are numbers, normalization)), with the same get_strengths call as
-# hard_edge_params (the reference momentum p of the body), and shaped checks that they agree.
-# normalization (:all, :none, :mixed: all_normalized) makes the branch of get_strengths static.
-# nothing: decided after the barrier
-function edge_shape(bm, L, p, field_scale)
-  # No edges for zero length (edge), where get_strengths would divide by L (a Taylor series by
-  # zero aborts GTPSA)
-  L == 0 && return nothing
+# Which multipoles of bm have edges of their own, Val((solenoid, dipole, skew dipole)): the
+# solenoid (order 0) and the dipole (order 1) if bm has them, and the skew part of the dipole if
+# it is not exactly zero in the body frame: -Kn0 sin(tilt0) + Ks0 cos(tilt0) of the stored values,
+# which the normalization and the length only scale (as no_skew_dipole decides; an exactly zero
+# stored Ks0 and tilt0 also decide it for a time dependent strength, whose comparisons are false).
+# From the parameters alone, before the function barrier (_track!), so that the types of the
+# arguments of fringe! (nothing where there is none) are known after it: decided after it, the
+# types of each edge and of the chain after it were built at run time (1.3 instead of 0.6 us per
+# magnet to build its kernels). nothing for zero length, where there are no edges
+function edge_case(bm, L)
   mm = bm.order
-  isempty(mm) && return nothing
-  nm = getfield(bm, :normalized)
-  nrm = all(nm) ? :all : !any(nm) ? :none : :mixed
+  (L == 0 || isempty(mm)) && return nothing
   j = findfirst(==(1), mm)
-  isnothing(j) && return Val((first(mm) == 0, false, false, nrm))
-  _, ks = get_strengths(bm, L, p, field_scale, Val(nrm))
-  return Val((first(mm) == 0, true, has_skew_dipole(bm, ks, j), nrm))
+  isnothing(j) && return Val((first(mm) == 0, false, false))
+  n = getfield(bm, :n)[j]
+  s = getfield(bm, :s)[j]
+  tilt = getfield(bm, :tilt)[j]
+  skew = !((exactly_zero(s) && exactly_zero(tilt)) || exactly_zero(-n*sin(tilt) + s*cos(tilt)))
+  return Val((first(mm) == 0, true, skew))
 end
-
-normalization(::Nothing) = nothing
-normalization(::Val{S}) where {S} = Val(S[4])
-
-has_skew_dipole(bm, ks, j) = !(exactly_zero(ks[j]) || (exactly_zero(getfield(bm, :s)[j]) &&
-                                                       exactly_zero(getfield(bm, :tilt)[j])))
-
-@inline shaped(::Nothing, Ksol, Kn0, Ks0) = (Ksol, Kn0, Ks0)
-@inline shaped(::Val{S}, Ksol, Kn0, Ks0) where {S} =
-  (S[1] ? something(Ksol) : Ksol::Nothing, S[2] ? something(Kn0) : Kn0::Nothing,
-   S[3] ? something(Ks0) : Ks0::Nothing)
 
 # Arguments of fringe! (kernels/fringe.jl) for the HardEdge model of one end: the face angle of
 # that end (nothing without BendParams), the strengths in the body frame (rolled by tilt_ref: see
-# alignment), Kn0, Ks0 nothing if the magnet has no (skew) dipole, and the model's alpha and
+# alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none, and the model's alpha and
 # max_multipole
-@inline function hard_edge_params(model::HardEdge, ele, bunch, shape, ::Val{sgn}) where {sgn}
+@inline function hard_edge_params(model::HardEdge, ele, bunch, ::Val{S}, ::Val{sgn}) where {S, sgn}
   tilde_m, _, beta_0 = drift_params(bunch.species, ele.ref.p_over_q_ref)
   a = gyromagnetic_anomaly(bunch.species)
-  bm = ele.bmultipoleparams
-  mm = bm.order
-  kn, ks = get_strengths(bm, ele.universalparams.L, ele.ref.p_over_q_ref, ele.ref.field_scale,
-                         normalization(shape))
-  Ksol = first(mm) == 0 ? kn[1] : nothing
-  Kn0::Union{Nothing,eltype(kn)} = nothing
-  Ks0::Union{Nothing,eltype(ks)} = nothing
+  mm = ele.bmultipoleparams.order
+  kn, ks = strengths(ele)
+  j1 = 0
   for j in 1:length(mm)
     if mm[j] == 1
-      Kn0 = kn[j]
-      # No edge of a skew dipole the magnet does not have (as no_skew_dipole decides)
-      if has_skew_dipole(bm, ks, j)
-        Ks0 = ks[j]
-      end
+      j1 = j
     end
   end
-  Ksol, Kn0, Ks0 = shaped(shape, Ksol, Kn0, Ks0)
+  Ksol = S[1] ? kn[1] : nothing
+  Kn0 = S[2] ? kn[j1] : nothing
+  Ks0 = S[3] ? ks[j1] : nothing
   bp = ele.bendparams
   if isnothing(bp)
     e = nothing

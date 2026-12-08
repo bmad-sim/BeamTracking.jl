@@ -8,7 +8,8 @@ function universal!(
   universalparams,
   fringe_in,  # (no edges: SaganCavity normalizes its multipoles by the reference before the
   fringe_out, # cavity, the edges would need it at the entrance and the one after it at the exit)
-  shape,
+  ecase,
+  nrm,
   alignmentparams,
   bendparams,
   bmultipoleparams,
@@ -30,7 +31,8 @@ function universal!(
   kwargs...
 ) where {ramp_particle_energy_without_rf, ramp_update_each_particle, shift_time}
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
-                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref)
+                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref,
+                       nrm)
   L = ele.universalparams.L
   coords = bunch.coords
   !isactive(mapparams) || error("SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")

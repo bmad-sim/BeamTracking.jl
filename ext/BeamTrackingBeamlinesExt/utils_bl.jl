@@ -102,7 +102,7 @@ no_skew_dipole(bm, ks) = exactly_zero(ks[1]) ||
     get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing) -> Kn, Ks
 Get non-integrated magnetic multipole strength arrays. Also see get_integrated_strengths.
 `nrm`: `nothing`, or which strengths are normalized, decided before the function barrier
-(`Val(:all)`, `Val(:none)`, `Val(:mixed)`; see `all_normalized`).
+(`Val(:all)`, `Val(:none)`, `Val(:mixed)`; see `normalization`).
 
 `p_over_q_ref` is the tracking (Bunch) reference. Unnormalized strengths are divided by it, and
 normalized strengths are multiplied by `field_scale` (see `TrackReference`), so that the physical 
@@ -186,12 +186,25 @@ no loss in computing both but benefit of branchless.
 end
 
 # Whether all (none) of the strengths are normalized: from the values, or decided before the
-# barrier as Val(:all), Val(:none) or Val(:mixed) (edge_shape, fringe_bl.jl), which makes the branch
-# of get_strengths static (with a time dependent reference its branches have different types)
+# barrier as Val(:all), Val(:none) or Val(:mixed) (normalization), which makes the branch of
+# get_strengths static (with a time dependent reference its branches have different types)
 all_normalized(::Nothing, normalized) = all(normalized)
 all_normalized(::Val{S}, normalized) where {S} = S === :all
 none_normalized(::Nothing, normalized) = !any(normalized)
 none_normalized(::Val{S}, normalized) where {S} = S === :none
+
+# Which strengths of bm are normalized, for get_strengths: decided before the function barrier
+# (_track!) with a time dependent reference energy, where it decides the types of the strengths
+# (nothing otherwise), and kept in the LoweredElement
+function normalization(bm)
+  nm = getfield(bm, :normalized)
+  return Val(all(nm) ? :all : !any(nm) ? :none : :mixed)
+end
+
+# The strengths of the multipoles of the element (get_strengths), in its body frame, for the body
+# and the edges alike
+@inline strengths(ele) = get_strengths(ele.bmultipoleparams, ele.universalparams.L,
+                                       ele.ref.p_over_q_ref, ele.ref.field_scale, ele.normalization)
 
 @inline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
   bmn = getfield(bm, :n)

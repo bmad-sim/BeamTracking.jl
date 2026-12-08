@@ -30,7 +30,7 @@
     # As in BendKick, the multipoles are straight (multipole_field), also in a curved frame
     isnothing(ele.bendparams) || length(mm) == 1 && first(mm) == 1 ||
       @warn "Straight multipoles are being used in a curved reference system. Maxwell's equations in free space are not satisfied." maxlog=1
-    bn, bs = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+    bn, bs = strengths(ele)
     multipole_functions = (BeamTracking.multipole_field,)
     multipole_parameters = ((mm, bn, bs),)
     multipole_normalized = (Val{true}(),)

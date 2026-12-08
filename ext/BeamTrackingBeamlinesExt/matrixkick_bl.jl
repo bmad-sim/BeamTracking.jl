@@ -29,7 +29,7 @@
   mm = ele.bmultipoleparams.order
   first(mm) != 0 || error("MatrixKick is not compatible with elements with a solenoid field. Try SolenoidKick instead")
   # Strengths in the body frame (rolled by tilt_ref with BendParams: see alignment)
-  kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+  kn, ks = strengths(ele)
   # The type of a TimeDependentParam or PreParameter changes with every operation (zero, sqrt, ...)
   TN = eltype(kn) <: TimeDependentParam ? TimeDependentParam :
        eltype(kn) <: PreParameter ? PreParameter : eltype(kn)

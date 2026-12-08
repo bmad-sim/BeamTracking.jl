@@ -45,7 +45,7 @@
   mm = ele.bmultipoleparams.order
   first(mm) != 0 || error("DriftKick is not compatible with elements with a solenoid field. Try SolenoidKick instead")
   # Strengths in the body frame (rolled by tilt_ref with BendParams: see alignment)
-  kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+  kn, ks = strengths(ele)
   photon_params = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
 
   if isnothing(ele.rfparams)

@@ -30,7 +30,7 @@
   end
 
   mm = ele.bmultipoleparams.order
-  kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+  kn, ks = strengths(ele)
   first(mm) != 0 || error("BendKick is not compatible with elements with a solenoid field. Try SolenoidKick instead")
   has_dipole = first(mm) == 1
 

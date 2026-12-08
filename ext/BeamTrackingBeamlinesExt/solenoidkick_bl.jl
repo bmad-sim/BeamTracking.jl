@@ -42,7 +42,7 @@
   end
 
   mm = ele.bmultipoleparams.order
-  kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+  kn, ks = strengths(ele)
   Ksol = first(mm) == 0 ? kn[1] : nothing
   photon_params = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
   

@@ -51,7 +51,7 @@ Base.getproperty(up::_SliceUniversalParams{A,RD,RF,FIRST,LAST}, key::Symbol) whe
   key === :first_slice ? FIRST : key === :last_slice ? LAST : key === :s0 ? (FIRST ? 0 : getfield(up, :s0)) :
   key === :L_slice ? (FIRST && LAST ? getfield(up, :L) : getfield(up, :L_slice)) : getfield(up, key)
 
-Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N}
+Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N,O}
   universalparams::A
   alignmentparams::B
   bendparams::C
@@ -66,6 +66,7 @@ Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N}
   emfieldparams::L
   ibsparams::M
   ref::N
+  normalization::O # of the multipole strengths (see normalization in utils_bl.jl)
 end
 
 # Step 1: Unpack the element ---------------------------------------------
@@ -208,6 +209,11 @@ function _track!(
     isnothing(patchparams) || error("Elements with n_slices > 1 are not compatible with PatchParams. Try n_slices = 1 instead")
     isnothing(mapparams) || error("Elements with n_slices > 1 are not compatible with MapParams. Try n_slices = 1 instead")
   end
+  # Which multipole strengths are normalized, where it decides their type (see normalization): with
+  # a time dependent reference that is still one after the barrier (per-particle ramp, prepare)
+  nrm = ref.p_over_q_ref isa TimeDependentParam && !isnothing(bmultipoleparams) &&
+        (ramp_update_each_particle isa Val{true} || !(sink isa Bunch)) ?
+        normalization(bmultipoleparams) : nothing
   for k in 1:n_slices
     # The fringe field models of the ends of the slice that fringe_at includes (types known after
     # the barrier)
@@ -216,17 +222,11 @@ function _track!(
     at_out = fringe_at == Fringe.BothEnds || fringe_at == Fringe.ExitEnd
     fringe_in = k == 1 && at_in ? universalparams.fringe_in : nothing
     fringe_out = k == n_slices && at_out ? universalparams.fringe_out : nothing
-    # Which edge kernel arguments are nothing, decided before the barrier (fringe_bl.jl) with the
-    # reference momentum of the body as universal! takes it (at bunch.t_ref, the entrance of the
-    # slice, for a time dependent one, itself with the per-particle ramp; preparing with a time
-    # dependent reference it is only known at the call: decided after the barrier)
-    p = ref.p_over_q_ref
-    p_body = !(p isa TimeDependentParam) || ramp_update_each_particle isa Val{true} ? p :
-             sink isa Bunch ? p(bunch.t_ref) : nothing
-    shape = isnothing(fringe_in) && isnothing(fringe_out) || isnothing(bmultipoleparams) ||
-            isnothing(p_body) ? nothing :
-            edge_shape(bmultipoleparams, float(universalparams.L), p_body, ref.field_scale)
-    @noinline universal!(bunch, tm, ele, _SliceUniversalParams(universalparams, k), fringe_in, fringe_out, shape, alignmentparams, bendparams, bmultipoleparams,
+    # Which multipoles have edges of their own (fringe_bl.jl), so that their types are known after
+    # the barrier
+    ecase = isnothing(fringe_in) && isnothing(fringe_out) || isnothing(bmultipoleparams) ? nothing :
+            edge_case(bmultipoleparams, universalparams.L)
+    @noinline universal!(bunch, tm, ele, _SliceUniversalParams(universalparams, k), fringe_in, fringe_out, ecase, nrm, alignmentparams, bendparams, bmultipoleparams,
                          patchparams, apertureparams, rfparams, beamlineparams, mapparams, fourpotentialparams, emultipoleparams,
                          emfieldparams, ibsparams, ref, ramp_particle_energy_without_rf, ramp_update_each_particle,
                          shift_time, batch_start, sink; kwargs...)
@@ -241,7 +241,8 @@ function universal!(
   universalparams,
   fringe_in,
   fringe_out,
-  shape,
+  ecase,
+  nrm,
   alignmentparams,
   bendparams,
   bmultipoleparams,
@@ -411,11 +412,11 @@ function universal!(
   # with the per-particle ramp
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
                        beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, 
-                       TrackReference(ref.species_ref, p_over_q_ref, ref.field_scale))
+                       TrackReference(ref.species_ref, p_over_q_ref, ref.field_scale), nrm)
   # The edges of the fringe field models of the ends (fringe_bl.jl) around the body
-  kc = @inline edge(fringe_in, tm, kc, bunch, ele, shape, Val{1}())
+  kc = @inline edge(fringe_in, tm, kc, bunch, ele, ecase, Val{1}())
   kc = @inline body(tm, kc, bunch, ele)
-  kc = @inline edge(fringe_out, tm, kc, bunch, ele, shape, Val{-1}())
+  kc = @inline edge(fringe_out, tm, kc, bunch, ele, ecase, Val{-1}())
 
   # Exit aperture (only at the element exit) and alignment (at the slice exit)
   exit_apertureparams = universalparams.last_slice ? apertureparams : nothing

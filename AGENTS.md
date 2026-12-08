@@ -127,7 +127,7 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   `fringe_in=HardEdge(), fringe_out=HardEdge()` (what the earlier `fringe_at` setter gave them).
   The edges are kernels of their own around the body, pushed by `universal!` (Dec 8 2026; before
   inside the integrators and built by every method: bitwise equal, 112 cases): `edge(model, tm, kc,
-  bunch, ele, shape, Val(sgn))` (`fringe_bl.jl`; `shape` below), dispatching on the model as `body`
+  bunch, ele, ecase, Val(sgn))` (`fringe_bl.jl`; `ecase` below), dispatching on the model as `body`
   on the tracking method; a method for a (model, tracking
   method) pair may replace the general one. `edge(::Nothing, …)` does nothing. The models of the
   slice's ends are arguments of `universal!` (`fringe_in` only for the first slice, `fringe_out`
@@ -135,7 +135,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   `_SliceUniversalParams`. `edge(::HardEdge, …)`: none for zero length; the multipole field
   (`BMultipoleParams`) gets `fringe!` with `hard_edge_params` (this end only: face angle `e1` or
   `e2`, its edge integral must be 0, the model's `alpha`, `max_multipole`; Ks0 is `nothing` for a
-  magnet without a skew dipole, by `exactly_zero`, so knobs at zero keep it); an electric dipole
+  magnet without a skew dipole, by `exactly_zero` of the stored values (`edge_case`), so knobs at
+  zero keep it); an electric dipole
   (`EMultipoleParams`, Exact) gets `electric_edge!` (only with spin: its orbit part is the
   conversion to Exact's canonical coordinates), on the coordinates outside the element (bitwise
   equal to the old edge inside Exact's conversion, 10 cases with and without spin, slices,
@@ -203,26 +204,54 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   Float64, up to 5x Float32; the old θ + atan2(...) cancelled: 3e-6 relative at small Kn0).
   Changes bends with face angles at round-off (ESR `twiss` ≤ 2e-13 relative, tunes bitwise).
 - Edge argument types decided before the barrier (Dec 8 2026, maintainer's choice of three
-  options): `Ksol`, `Kn0`, `Ks0` of `fringe!` are `nothing` or a number depending on the orders
-  (`bm.order` is an `SVector` of values) and the values (the `Ks0` rule). Decided in
-  `universal!`, every edge's argument tuple, `KernelCall` and the chain types after it were built
-  at run time (type cache hashing, allocation): building the kernels of a magnet took 1.3 µs
-  instead of 0.6 µs (ESR plain `track!` of one particle 3.1 -> 5.0 ms, `find_closed_orbit`
-  6.7 -> 8.5 ms; kernels unaffected). `edge_shape` (`fringe_bl.jl`) decides it before the barrier
-  (`_track!`, per slice with an edge) as `Val((Ksol, Kn0, Ks0 are numbers))`, with the same
-  `get_strengths` call as `hard_edge_params`: the body's reference momentum as `universal!` takes
-  it (a time dependent one at `bunch.t_ref`, the slice's entrance, or itself with the per-particle
-  ramp; preparing with a time dependent reference it is only known at the call, so `nothing`:
-  decided after the barrier as before), and `shaped` asserts that the values agree (a wrong flag
-  is an error: checked). Not for zero length (no edges there): computing the strengths divided by L
-  = 0 aborted GTPSA for a thin dipole with a Taylor series strength (a corrector as a knob; found
+  options; simplified the same day, branch `kernel-restructure`): `Ksol`, `Kn0`, `Ks0` of `fringe!`
+  are `nothing` or a number depending on the orders (`bm.order` is an `SVector` of values) and the
+  values (the `Ks0` rule). Decided in `universal!`, every edge's argument tuple, `KernelCall` and
+  the chain types after it were built at run time (type cache hashing, allocation): building the
+  kernels of a magnet took 1.3 µs instead of 0.6 µs (ESR plain `track!` of one particle 3.1 -> 5.0
+  ms, `find_closed_orbit` 6.7 -> 8.5 ms; kernels unaffected). `edge_case(bm, L)` (`fringe_bl.jl`)
+  decides it before the barrier (`_track!`, per slice with an edge) as `Val((solenoid, dipole,
+  skew dipole))` from the stored parameters alone: the orders, and for the skew part `exactly_zero`
+  of -Kn0 sin(tilt0) + Ks0 cos(tilt0) (what `get_strengths` gives for order 1, up to the
+  normalization and the length, which only scale it) or of the stored Ks0 and tilt0 (for time
+  dependent strengths, whose comparisons are false); `hard_edge_params` sets the arguments from it.
+  Not for zero length (no edges). The first version (`edge_shape`) computed the strengths with the
+  body's reference momentum (`p_body`: a time dependent one at the slice entrance; preparing with
+  a time dependent reference it could not decide) and asserted that they agreed (`shaped`). From
+  the stored values the decision needs neither, is the same for plain and prepared tracking (with
+  `PreParameter` strengths the old check fell back to the stored rule, so an exact cancellation in
+  the body frame could decide differently), and building is 4-14% faster per magnet (500 of a kind,
+  plain `track!`/`prepare`, 2 alternating rounds: quad 702 -> 666 ns, sext 729 -> 656, kicker 764
+  -> 654, bend 783 -> 719, bend_k1 1342 -> 1270, rolled bend 950 -> 888; misaligned bend, drift,
+  ESR `track!`, `prepare`, `find_closed_orbit`, `twiss` within the spread between runs). The chain
+  types of single elements are identical to `edge_shape`'s (84 cases: kinds, skew dipoles, a
+  solenoid with spin, faces without a dipole, one end, slices, Float32, Taylor-series knobs,
+  ramped references prepared and per particle), so tracking is unchanged on CPU and GPU; bitwise
+  112 + 10 electric + 12 time + 20 faces-without-dipole cases.
+  Rejected (measured Dec 8 2026; the lesson for every value-dependent choice of a kernel): (1)
+  types independent of the values, the kernel finding the solenoid and dipole entries in `mm` at
+  run time (the skew rule as a `Bool`): building 13-21% faster, but every edge kernel then holds
+  the dipole code: a quadrupole's `fringe!` 502 -> 1503 instructions, stack accesses 52 -> 224
+  (`code_native`, SIMD lanes of 8 Float64), tracking 1000 particles +0.4 to +3.9%, one with spin up
+  to +5% (passing the dipole index from the builder changed nothing: the cost is the code, not the
+  scan). (2) The same, dispatching by value inside the kernel into the old kernel specialized on
+  the `nothing`s: on the CPU each element runs exactly its old code (quad 502/52, bend 1838/271)
+  and tracking was at parity, but on Metal (Float32, 20,000 particles, 2 rounds) each element's GPU
+  kernel holds all the variants: quad +0.5-2% (spin +4%), kicker +14%, bend_k1 +8% (spin +10%). So
+  the variant must be in the element's types (a GPU kernel then holds only its own code), decided
+  cheaply before the barrier.
+  The edges are calls of their own from the chain, per particle group (`code_llvm` of
+  `_generic_kernel!`: `fringe!`, `integrate_steps!`, `fringe!` are not inlined; with option (2) the
+  chain body itself was no longer inlined), not another pass over the particles.
+  History of `edge_shape`: not for zero length (no edges there): computing the strengths divided by
+  L = 0 aborted GTPSA for a thin dipole with a Taylor series strength (a corrector as a knob; found
   by the SciBmad suite, test in "Number types"). First version decided only for a number reference:
   the test "ramping costs about the same as a static reference" failed (2.7x, limit 1.5; per
   particle 4.05, limit 4), because the static ring got faster and the ramped one did not. Kernels
   unchanged (bitwise 112 + 10 electric cases, the time cases, and ramped dipole magnets plain, per
-  particle,
-  sliced, prepared: `perf/time_cases2.jl`). Final A/B (`perf/ab_final.sh`, `ab_final.log`; 0.10.4 /
-  option B (edges inside the integrator) / before this / now; Julia 1.10, M4, 2 alternating
+  particle, sliced, prepared: `perf/time_cases2.jl`). A/B (`perf/ab_final.sh`, `ab_final.log`;
+  0.10.4 / option B (edges inside the integrator) / before `edge_shape` / with it; Julia 1.10, M4,
+  2 alternating
   rounds): ESR plain `track!` of one particle 3.6-3.7 / 3.2-3.3 / 5.0-5.3 / 3.67-3.69 ms;
   `prepare` 3.8 / 3.3 / 5.1-5.4 / 3.8; `find_closed_orbit` 6.9 / 6.4-6.5 / 8.5 / 6.9-7.0;
   `twiss` 206-207 / 207-210 / 213.5 / 209.5-210.4; test ESR static 3.0 / 2.5 / 4.1 / 3.0 and
@@ -238,8 +267,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   (prepared `track`, 500 of a kind, 1 and 1000 particles, Float64/Float32, spin; `perf/
   ab_elements_final.sh`, `ab_elements_final.log`): quad +6 to +11%, sext −1 to +13%, kicker +30 to
   +67%, bend −1 to +10%, combined-function bend +11 to +13%, rolled bend −11 to −20%; against the
-  version with the edges inside the integrator, bends +3 to +15% (the edges are separate kernels,
-  another pass over the particles). Dead ends
+  version with the edges inside the integrator, bends +3 to +15% (cause not known: the edges are
+  separate calls, not another pass over the particles, see above). Dead ends
   (no gain, reverted): edges and body behind one barrier (fewer dynamic calls; the cost is the
   run-time types, not the calls), a `@noinline` `KernelCall` constructor. Scripts
   `~/scibmad-benchmarks/fringe/perf/` (`unpack.jl`, `ab_unpack3.sh`, `prof.jl`, `esr_e2e.jl`).
@@ -255,8 +284,12 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   strengths stay numbers, unnormalized ones are `num/p(t)`; with both kinds in one element the
   normalized ones are wrapped as constant `TimeDependentParam`s (one kind of number for the
   kernels: plain numbers next to them failed an assertion in `normalized_field` with SIMD); and
-  `edge_shape` adds the normalization pattern (`:all`, `:none`, `:mixed`), passed to
-  `get_strengths` as `Val` (`all_normalized`, `none_normalized`), so its branch is static.
+  the normalization pattern (`:all`, `:none`, `:mixed`) is passed to `get_strengths` as `Val`
+  (`all_normalized`, `none_normalized`), so its branch is static: first by `edge_shape`, for the
+  edges only; since the `kernel-restructure` branch `normalization(bm)`, decided in `_track!` when
+  the reference is still time dependent after the barrier (per-particle ramp, prepare), kept in the
+  `LoweredElement` and used by bodies and edges alike through `strengths(ele)` (per-particle ramp
+  of the test ESR 5.95-6.19 -> 4.46-4.50 ms, ratio to static 2.1 -> 1.5; chain types unchanged).
   Deciding the pattern from the values inside `get_strengths` instead made the type of the
   strengths value dependent: 13.6 ms. Results: per-particle ramp 5.9-6.1 ms (ratio to static 2.0,
   as before the split; it was 3.0-3.45, limit 4), bitwise equal (`perf/time_cases.jl`, 9 cases;
@@ -266,7 +299,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   To explore later (maintainer, Dec 8 2026): one shape per element for every value-dependent type
   choice, bodies included (MatrixKick upright or coupled, `ks1 = nothing`; BendKick `w = nothing`
   for an exactly zero tilt; the bends' remaining run-time types), decided before the barrier as
-  `edge_shape` is, so that `universal!` builds every chain with known types. Measure first: the
+  `edge_case` is (from the stored parameters, not computed strengths), so that `universal!` builds
+  every chain with known types; not by value inside the kernels (GPU, see above). Measure first: the
   bends are still 0.1-0.25 µs above the version with the edges inside the integrator.
 - Multipoles in a curved frame (`g_ref ≠ 0`, open; maintainer, Dec 8 2026: no code until curved
   multipoles exist). Today the multipoles of BendKick and RK4 are straight (`Im[K (x+iy)^(n+1)]`
