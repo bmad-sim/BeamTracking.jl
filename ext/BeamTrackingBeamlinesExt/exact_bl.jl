@@ -106,7 +106,8 @@
     kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
     no_skew_dipole(ele.bmultipoleparams, ks) || error("Exact is not currently compatible in an element with both BendParams and a skew dipole multipole")
     Kn0 = kn[1]
-    edge_params = (a, tilde_m, beta_0, Kn0, w, w_inv, ele.bendparams.e1, ele.bendparams.e2)
+    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, w, w_inv, nothing, Kn0, nothing,
+                                       mm, kn, ks)
     params = (radiation_params, tilde_m, beta_0, a, g, w, w_inv, Kn0, mm, kn, ks)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, w, w_inv, mm, kn, ks) : nothing
     return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm, ele.universalparams))
@@ -119,7 +120,8 @@
 
   if first(mm) == 0
     # Pure solenoid
-    edge_params = (a, tilde_m, kn[1], nothing, nothing, nothing, nothing, nothing, nothing)
+    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, nothing, nothing, kn[1], nothing,
+                                       nothing, mm, kn, ks)
     params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, kn[1], mm, kn, ks)
     return push(kc, integration_launcher(BeamTracking.sks_multipole!, params, photon_params, edge_params, tm, ele.universalparams))
   elseif first(mm) == 1
@@ -128,7 +130,8 @@
     tilt0 = atan(ks[1], kn[1])
     w = exactly_zero(tilt0) ? nothing : rot_quaternion(0, 0, tilt0)
     w_inv = exactly_zero(tilt0) ? nothing : inv_rot_quaternion(0, 0, tilt0)
-    edge_params = (a, tilde_m, nothing, kn[1], ks[1], nothing, nothing, nothing, nothing)
+    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, nothing, nothing, nothing, kn[1],
+                                       ks[1], mm, kn, ks)
     params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, SA[Kn0], SA[zero(Kn0)])
     return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm, ele.universalparams))
   else

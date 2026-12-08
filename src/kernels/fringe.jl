@@ -1,71 +1,70 @@
-# Curved magnetic
-function fringe!(i, coords::Coords, a, tilde_m, beta_0, Kn0, w, w_inv, e1, e2, ::Val{sgn}) where {sgn}
+# Magnetic hard edge (Beamlines' HardEdge) at the entrance (sgn = 1) or the exit (sgn = -1) of a
+# magnet, in the frame of its body (rotated by w), with the face angles e1, e2. At the entrance, in
+# this order (reversed at the exit): the face (polar_Y!), half of the spin rotation, Forest's exact
+# edge of the normal dipole Kn0 (horizontal poles), the same edge of the skew dipole Ks0 (vertical
+# poles: in the frame rotated by 90 degrees), one point transformation with the term of the shape
+# of the dipole fringe field (alpha) and the multipole edges of orders 1 to nmax (Forest-
+# Milutinovic, to leading order), the other half of the spin rotation, the wedge of field between
+# the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the magnet has
+# none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha_in, nmax_in
+# are those of the entrance, alpha_out, nmax_out those of the exit
+function fringe!(i, coords::Coords, a, tilde_m, beta_0, w, w_inv, e1, e2, Ksol, Kn0, Ks0, mm, kn,
+                 ks, alpha_in, alpha_out, nmax_in, nmax_out, ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
     v = coords.v
-    rel_p = 1 + v[i,PZI]
-    alive = (coords.state[i] == STATE_ALIVE)
+    alpha = sgn == 1 ? alpha_in : alpha_out
+    nmax = sgn == 1 ? nmax_in : nmax_out
+    # The field in the wedge (only with face angles, i.e. BendParams)
+    Kn0_wedge = isnothing(Kn0) ? 0 : Kn0
 
     if !isnothing(w)
       rotation!(i, coords, w, 0)
     end
 
     if sgn == 1
-      if !(e1 == 0)
+      if has_face(e1)
         polar_Y!(i, coords, e1, tilde_m, beta_0, a)
       end
     elseif sgn == -1
-      if !(e2 == 0)
-        exact_wedge!(i, coords, -e2, Kn0, tilde_m, beta_0, a)
+      if has_face(e2)
+        exact_wedge!(i, coords, -e2, Kn0_wedge, tilde_m, beta_0, a)
       end
     end
 
     if !isnothing(coords.q)
-      b_vec = (0, 0, sgn*v[i,YI]*Kn0)
-      rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, (0, 0, 0), b_vec, one_half(eltype(coords.v)))
+      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, Val{sgn}(), Val{true}())
     end
-    
-    ps2 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
-    good_momenta = (ps2 > 0)
-    coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
-    ps2_1 = one(ps2)
-    ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
-    xp = v[i,PXI]/ps
-    yp = v[i,PYI]/ps
-    yp_2 = yp*yp
-    yp_factor = 1 + yp_2
-
-    y_sqrt2 = 1 + sgn*Kn0*xp*yp/(ps*yp_factor)*2*v[i,YI]
-    good_sqrt = (y_sqrt2 > 0)
-    coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
-    y_sqrt2_1 = one(y_sqrt2)
-    y_sqrt = sqrt(vifelse(good_sqrt, y_sqrt2, y_sqrt2_1))
-
-    new_y  = 2*v[i,YI]/(1 + y_sqrt)
-    new_y2 = new_y*new_y
-    new_py = v[i,PYI] - sgn*Kn0*xp/yp_factor*new_y
-    new_x  = v[i,XI]  + sgn*Kn0/(2*ps)*new_y2/yp_factor*((1 + xp*xp) - 2*xp*xp*yp_2/yp_factor)
-    new_z  = v[i,ZI]  - sgn*Kn0*rel_p*xp/(2*ps2)*(1 - yp_2)/(yp_factor*yp_factor)*new_y2
-
-    v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
-    v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
-    v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
-    v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
+    rel_p = 1 + v[i,PZI]
+    if sgn == 1
+      if !isnothing(Kn0)
+        dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
+      end
+      if !isnothing(Ks0)
+        dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
+      end
+      multipole_edge!(i, coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
+    else
+      multipole_edge!(i, coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
+      if !isnothing(Ks0)
+        dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
+      end
+      if !isnothing(Kn0)
+        dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
+      end
+    end
 
     if !isnothing(coords.q)
-      b_vec = (0, 0, sgn*v[i,YI]*Kn0)
-      rotate_spin_field!(i, coords, a, 0, tilde_m, 0, 0, (0, 0, 0), b_vec, one_half(eltype(coords.v)))
+      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, Val{sgn}(), Val{false}())
     end
 
     if sgn == -1
-      if !(e2 == 0)
+      if has_face(e2)
         polar_Y!(i, coords, e2, tilde_m, beta_0, a)
       end
     elseif sgn == 1
-      if !(e1 == 0)
-        exact_wedge!(i, coords, -e1, Kn0, tilde_m, beta_0, a)
+      if has_face(e1)
+        exact_wedge!(i, coords, -e1, Kn0_wedge, tilde_m, beta_0, a)
       end
     end
 
@@ -76,52 +75,81 @@ function fringe!(i, coords::Coords, a, tilde_m, beta_0, Kn0, w, w_inv, e1, e2, :
   return nothing
 end
 
+# Whether there is a face angle: not for an exactly zero one, but for a Taylor series knob at zero
+# (which compares equal to 0: with !(e == 0) its derivative was lost)
+has_face(e) = !(e == 0)
+has_face(e::TPS) = !isequal(e, 0)
 
-# Straight magnetic
-function fringe!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, Kn1, Ks1, Kn2, Ks2, ::Val{sgn}) where {sgn}
+# Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit). With
+# skew, of a skew dipole: the same edge in the frame rotated by 90 degrees (x' = -y, px' = -py,
+# y' = x, py' = px), in which the skew dipole is a normal one of strength K
+@inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, ::Val{skew}) where {skew}
   @inbounds begin @FastGTPSA begin
     v = coords.v
+    if skew
+      x  = -v[i,YI]
+      px = -v[i,PYI]
+      y  =  v[i,XI]
+      py =  v[i,PXI]
+    else
+      x  = v[i,XI]
+      px = v[i,PXI]
+      y  = v[i,YI]
+      py = v[i,PYI]
+    end
     alive = (coords.state[i] == STATE_ALIVE)
-    rel_p = 1 + v[i,PZI]
 
-    ax = zero(v[i,XI])
-    ay = zero(v[i,YI])
+    ps2 = rel_p*rel_p - px*px - py*py
+    good_momenta = (ps2 > 0)
+    coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
+    alive = (coords.state[i] == STATE_ALIVE)
+    ps2_1 = one(ps2)
+    ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
-    if !isnothing(Ksol)
-      if sgn > 0
-        ax = zero(v[i,YI]*Ksol)
-        ay = zero(v[i,XI]*Ksol)
-      else
-        ax = -v[i,YI]*Ksol/2
-        ay =  v[i,XI]*Ksol/2
-      end
+    xp = px/ps
+    yp = py/ps
+    yp_2 = yp*yp
+    yp_factor = 1 + yp_2
+
+    y_sqrt2 = 1 + sgn*K*xp*yp/(ps*yp_factor)*2*y
+    good_sqrt = (y_sqrt2 > 0)
+    coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
+    alive = (coords.state[i] == STATE_ALIVE)
+    y_sqrt2_1 = one(y_sqrt2)
+    y_sqrt = sqrt(vifelse(good_sqrt, y_sqrt2, y_sqrt2_1))
+
+    new_y  = 2*y/(1 + y_sqrt)
+    new_y2 = new_y*new_y
+    new_py = py - sgn*K*xp/yp_factor*new_y
+    new_x  = x  + sgn*K/(2*ps)*new_y2/yp_factor*((1 + xp*xp) - 2*xp*xp*yp_2/yp_factor)
+    new_z  = v[i,ZI]  - sgn*K*rel_p*xp/(2*ps2)*(1 - yp_2)/(yp_factor*yp_factor)*new_y2
+
+    if skew
+      v[i,XI]  = vifelse(alive, new_y,  v[i,XI])
+      v[i,YI]  = vifelse(alive, -new_x, v[i,YI])
+      v[i,PXI] = vifelse(alive, new_py, v[i,PXI])
+    else
+      v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
+      v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
+      v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
     end
+    v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
+  end end
+  return nothing
+end
 
-    # Spin
-    if !isnothing(coords.q)
-      bx = zero(v[i,XI])
-      by = zero(v[i,XI])
-      bz = zero(v[i,XI])
-      if !isnothing(Ksol)
-        bx += -sgn*v[i,XI]*Ksol/2
-        by += -sgn*v[i,YI]*Ksol/2
-      end
-      if !isnothing(Kn0) & !isnothing(Ks0)
-        bz += sgn*v[i,YI]*Kn0 + sgn*v[i,XI]*Ks0
-      end
-      if !isnothing(Kn1) & !isnothing(Ks1)
-        bz += sgn*v[i,XI]*v[i,YI]*Kn1 + sgn*(v[i,XI]*v[i,XI] - v[i,YI]*v[i,YI])*Ks1/2
-      end
-      if !isnothing(Kn2) & !isnothing(Ks2)
-        x2 = v[i,XI]*v[i,XI]
-        y2 = v[i,YI]*v[i,YI]
-        bz += sgn*v[i,YI]*(x2 - y2/3)*Kn2/2 + sgn*v[i,XI]*(x2/3 - y2)*Ks2/2
-      end
-      rotate_spin_field!(i, coords, a, 0, tilde_m, ax, ay, (0, 0, 0), (bx, by, bz), one_half(eltype(coords.v)))
+# The point transformation x -> x - f(x), p -> (1 - ∂f/∂x)^(-T) p (and z), with f the sum of the
+# alpha term of the dipoles and the multipole edges of orders 1 to nmax (PTC's hard edge, paraxial;
+# its terms of orders 1 and 2 are those checked against Xsuite and MAD-NG, see the tests)
+@inline function multipole_edge!(i, coords::Coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
+  @inbounds begin @FastGTPSA begin
+    v = coords.v
+    dipole_term = (!isnothing(Kn0) | !isnothing(Ks0)) && !(alpha == 0)
+    apply = dipole_term
+    for j in 1:length(mm)
+      apply = apply | ((mm[j] >= 2) & (mm[j] - 1 <= nmax))
     end
-
-    # Multipole orbit
-    if !isnothing(Kn0) | !isnothing(Kn1) | !isnothing(Kn2)
+    if apply
       fx_over_rel_p = zero(v[i,XI])
       fy_over_rel_p = zero(v[i,XI])
       alphax = zero(v[i,XI])
@@ -131,41 +159,49 @@ function fringe!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, Kn1, Ks1, Kn2, K
       x2 = v[i,XI]*v[i,XI]
       y2 = v[i,YI]*v[i,YI]
       xy = v[i,XI]*v[i,YI]
-      x3 = v[i,XI]*x2
-      y3 = v[i,YI]*y2
-      x4 = x2*x2
-      y4 = y2*y2
 
-      if !isnothing(Kn0) & !isnothing(Ks0)
-        Kn0_over_rel_p = sgn*Kn0/rel_p
-        Ks0_over_rel_p = sgn*Ks0/rel_p
-
-        fx_over_rel_p += -Kn0_over_rel_p/8*(x2 + 3*y2) - Ks0_over_rel_p/4*xy
-        fy_over_rel_p += Kn0_over_rel_p/4*xy + Ks0_over_rel_p/8*(3*x2 + y2)
-        alphax += -(Kn0_over_rel_p*v[i,XI] + Ks0_over_rel_p*v[i,YI])/4
-        alphay += -(3*Kn0_over_rel_p*v[i,YI] + Ks0_over_rel_p*v[i,XI])/4
-        betax += (Kn0_over_rel_p*v[i,YI] + 3*Ks0_over_rel_p*v[i,XI])/4
+      # The dipole fringe field of shape alpha, relative to Forest's edge (alpha = 0): the edge
+      # of the field Re[c (x + i*y)^3]/3 that exists only in the fringe, c = alpha*(Kn0 - i*Ks0)
+      if dipole_term
+        if !isnothing(Kn0)
+          Kn0_over_rel_p = sgn*Kn0/rel_p
+          fx_over_rel_p += -alpha*Kn0_over_rel_p*(x2 - y2)
+          fy_over_rel_p += 2*alpha*Kn0_over_rel_p*xy
+          alphax += -2*alpha*Kn0_over_rel_p*v[i,XI]
+          alphay += 2*alpha*Kn0_over_rel_p*v[i,YI]
+          betax += 2*alpha*Kn0_over_rel_p*v[i,YI]
+        end
+        if !isnothing(Ks0)
+          Ks0_over_rel_p = sgn*Ks0/rel_p
+          fx_over_rel_p += -2*alpha*Ks0_over_rel_p*xy
+          fy_over_rel_p += -alpha*Ks0_over_rel_p*(x2 - y2)
+          alphax += -2*alpha*Ks0_over_rel_p*v[i,YI]
+          alphay += -2*alpha*Ks0_over_rel_p*v[i,XI]
+          betax += -2*alpha*Ks0_over_rel_p*v[i,XI]
+        end
       end
-      if !isnothing(Kn1) & !isnothing(Ks1)
-        Kn1_over_rel_p = sgn*Kn1/rel_p
-        Ks1_over_rel_p = sgn*Ks1/rel_p
-
-        fx_over_rel_p += -Kn1_over_rel_p/12*v[i,XI]*(x2 + 3*y2) + Ks1_over_rel_p/6*y3
-        fy_over_rel_p += Kn1_over_rel_p/12*v[i,YI]*(3*x2 + y2) + Ks1_over_rel_p/6*x3
-        alphax += -Kn1_over_rel_p/4*(x2 + y2)
-        alphay += v[i,YI]/2*(Ks1_over_rel_p*v[i,YI] - Kn1_over_rel_p*v[i,XI])
-        betax += v[i,XI]/2*(Ks1_over_rel_p*v[i,XI] + Kn1_over_rel_p*v[i,YI])
-      end
-      if !isnothing(Kn2) & !isnothing(Ks2)
-        # The fringe takes the field coefficients of (x + i*y)^2, i.e. Kn2/2! and Ks2/2!
-        Kn2_over_rel_p = sgn*Kn2/(2*rel_p)
-        Ks2_over_rel_p = sgn*Ks2/(2*rel_p)
-
-        fx_over_rel_p += -Kn2_over_rel_p/48*(3*x4 + 6*x2*y2 - 5*y4) + Ks2_over_rel_p/12*xy*(x2 + 3*y2)
-        fy_over_rel_p += Kn2_over_rel_p/12*xy*(3*x2 + y2) + Ks2_over_rel_p/48*(5*x4 - 6*x2*y2 - 3*y4)
-        alphax += -(Kn2_over_rel_p*v[i,XI] - Ks2_over_rel_p*v[i,YI])/4*(x2 + y2)
-        alphay += Kn2_over_rel_p*v[i,YI]/12*(5*y2 - 3*x2) + Ks2_over_rel_p*v[i,XI]/12*(x2 + 9*y2)
-        betax += Kn2_over_rel_p*v[i,YI]/12*(y2 + 9*x2) + Ks2_over_rel_p*v[i,XI]/12*(5*x2 - 3*y2)
+      # Order n = mm[j] - 1: f = -Re[u*(x - i*(n+3)/(n+1)*y), u*(y + i*(n+3)/(n+1)*x)] with
+      # u = c*z^(n+1), w = c*z^n, z = x + i*y, c = sgn*(Kn + i*Ks)/(n!*4*(n+2)*rel_p)
+      x = v[i,XI]
+      y = v[i,YI]
+      for j in 1:length(mm)
+        n = mm[j] - 1
+        if (n >= 1) & (n <= nmax)
+          wr = sgn*kn[j]/(4*(n + 2)*rel_p)
+          wi = sgn*ks[j]/(4*(n + 2)*rel_p)
+          for k in 1:n
+            t  = (wr*x - wi*y)/k
+            wi = (wr*y + wi*x)/k
+            wr = t
+          end
+          ur = wr*x - wi*y
+          ui = wr*y + wi*x
+          fx_over_rel_p += -(ur*x + (n + 3)*ui*y/(n + 1))
+          fy_over_rel_p += -(ur*y - (n + 3)*ui*x/(n + 1))
+          alphax += -((n + 1)*wr*x + (n + 3)*wi*y + ur)
+          alphay += (n + 1)*wi*x - (n + 3)*wr*y - (n + 3)*ui/(n + 1)
+          betax += -((n + 1)*wr*y - (n + 3)*wi*x) + (n + 3)*ui/(n + 1)
+        end
       end
 
       delta = 1 - alphax*alphax - alphay*betax
@@ -189,41 +225,63 @@ function fringe!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, Kn1, Ks1, Kn2, K
       v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
       v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
       v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
-  end
+    end
+  end end
+  return nothing
+end
 
-    # Solenoid orbit
-    if !isnothing(Ksol)
-      if sgn > 0
-        ax = -v[i,YI]*Ksol/2
-        ay =  v[i,XI]*Ksol/2
-      else
+# Half of the spin rotation of the edge, before (before = true) or after the orbit: Bz is the jump
+# of the scalar potential of the multipoles (orders 0 to nmax), the solenoid edge has Bx, By and
+# the vector potential (ax, ay) only in the body
+@inline function edge_spin!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax,
+                            ::Val{sgn}, ::Val{before}) where {sgn, before}
+  @inbounds begin @FastGTPSA begin
+    v = coords.v
+    if isnothing(Ksol)
+      ax = 0
+      ay = 0
+      bx = 0
+      by = 0
+    else
+      if (sgn > 0) == before
         ax = zero(v[i,YI]*Ksol)
         ay = zero(v[i,XI]*Ksol)
+      else
+        ax = -v[i,YI]*Ksol/2
+        ay =  v[i,XI]*Ksol/2
       end
-    end
-
-    # Spin
-    if !isnothing(coords.q)
       bx = zero(v[i,XI])
       by = zero(v[i,XI])
-      bz = zero(v[i,XI])
-      if !isnothing(Ksol)
-        bx += -sgn*v[i,XI]*Ksol/2
-        by += -sgn*v[i,YI]*Ksol/2
-      end
-      if !isnothing(Kn0) & !isnothing(Ks0)
-        bz += sgn*v[i,YI]*Kn0 + sgn*v[i,XI]*Ks0
-      end
-      if !isnothing(Kn1) & !isnothing(Ks1)
-        bz += sgn*v[i,XI]*v[i,YI]*Kn1 + sgn*(v[i,XI]*v[i,XI] - v[i,YI]*v[i,YI])*Ks1/2
-      end
-      if !isnothing(Kn2) & !isnothing(Ks2)
-        x2 = v[i,XI]*v[i,XI]
-        y2 = v[i,YI]*v[i,YI]
-        bz += sgn*v[i,YI]*(x2 - y2/3)*Kn2/2 + sgn*v[i,XI]*(x2/3 - y2)*Ks2/2
-      end
-      rotate_spin_field!(i, coords, a, 0, tilde_m, ax, ay, (0, 0, 0), (bx, by, bz), one_half(eltype(coords.v)))
+      bx += -sgn*v[i,XI]*Ksol/2
+      by += -sgn*v[i,YI]*Ksol/2
     end
+    if !isnothing(Kn0) & !isnothing(Ks0)
+      bz = sgn*v[i,YI]*Kn0 + sgn*v[i,XI]*Ks0
+    elseif !isnothing(Kn0)
+      bz = sgn*v[i,YI]*Kn0
+    elseif !isnothing(Ks0)
+      bz = sgn*v[i,XI]*Ks0
+    else
+      bz = zero(v[i,XI])
+    end
+    # Order n = mm[j] - 1: the scalar potential Im[(Kn + i*Ks)*z^(n+1)]/(n+1)!, z = x + i*y
+    x = v[i,XI]
+    y = v[i,YI]
+    for j in 1:length(mm)
+      n = mm[j] - 1
+      if (n >= 1) & (n <= nmax)
+        pr = kn[j]
+        pi_ = ks[j]
+        for k in 1:n+1
+          t   = (pr*x - pi_*y)/k
+          pi_ = (pr*y + pi_*x)/k
+          pr  = t
+        end
+        bz += sgn*pi_
+      end
+    end
+    rotate_spin_field!(i, coords, a, 0, tilde_m, ax, ay, (0, 0, 0), (bx, by, bz),
+                       one_half(eltype(coords.v)))
   end end
   return nothing
 end
@@ -298,7 +356,6 @@ end
   new_ps2_1 = one(new_ps2)
   new_ps = sqrt(vifelse(good_momenta, new_ps2, new_ps2_1))
 
-  Lp_over_pt = (theta + atan2(px_0*new_ps - new_px*ps, px_0*new_px + ps*new_ps))/Kn0
   xi_num = sin_theta*(2*v[i,XI]*px_0*cos_theta + (2*v[i,XI]*ps - Kn0*v[i,XI]*v[i,XI])*sin_theta)
   xi_den = new_ps + ps*cos_theta - px_0*sin_theta
   good_xi = ((xi_den > 0) | (xi_den < 0))
@@ -306,7 +363,26 @@ end
   coords.state[i] = vifelse(!good_xi & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
   xi_den_1 = one(xi_den)
-  xi = vifelse(good_xi, xi_num/xi_den, xi_den_1)
+  xi_den = vifelse(good_xi, xi_den, xi_den_1)
+  xi = xi_num/xi_den
+
+  # The angle by which the field turns the momentum in the wedge, theta + the angle from (ps, px_0)
+  # to (new_ps, new_px), is atan2(Kn0*C, D), with P, S the new px, ps without the field: C written
+  # without dividing by Kn0 (new_ps - S = Kn0*x*sin_theta*(2P - Kn0*x*sin_theta)/(new_ps + S)), so
+  # that the wedge is analytic at Kn0 = 0 (and accurate at small Kn0, where theta + atan2(...)
+  # cancels). Lp/pt = angle/Kn0
+  P = px_0*cos_theta + ps*sin_theta
+  S = ps*cos_theta - px_0*sin_theta
+  C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)/xi_den + S)
+  D = new_ps*S + new_px*P
+  good_D = (D > 0)
+  alive_at_start = (coords.state[i] == STATE_ALIVE)
+  coords.state[i] = vifelse(!good_D & alive_at_start, STATE_LOST, coords.state[i])
+  alive = (coords.state[i] == STATE_ALIVE)
+  D_1 = one(D)
+  D = vifelse(good_D, D, D_1)
+  angle = Kn0*C/D
+  Lp_over_pt = C/D*atanc(angle)
 
   new_x  = v[i,XI]*cos_theta + xi
   new_y  = v[i,YI] + v[i,PYI]*Lp_over_pt

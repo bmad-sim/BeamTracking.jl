@@ -5,7 +5,9 @@
 # and fringe_at (F) only includes the element entrance in the first slice and the element exit in
 # the last slice. fringe_at, rad_damping, rad_fluctuations, and FIRST and LAST (the first_slice and
 # last_slice properties) are type parameters, and getproperty returns those, so that they are known
-# to the compiler after the function barrier.
+# to the compiler after the function barrier. The fringe field models of the ends (fringe_in,
+# fringe_out, a HardEdge or nothing) are fields, which getproperty returns as such if F includes
+# that end, else nothing.
 struct _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}
   L::A
   n_steps::Int
@@ -13,23 +15,30 @@ struct _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}
   n_slices::Int
   s0::A
   L_slice::A
+  fringe_in::Union{Nothing,HardEdge}
+  fringe_out::Union{Nothing,HardEdge}
   # With the type parameters given (see _whole_element)
-  _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice) where {A,F,RD,RF,FIRST,LAST} =
-    new{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice)
+  _SliceUniversalParams{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in,
+                                              fringe_out) where {A,F,RD,RF,FIRST,LAST} =
+    new{A,F,RD,RF,FIRST,LAST}(L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in, fringe_out)
   function _SliceUniversalParams(up::UniversalParams, k::Int)
     L = float(up.L)
     n_steps = up.n_steps
     n_slices = up.n_slices
-    n_slices == 1 && return _whole_element(L, n_steps, up.fringe_at, up.rad_damping, up.rad_fluctuations)
+    n_slices == 1 && return _whole_element(L, n_steps, up.fringe_at, up.rad_damping,
+                                           up.rad_fluctuations, up.fringe_in, up.fringe_out)
     L_slice = L / n_slices
     ds_step = L_slice / n_steps
     s0 = (k - 1)*L_slice
     first_slice = k == 1
     last_slice = k == n_slices
-    fringe_in = first_slice && (up.fringe_at == Fringe.BothEnds || up.fringe_at == Fringe.EntranceEnd)
-    fringe_out = last_slice && (up.fringe_at == Fringe.BothEnds || up.fringe_at == Fringe.ExitEnd)
-    fringe_at = fringe_in ? (fringe_out ? Fringe.BothEnds : Fringe.EntranceEnd) : (fringe_out ? Fringe.ExitEnd : Fringe.NoEnd)
-    return new{typeof(L),fringe_at,up.rad_damping,up.rad_fluctuations,first_slice,last_slice}(L, n_steps, ds_step, n_slices, s0, L_slice)
+    fringe_in = first_slice ? up.fringe_in : nothing
+    fringe_out = last_slice ? up.fringe_out : nothing
+    fin = !isnothing(fringe_in)
+    fout = !isnothing(fringe_out)
+    fringe_at = fin ? (fout ? Fringe.BothEnds : Fringe.EntranceEnd) : (fout ? Fringe.ExitEnd : Fringe.NoEnd)
+    return new{typeof(L),fringe_at,up.rad_damping,up.rad_fluctuations,first_slice,last_slice}(
+      L, n_steps, ds_step, n_slices, s0, L_slice, fringe_in, fringe_out)
   end
 end
 
@@ -38,11 +47,13 @@ end
 # type would be looked up in Julia's type cache at every element (~150 ns per element vs ~120 ns
 # for _ConcreteUniversalParams, which it replaces, with two fewer type parameters). The most common
 # case (both fringes, no radiation) is tested first
-@eval function _whole_element(L::A, n_steps, fringe_at, rad_damping, rad_fluctuations) where {A}
+@eval function _whole_element(L::A, n_steps, fringe_at, rad_damping, rad_fluctuations, fringe_in,
+                              fringe_out) where {A}
   $(let ex = :(error("Unknown fringe_at = ", fringe_at))
       for F in (Fringe.ExitEnd, Fringe.EntranceEnd, Fringe.NoEnd, Fringe.BothEnds), RD in (true, false), RF in (true, false)
         ex = :(fringe_at == $F && rad_damping == $RD && rad_fluctuations == $RF ?
-               _SliceUniversalParams{A,$F,$RD,$RF,true,true}(L, n_steps, L / n_steps, 1, zero(L), L) : $ex)
+               _SliceUniversalParams{A,$F,$RD,$RF,true,true}(L, n_steps, L / n_steps, 1, zero(L), L,
+                                                              fringe_in, fringe_out) : $ex)
       end
       ex
     end)
@@ -53,6 +64,10 @@ end
 # new TPS for a TPS length)
 Base.getproperty(up::_SliceUniversalParams{A,F,RD,RF,FIRST,LAST}, key::Symbol) where {A,F,RD,RF,FIRST,LAST} =
   key === :fringe_at ? F : key === :rad_damping ? RD : key === :rad_fluctuations ? RF :
+  key === :fringe_in ? (F == Fringe.BothEnds || F == Fringe.EntranceEnd ?
+                        getfield(up, :fringe_in)::HardEdge : nothing) :
+  key === :fringe_out ? (F == Fringe.BothEnds || F == Fringe.ExitEnd ?
+                         getfield(up, :fringe_out)::HardEdge : nothing) :
   key === :first_slice ? FIRST : key === :last_slice ? LAST : key === :s0 ? (FIRST ? 0 : getfield(up, :s0)) :
   key === :L_slice ? (FIRST && LAST ? getfield(up, :L) : getfield(up, :L_slice)) : getfield(up, key)
 

@@ -87,7 +87,7 @@ using Random
   end
   function track_seeded(kw, v)
     tm = haskey(kw, :four_potential) ? Implicit(order = 2) : haskey(kw, :En0) ? Exact() : BendKick(order = 2)
-    line = Beamline([LatElement(; L = 2.0, tracking_method = tm, n_steps = 2, rad_damping = true, rad_fluctuations = true, kw...)],
+    line = Beamline([LatElement(; L = 2.0, tracking_method = tm, n_steps = 2, rad_damping = true, rad_fluctuations = true, fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0), kw...)],
                     species_ref = Species("electron"), p_over_q_ref = p_over_q_ref)
     b = Bunch(copy(v), species = line.species_ref, p_over_q_ref = line.p_over_q_ref)
     Random.seed!(1)

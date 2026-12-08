@@ -11,6 +11,14 @@ function default_tracking_method(ele)
   return o == 0 ? SolenoidKick() : o == 2 ? MatrixKick() : DriftKick()
 end
 
+# The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
+# both ends, the bend edge (alpha = 0) with BendParams
+function set_default_fringe!(ele)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(alpha=0)
+  ele.fringe_in = f
+  ele.fringe_out = f
+end
+
 # Given a list of element parameters, tracks
 # two elements with same initial particle coordinates,
 # but element parameters' signs flipped. Then compares
@@ -55,6 +63,9 @@ function test_time(
   ele_plus.tracking_method = default_tracking_method(ele_plus)
   ele_minus.tracking_method = default_tracking_method(ele_minus)
   ele_time.tracking_method = default_tracking_method(ele_time)
+  set_default_fringe!(ele_plus)
+  set_default_fringe!(ele_minus)
+  set_default_fringe!(ele_time)
 
   bl_plus = Beamline([ele_plus], E_ref=E_ref, species_ref=species)
   bl_minus = Beamline([ele_minus], E_ref=E_ref, species_ref=species)

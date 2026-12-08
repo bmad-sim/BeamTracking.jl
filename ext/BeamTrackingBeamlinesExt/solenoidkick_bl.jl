@@ -46,23 +46,14 @@
   Ksol = first(mm) == 0 ? kn[1] : nothing
   Kn0::Union{Nothing,eltype(kn)} = nothing
   Ks0::Union{Nothing,eltype(ks)} = nothing
-  Kn1::Union{Nothing,eltype(kn)} = nothing
-  Ks1::Union{Nothing,eltype(ks)} = nothing
-  Kn2::Union{Nothing,eltype(kn)} = nothing
-  Ks2::Union{Nothing,eltype(ks)} = nothing
   for j in 1:length(mm)
     if mm[j] == 1
       Kn0 = kn[j]
       Ks0 = ks[j]
-    elseif mm[j] == 2
-      Kn1 = kn[j]
-      Ks1 = ks[j]
-    elseif mm[j] == 3
-      Kn2 = kn[j]
-      Ks2 = ks[j]
     end
   end
-  edge_params = (a, tilde_m, Ksol, Kn0, Ks0, Kn1, Ks1, Kn2, Ks2)
+  edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, nothing, nothing, Ksol, Kn0, Ks0,
+                                     mm, kn, ks)
   photon_params = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
   
   if isnothing(ele.rfparams)

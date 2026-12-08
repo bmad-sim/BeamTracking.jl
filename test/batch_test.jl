@@ -14,6 +14,14 @@ function default_tracking_method(ele)
   return o == 0 ? SolenoidKick() : o == 2 ? MatrixKick() : DriftKick()
 end
 
+# The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
+# both ends, the bend edge (alpha = 0) with BendParams
+function set_default_fringe!(ele)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(alpha=0)
+  ele.fringe_in = f
+  ele.fringe_out = f
+end
+
 # Pushes 4 equal particles with 4 batched parameters (val times each of factors)
 # compares when particle is pushed through 4 different elements, for each keyword set of paths
 function test_batch(
@@ -62,6 +70,11 @@ function test_batch(
   ele_3.tracking_method = default_tracking_method(ele_3)
   ele_4.tracking_method = default_tracking_method(ele_4)
   ele_batch.tracking_method = default_tracking_method(ele_batch)
+  set_default_fringe!(ele_1)
+  set_default_fringe!(ele_2)
+  set_default_fringe!(ele_3)
+  set_default_fringe!(ele_4)
+  set_default_fringe!(ele_batch)
 
   bl_1 = Beamline([ele_1], E_ref=E_ref, species_ref=species)
   bl_2 = Beamline([ele_2], E_ref=E_ref, species_ref=species)

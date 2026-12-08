@@ -26,10 +26,11 @@
   q.ignore_params = [ApertureParams]
   @test same(track_ele(q), track_ele(q_ref))
 
-  # BendParams: bend becomes a straight element with the same multipoles, and
-  # alignment is done as for a straight element
+  # BendParams: bend becomes a straight element with the same multipoles and fringe field models,
+  # and alignment is done as for a straight element
   sb = SBend(L=2.0, g=0.01, Kn0=0.01, x_offset=1e-3, y_rot=1e-3)
-  straight = LatElement(L=2.0, Kn0=0.01, x_offset=1e-3, y_rot=1e-3, tracking_method=BendKick()) # Same tracking method as SBend
+  straight = LatElement(L=2.0, Kn0=0.01, x_offset=1e-3, y_rot=1e-3, tracking_method=BendKick(), # Same tracking method as SBend
+                        fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
   @test !same(track_ele(sb), track_ele(straight))
   sb.ignore_params = [BendParams]
   @test same(track_ele(sb), track_ele(straight))

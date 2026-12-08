@@ -50,6 +50,23 @@ function sinhcu(x)
 end
 
 
+"""
+    atanc(x)
+
+Compute ``\\operatorname{atanc}(x) = \\arctan(x) / x`` with accuracy near the origin.
+"""
+function atanc(x)
+  # Taylor series through x^14 for |x| < 0.05: its error x^16/17 is below eps(Float64)/2
+  x2 = x*x
+  s = 1 - x2*(one(x)/3 - x2*(one(x)/5 - x2*(one(x)/7 - x2*(one(x)/9 - x2*(one(x)/11 -
+      x2*(one(x)/13 - x2*(one(x)/15)))))))
+  return vifelse(abs(x) < one(x)/20, s, atan(x)/x)
+end
+# Both branches above are computed, and GTPSA aborts dividing by a TPS with a zero scalar part.
+# For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with GTPSA's asin(x)/x
+atanc(x::TPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
+
+
 function atan2(y, x)
   return atan(y, x)
 end

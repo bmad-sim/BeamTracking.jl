@@ -2,7 +2,8 @@
   L = ele.universalparams.L
   p_over_q_ref = ele.ref.p_over_q_ref
   isnothing(ele.emultipoleparams) || error("DriftKick is not compatible with elements containing EMultipoleParams. For an electric dipole, try Exact instead")
-  isnothing(ele.bendparams) || error("DriftKick is not compatible with elements containing BendParams. Try BendKick instead")
+  bp = ele.bendparams
+  isnothing(bp) || exactly_zero(bp.g_ref) || error("DriftKick is not compatible with elements containing BendParams with g_ref != 0. Try BendKick instead")
   isnothing(ele.mapparams) || error("DriftKick is not compatible with elements containing MapParams. Try Exact instead")
   isnothing(ele.patchparams) || error("DriftKick is not compatible with elements containing PatchParams. Try Exact instead")
   isnothing(ele.fourpotentialparams) || error("DriftKick is not compatible with elements containing FourPotentialParams. Try Implicit instead")
@@ -43,26 +44,20 @@
 
   mm = ele.bmultipoleparams.order
   first(mm) != 0 || error("DriftKick is not compatible with elements with a solenoid field. Try SolenoidKick instead")
+  # Strengths in the frame of the body (rotated by tilt_ref with BendParams), in which the edges are
   kn, ks = get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)
+  w, w_inv, kn_body, ks_body = straight_body_frame(bp, mm, kn, ks)
   Kn0::Union{Nothing,eltype(kn)} = nothing
   Ks0::Union{Nothing,eltype(ks)} = nothing
-  Kn1::Union{Nothing,eltype(kn)} = nothing
-  Ks1::Union{Nothing,eltype(ks)} = nothing
-  Kn2::Union{Nothing,eltype(kn)} = nothing
-  Ks2::Union{Nothing,eltype(ks)} = nothing
   for j in 1:length(mm)
     if mm[j] == 1
       Kn0 = kn[j]
       Ks0 = ks[j]
-    elseif mm[j] == 2
-      Kn1 = kn[j]
-      Ks1 = ks[j]
-    elseif mm[j] == 3
-      Kn2 = kn[j]
-      Ks2 = ks[j]
     end
   end
-  edge_params = (a, tilde_m, nothing, Kn0, Ks0, Kn1, Ks1, Kn2, Ks2)
+  edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, w, w_inv, nothing, Kn0, Ks0,
+                                     mm, kn, ks)
+  kn, ks = kn_body, ks_body
   photon_params = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
 
   if isnothing(ele.rfparams)

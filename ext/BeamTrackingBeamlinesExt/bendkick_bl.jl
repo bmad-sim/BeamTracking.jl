@@ -52,20 +52,8 @@
     # negative normal dipole) and not analytic at zero field (sqrt, atan2)
     kn0 = has_dipole ? kn[1] : zero(kn[1]) # normal/skew strengths for straight magnet fringe calc
     ks0 = has_dipole ? ks[1] : zero(ks[1])
-    Kn1::Union{Nothing,eltype(kn)} = nothing
-    Ks1::Union{Nothing,eltype(ks)} = nothing
-    Kn2::Union{Nothing,eltype(kn)} = nothing
-    Ks2::Union{Nothing,eltype(ks)} = nothing
-    for j in 1:length(mm)
-      if mm[j] == 2
-        Kn1 = kn[j]
-        Ks1 = ks[j]
-      elseif mm[j] == 3
-        Kn2 = kn[j]
-        Ks2 = ks[j]
-      end
-    end
-    edge_params = (a, tilde_m, nothing, kn0, ks0, Kn1, Ks1, Kn2, Ks2)
+    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, nothing, nothing, nothing, kn0, ks0,
+                                       mm, kn, ks)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, 0, nothing, nothing, mm, kn, ks) : nothing
     if !has_dipole || no_skew_dipole(ele.bmultipoleparams, ks)
       params = (radiation_params, tilde_m, beta_0, a, 0, nothing, nothing, kn0, mm, kn, ks)
@@ -89,7 +77,8 @@
     Kn0 = has_dipole ? kn[1] : zero(kn[1])
     w = exactly_zero(ntilt) ? nothing : rot_quaternion(0, 0, ntilt)
     w_inv = exactly_zero(ntilt) ? nothing : inv_rot_quaternion(0, 0, ntilt)
-    edge_params = (a, tilde_m, beta_0, Kn0, w, w_inv, ele.bendparams.e1, ele.bendparams.e2)
+    edge_params = magnetic_edge_params(ele, a, tilde_m, beta_0, w, w_inv, nothing, Kn0, nothing,
+                                       mm, kn, ks)
     params = (radiation_params, tilde_m, beta_0, a, g, w, w_inv, Kn0, mm, kn, ks)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, w, w_inv, mm, kn, ks) : nothing
     return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, edge_params, tm_new, ele.universalparams))
