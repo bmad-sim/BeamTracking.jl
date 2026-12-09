@@ -12,8 +12,11 @@
 # a four-potential (FourPotentialParams) is a field of its own, with its ends included
 @inline function edge(model::HardEdge, tm, kc, bunch, ele, ecase, ::Val{sgn}) where {sgn}
   ele.universalparams.L == 0 && return kc
-  # The end for the kernels: a value on CPUs, a type on GPUs (see fringe!)
-  end_ = get_backend(bunch.coords.v) isa KernelAbstractions.CPU ? sgn : Val{sgn}()
+  # The end for fringe!: a value where both ends have the same parts (on CPUs, no face, no dipole),
+  # else a type (see fringe!)
+  same_parts = get_backend(bunch.coords.v) isa KernelAbstractions.CPU &&
+               isnothing(ele.bendparams) && !dipole_edges(ecase)
+  end_ = same_parts ? sgn : Val{sgn}()
   if !isnothing(ele.bmultipoleparams)
     args = (hard_edge_params(model, ele, bunch, ecase, Val{sgn}())..., end_)
     kc = push(kc, make_kernel_call(BeamTracking.fringe!, args))
@@ -21,7 +24,7 @@
   if !isnothing(ele.emultipoleparams) && !isnothing(bunch.coords.q)
     tilde_m, _, _ = drift_params(ele)
     kE, w, w_inv = electric_dipole(ele)
-    args = (gyromagnetic_anomaly(bunch.species), tilde_m, kE, w, w_inv, end_)
+    args = (gyromagnetic_anomaly(bunch.species), tilde_m, kE, w, w_inv, Val{sgn}())
     kc = push(kc, make_kernel_call(BeamTracking.electric_edge!, args))
   end
   return kc
@@ -47,6 +50,10 @@ function edge_case(bm, L)
   skew = !((exactly_zero(s) && exactly_zero(tilt)) || exactly_zero(-n*sin(tilt) + s*cos(tilt)))
   return Val((first(mm) == 0, true, skew))
 end
+
+# Whether a magnet has dipole edges (normal or skew; ecase from edge_case)
+dipole_edges(::Val{S}) where {S} = S[2] || S[3]
+dipole_edges(::Nothing) = false
 
 # Arguments of fringe! (kernels/fringe.jl) for the HardEdge model of one end: the face angle of
 # that end (nothing without BendParams), the strengths in the body frame (rolled by tilt_ref: see

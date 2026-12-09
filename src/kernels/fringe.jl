@@ -8,32 +8,16 @@
 # between the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the
 # magnet has none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha
 # and nmax are those of the model of that end.
-# The end sgn is a value (1, -1) on CPUs, so that both ends run one compiled kernel (in the package
-# image, where two kernels, one per end, were most of the compiled code of a magnet), and Val{1},
-# Val{-1} on GPUs, whose kernels are compiled at run time: there each holds only the code of its
-# end (both in one GPU kernel cost registers). A magnet without faces and dipoles (most of them)
-# has the same parts at both ends, so its edge is one copy for both; otherwise the code of each
-# end, with sgn a constant there, after one comparison
+# The end is end_: Val{1}, Val{-1}, or, where both ends have the same parts (no face, no dipole:
+# the quadrupoles, sextupoles, ... on CPUs; see edge), the value 1, -1, so that both ends run one
+# compiled kernel (two, one per end, were most of the compiled code of such a magnet). For the
+# other magnets the end stays a type: their two ends are different code, and one kernel holding
+# both compiled 14-28% slower (and both orders in one GPU kernel cost registers)
 function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax,
-                 sgn)
-  s = end_sign(sgn)
-  if isnothing(e) && isnothing(Kn0) && isnothing(Ks0)
-    _fringe!(i, coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax, s)
-  elseif s > 0
-    _fringe!(i, coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax, 1)
-  else
-    _fringe!(i, coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax, -1)
-  end
-  return nothing
-end
-
-end_sign(::Val{sgn}) where {sgn} = sgn
-end_sign(sgn) = sgn
-
-@inline function _fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks,
-                          alpha, nmax, sgn)
+                 end_)
   @inbounds begin @FastGTPSA begin
     v = coords.v
+    sgn = end_sign(end_)
     # The field in the wedge (only with face angles, i.e. BendParams)
     Kn0_wedge = isnothing(Kn0) ? 0 : Kn0
 
@@ -49,7 +33,8 @@ end_sign(sgn) = sgn
       edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn, true)
     end
 
-    # The dipole edges before the multipole edges at the entrance, after them at the exit
+    # The dipole edges before the multipole edges at the entrance, after them at the exit (the
+    # multipole edges written once: one copy for both ends with a value end)
     rel_p = 1 + v[i,PZI]
     if sgn == 1
       if !isnothing(Kn0)
@@ -83,6 +68,9 @@ end_sign(sgn) = sgn
   end end
   return nothing
 end
+
+end_sign(::Val{sgn}) where {sgn} = sgn
+end_sign(sgn) = sgn
 
 # Whether there is a face angle: not without BendParams (nothing, known to the compiler: the face
 # code with an Int angle would compute in Float64, which GPUs may not support), not for an exactly
@@ -304,11 +292,9 @@ end
 # potential is zero. Only the spin turns: the change of the orbit at the edge is the change of the
 # potential, which the conversion to the canonical coordinates of the body takes into account
 # (exact_bl.jl). Half of the rotation with E_z of the edge and the coordinates outside, half with
-# those inside (potential phi = -kE x), in the order the particle passes them. The end sgn as in
-# fringe!
-function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, end_)
+# those inside (potential phi = -kE x), in the order the particle passes them
+function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
-    sgn = end_sign(end_)
     if !isnothing(coords.q)
       if !isnothing(w)
         rotation!(i, coords, w, 0)
