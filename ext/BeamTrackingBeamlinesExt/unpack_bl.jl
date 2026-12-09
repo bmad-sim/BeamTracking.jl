@@ -308,8 +308,7 @@ function universal!(
     # In the number type of bunch.p_over_q_ref, so that the particles are ramped to exactly the
     # reference momentum the Bunch stores after the element
     if preparing
-      p_over_q_ref_exit = PreParameter((b, p, dtd) -> convert(typeof(b.p_over_q_ref), p(b.t_ref + dtd)),
-                                       (p_over_q_ref, dt_design))
+      p_over_q_ref_exit = PreParameter((b, p, dtd) -> convert(typeof(b.p_over_q_ref), p(b.t_ref + dtd)), (p_over_q_ref, dt_design))
     else
       p_over_q_ref_exit = convert(typeof(bunch.p_over_q_ref), p_over_q_ref(bunch.t_ref + dt_design))
     end
@@ -327,8 +326,7 @@ function universal!(
   refstate = RefState{T}(;
     t_enter = PreParameter(b -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref), ()),
     beta_gamma_enter = BeamTracking.num_lower(T, beta_gamma_enter),
-    t_exit = PreParameter((b, dt) -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref + dt),
-                          (dt,)),
+    t_exit = PreParameter((b, dt) -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref + dt), (dt,)),
     beta_gamma_exit = BeamTracking.num_lower(T, beta_gamma_exit),
     L = BeamTracking.num_lower(T, L_slice),
     g = BeamTracking.num_lower(T, g),

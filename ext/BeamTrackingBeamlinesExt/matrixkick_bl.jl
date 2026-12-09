@@ -1,6 +1,5 @@
 @inline function body(tm::MatrixKick, kc, bunch, ele)
   L = ele.universalparams.L
-  p_over_q_ref = ele.ref.p_over_q_ref
   isnothing(ele.emultipoleparams) || error("MatrixKick is not compatible with elements containing EMultipoleParams. For an electric dipole, try Exact instead")
   bp = ele.bendparams
   isnothing(bp) || exactly_zero(bp.g_ref) || error("MatrixKick is not compatible with elements containing BendParams with g_ref != 0. Try BendKick instead")
