@@ -57,8 +57,8 @@ dipole_edges(::Nothing) = false
 
 # Arguments of fringe! (kernels/fringe.jl) for the HardEdge model of one end: the face angle of
 # that end (nothing without BendParams), the strengths in the body frame (rolled by tilt_ref: see
-# alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none, and the model's alpha and
-# max_bmultipole
+# alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none, and the model's moment
+# (alpha in fringe!) and max_bmultipole
 @inline function hard_edge_params(model::HardEdge, ele, bunch, ::Val{S}, ::Val{sgn}) where {S, sgn}
   tilde_m, _, beta_0 = drift_params(ele)
   a = gyromagnetic_anomaly(bunch.species)
@@ -82,5 +82,5 @@ dipole_edges(::Nothing) = false
       "implemented yet. Set them to 0, or leave that end out of fringe_at")
     e = sgn == 1 ? bp.e1 : bp.e2
   end
-  return (a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, model.alpha, model.max_bmultipole)
+  return (a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, model.moment, model.max_bmultipole)
 end

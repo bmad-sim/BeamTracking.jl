@@ -1,7 +1,7 @@
 @testset "Hard-edge fringe models" begin
-  # The edge of every tracking method is Beamlines' HardEdge(alpha, max_bmultipole) of each end:
+  # The edge of every tracking method is Beamlines' HardEdge(moment, max_bmultipole) of each end:
   # Forest's exact dipole edge for Kn0 (horizontal poles) and Ks0 (vertical poles), the term of
-  # the shape alpha of the dipole fringe field, the multipole edges of orders 1 to max_bmultipole,
+  # the moment alpha of the dipole fringe field, the multipole edges of orders 1 to max_bmultipole,
   # and the face angles e1, e2 of BendParams, in the frame of the body
   e = Species("electron")
   R = Beamlines.pc_to_R(e, 10e6)
@@ -66,7 +66,7 @@
              ([1e-3 1e-4 5e-4 -1e-4 0.0 1e-3],
               [4.377474757677469e-09 0.0 -4.998246588101482e-09 -4.016315781911332e-06]))
     for (v, dv_expected) in cases
-      dv = map((HardEdge(alpha=0), HardEdge(), nothing)) do f
+      dv = map((HardEdge(moment=0), HardEdge(), nothing)) do f
         el = LatElement(L=1.0, Kn0=0.1, tracking_method=BendKick(order=2); ends(f)...)
         run([el]; v).coords.v[:, 1:4]
       end
@@ -77,22 +77,22 @@
   end
 
   @testset "Defaults, BendParams and orientation" begin
-    # A LatElement has no edge, the element kinds HardEdge() (alpha = 1/8), SBend
-    # HardEdge(alpha = 0)
+    # A LatElement has no edge, the element kinds HardEdge() (moment = 1/8), SBend
+    # HardEdge(moment = 0)
     @test run([LatElement(L=1.0, Kn1=0.3, tracking_method=MatrixKick())]).coords.v ==
           run([LatElement(L=1.0, Kn1=0.3, tracking_method=MatrixKick(),
                           fringe_at=Fringe.NoEnd)]).coords.v
     @test run([Quadrupole(L=1.0, Kn1=0.3)]).coords.v ==
           run([LatElement(L=1.0, Kn1=0.3, tracking_method=MatrixKick();
-                          ends(HardEdge(alpha=1/8, max_bmultipole=2))...)]).coords.v
+                          ends(HardEdge(moment=1/8, max_bmultipole=2))...)]).coords.v
     @test run([SBend(L=1.0, g_ref=0.1, Kn0=0.1)]).coords.v ==
           run([LatElement(L=1.0, g_ref=0.1, Kn0=0.1, tracking_method=BendKick();
-                          ends(HardEdge(alpha=0))...)]).coords.v
+                          ends(HardEdge(moment=0))...)]).coords.v
 
     # The edge does not depend on BendParams: g_ref = 0 tracks bitwise as no BendParams, also
     # with DriftKick and MatrixKick (before, BendParams chose the bend edge, else the straight one)
     for tm in (BendKick(order=4), DriftKick(order=4), MatrixKick(order=4)),
-        f in (HardEdge(alpha=0), HardEdge(alpha=0.3))
+        f in (HardEdge(moment=0), HardEdge(moment=0.3))
       b1 = run([SBend(L=1.0, g_ref=0.0, Kn0=0.1, Kn1=0.2, Kn2=0.5, tracking_method=tm; ends(f)...)])
       b2 = run([LatElement(L=1.0, Kn0=0.1, Kn1=0.2, Kn2=0.5, tracking_method=tm; ends(f)...)])
       @test b1.coords.v == b2.coords.v
@@ -102,7 +102,7 @@
     # The skew dipole (vertical poles) is the normal one rolled by -π/2 (by tilt_ref with
     # g_ref = 0, or by an alignment tilt), with the same alpha, orbit and spin (to the rounding of
     # cos(π/2))
-    for f in (HardEdge(alpha=0), HardEdge(alpha=0.3)), k in (0.1, -0.07)
+    for f in (HardEdge(moment=0), HardEdge(moment=0.3)), k in (0.1, -0.07)
       kw = (; L=1.0, tracking_method=DriftKick(order=6), n_steps=4, ends(f)...)
       bs = run([LatElement(; kw..., Ks0=k)])
       for t in (-pi/2, -pi/2 + 2pi)
@@ -116,7 +116,7 @@
     # tilt_ref, as BendKick does (to the integration error), with face angles of any size and
     # sign and different at the two ends; -tilt_ref is the control
     kw = (; L=1.0, g_ref=0.0, Kn0=0.02, Kn1=0.2, Ks2=0.7, e1=0.4, e2=-0.6, n_steps=40,
-          ends(HardEdge(alpha=0.2))...)
+          ends(HardEdge(moment=0.2))...)
     for t in (0.3, 2.3, -1.1)
       bb = run([SBend(; kw..., tilt_ref=t, tracking_method=BendKick(order=8))])
       @test maxd(bb, run([SBend(; kw..., tilt_ref=t, tracking_method=DriftKick(order=8))])) < 3e-13
@@ -131,7 +131,7 @@
     # in the body frame), also with face angles and multipoles
     for t in (0.7, -2.9)
       kwb = (; L=2.0, g_ref=0.0, Kn0=0.05, Kn1=-0.1, Kn3=30.0, e1=-0.3, e2=0.5,
-             tracking_method=BendKick(order=6), ends(HardEdge(alpha=0.3, max_bmultipole=3))...)
+             tracking_method=BendKick(order=6), ends(HardEdge(moment=0.3, max_bmultipole=3))...)
       @test maxd(run([SBend(; kwb..., tilt_ref=t)]), run([SBend(; kwb..., tilt=t)])) < 1e-14
     end
   end
@@ -139,8 +139,8 @@
   @testset "Ends, slices and max_bmultipole" begin
     # Each end has its own model: an element in two slices is its two halves, the first with the
     # entrance model, the second with the exit model
-    fin = HardEdge(alpha=0.3, max_bmultipole=1)
-    fout = HardEdge(alpha=-0.2, max_bmultipole=4)
+    fin = HardEdge(moment=0.3, max_bmultipole=1)
+    fout = HardEdge(moment=-0.2, max_bmultipole=4)
     kw = (; Kn0=0.05, Ks0=-0.03, Kn1=0.3, Ks2=-2.0, Kn3=40.0, Ks4=-300.0,
           tracking_method=DriftKick(order=4), n_steps=3)
     b1 = run([LatElement(; L=1.0, n_slices=2, fringe_in=fin, fringe_out=fout, kw...)])
@@ -217,7 +217,7 @@
     for n in (1, 2, 3, 4, 6, 10), t in (0.3, -1.2)
       k = 1e-2*factorial(n)/0.03^n # kicks of ~1e-3 at r = 0.03
       kw = (; L=0.3, tracking_method=DriftKick(order=4),
-            ends(HardEdge(alpha=0.25, max_bmultipole=n))...)
+            ends(HardEdge(moment=0.25, max_bmultipole=n))...)
       kwn = Dict(Symbol("Kn$n") => k)
       kwr = Dict(Symbol("Kn$n") => k, Symbol("tilt$n") => t)
       v = v0[1:1, :]
@@ -242,10 +242,10 @@
     vbig = [0.02 0.1 -0.03 0.08 0.01 0.05]
     kws = ((; L=0.5, g_ref=0.0, tilt_ref=2.3, Kn0=0.3, Ks0=-0.2, Kn1=2.0, Ks1=-1.0, Kn2=30.0,
               Ks3=-400.0, Kn5=1e6, e1=0.7, e2=-0.4, tracking_method=DriftKick(order=2),
-              ends(HardEdge(alpha=0.37, max_bmultipole=5))...),
+              ends(HardEdge(moment=0.37, max_bmultipole=5))...),
            (; L=0.5, g_ref=0.4, tilt_ref=-0.8, Kn0=0.5, Kn1=-3.0, Ks2=20.0, Kn4=5e3, e1=-0.9,
               e2=0.6, tracking_method=BendKick(order=2),
-              ends(HardEdge(alpha=-0.1, max_bmultipole=4))...),
+              ends(HardEdge(moment=-0.1, max_bmultipole=4))...),
            (; L=0.5, Ksol=2.0, Kn1=1.0, Ks2=10.0, tracking_method=SolenoidKick(order=2),
               ends(HardEdge(max_bmultipole=6))...))
     for kw in kws, al in ((;), (; x_offset=3e-3, y_rot=-2e-3, tilt=0.4))
@@ -281,7 +281,7 @@
                  p -> SBend(L=1.0, g_ref=0.01, Kn0=0.05, e1=p, e2=-0.03),
                  p -> SBend(L=1.0, g_ref=0.01, Kn0=0.05, e1=0.05, e2=p, tracking_method=Exact()),
                  p -> LatElement(L=0.5, Ks0=p, tracking_method=DriftKick(order=4);
-                                 ends(HardEdge(alpha=0.3))...))
+                                 ends(HardEdge(moment=0.3))...))
       b = Bunch([TPS64{D1_1}(x) for x in v0[2:2, :]]; p_over_q_ref=R, species=e)
       track!(b, line([mkel(0.0 + k)]))
       @test all(isfinite, [t[0] for t in b.coords.v])
@@ -305,7 +305,7 @@
            0.0 0.6 1.0 0.6 0.0 0.0;  # Forest's square root: 1 + 2 k x' y' y/(ps (1 + y'^2)) < 0
            1.0 0.0 1.0 0.0 0.0 0.0]  # the point transformation: its Jacobian 1 - 25^2
     for el in (LatElement(L=0.2, Kn0=-0.5, Kn2=100.0, tracking_method=DriftKick(order=2);
-                          ends(HardEdge(alpha=0.3))...),
+                          ends(HardEdge(moment=0.3))...),
                SBend(L=0.2, g_ref=0.0, Kn0=-0.5, Kn2=100.0, e1=0.6, e2=-0.5,
                      tracking_method=BendKick(order=2)))
       b = run([el]; v=vcat(good, bad))
@@ -341,7 +341,7 @@
     # 32-bit coordinates (no 64-bit constants in the edges), SIMD lanes against single particles
     el = SBend(L=0.5, g_ref=0.0, tilt_ref=0.4, Kn0=0.1, Ks0=0.05, Kn1=0.3, Ks2=-2.0, Kn3=40.0,
                e1=0.3, e2=-0.2, tracking_method=DriftKick(order=4);
-               ends(HardEdge(alpha=0.3, max_bmultipole=3))...)
+               ends(HardEdge(moment=0.3, max_bmultipole=3))...)
     vm = repeat(v0[2:3, :], 9) .* (1 .+ 0.1 .* (1:18))
     b64 = run([el]; v=vm)
     b32 = Bunch(Float32.(vm), Float32.(repeat([1.0 0 0 0], 18)); p_over_q_ref=R, species=e)

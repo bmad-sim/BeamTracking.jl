@@ -116,8 +116,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   with radiation**: radiation is applied in the integrator steps, so the requested order sets how 
   accurately it is integrated. The condition constant-folds.
 - Edges (Dec 2026; design and soft-edge scripts in `~/scibmad-handoff-fringe.md`): each end has a
-  fringe field model, Beamlines' `fringe_in`/`fringe_out` (`nothing` or `HardEdge(alpha,
-  max_bmultipole)`; kind constructors `HardEdge()` (alpha = 1/8), `SBend` `HardEdge(alpha=0)`, a
+  fringe field model, Beamlines' `fringe_in`/`fringe_out` (`nothing` or `HardEdge(moment,
+  max_bmultipole)`; kind constructors `HardEdge()` (moment = 1/8), `SBend` `HardEdge(moment=0)`, a
   `LatElement` none; the fields are untyped like `tracking_method`, no model supertype).
   `fringe_at` (stored, as before; maintainer, Dec 8 2026) says which ends are included: the
   slice loop (`unpack_bl.jl`) passes an end's model only if `fringe_at` includes it, so ends can
@@ -134,8 +134,8 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   only for the last), so their types are known after the barrier without a type parameter of
   `_SliceUniversalParams`. `edge(::HardEdge, …)`: none for zero length; the multipole field
   (`BMultipoleParams`) gets `fringe!` with `hard_edge_params` (this end only: face angle `e1` or
-  `e2`, its edge integral must be 0, the model's `alpha`, `max_bmultipole`; Ks0 is `nothing` for a
-  magnet without a skew dipole, by `exactly_zero` of the stored values (`edge_case`), so knobs at
+  `e2`, its edge integral must be 0, the model's `moment` (alpha in the kernel),
+  `max_bmultipole`; Ks0 is `nothing` for a magnet without a skew dipole, by `exactly_zero` of the stored values (`edge_case`), so knobs at
   zero keep it); an electric dipole
   (`EMultipoleParams`, Exact) gets `electric_edge!` (only with spin: its orbit part is the
   conversion to Exact's canonical coordinates), on the coordinates outside the element (bitwise
@@ -183,6 +183,10 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   map order 3 (no hard-edge limit): Forest's k² terms are the choice kept. The straight dipole
   edge at α = 0 equals Xsuite 0.118.0 `'full'` to 5e-14 (test). Straight dipoles and kickers
   (α = 1/8) change against the old kernel beyond second order (1.5e-6 at angles 0.02-0.04).
+- `moment` (Dec 9 2026, maintainer; renamed from `alpha`, which collided with the Twiss α and did
+  not say what it is): the first moment (1/(2B0)) ∫ s ∂²B_y/∂x² ds through the end, s into the
+  magnet at either end (checked: one cylindrical harmonic gives 1/8 at both ends, wide poles 0).
+  The kernel and the test's formulas keep the symbol alpha.
 - `max_bmultipole` (Dec 9 2026, maintainer; renamed from `max_multipole`: it counts only the
   magnetic edges, the electric dipole edge is always applied) is the highest order with an edge,
   counted as `Kn0`, `Kn1`, ...: -1 leaves the solenoid edge alone (a solenoid-only fringe without
