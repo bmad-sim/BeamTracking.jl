@@ -71,6 +71,7 @@ end
 include("utils_bl.jl")
 include("prepared_bl.jl")
 include("unpack_bl.jl")
+include("fringe_bl.jl")
 include("general_bl.jl")
 include("symplectic_bl.jl")
 include("driftkick_bl.jl")

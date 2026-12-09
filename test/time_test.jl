@@ -11,6 +11,14 @@ function default_tracking_method(ele)
   return o == 0 ? SolenoidKick() : o == 2 ? MatrixKick() : DriftKick()
 end
 
+# The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
+# both ends, the bend edge (alpha = 0) with BendParams
+function set_default_fringe!(ele)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(alpha=0)
+  ele.fringe_in = f
+  ele.fringe_out = f
+end
+
 # Given a list of element parameters, tracks
 # two elements with same initial particle coordinates,
 # but element parameters' signs flipped. Then compares
@@ -55,6 +63,9 @@ function test_time(
   ele_plus.tracking_method = default_tracking_method(ele_plus)
   ele_minus.tracking_method = default_tracking_method(ele_minus)
   ele_time.tracking_method = default_tracking_method(ele_time)
+  set_default_fringe!(ele_plus)
+  set_default_fringe!(ele_minus)
+  set_default_fringe!(ele_time)
 
   bl_plus = Beamline([ele_plus], E_ref=E_ref, species_ref=species)
   bl_minus = Beamline([ele_minus], E_ref=E_ref, species_ref=species)
@@ -276,6 +287,52 @@ end
     b0 = Bunch(copy(v0); species=e, p_over_q_ref=R, t_ref=t0)
     track!(b0, bend(f(t0)))
     @test maximum(abs.(b0.coords.v .- b.coords.v)) > 1e-4 # the time dependence matters
+  end
+end
+
+@testset "Time dependent parameters at the entrance time" begin
+  # Every time dependent parameter of an element (strengths, also of the edges after the body,
+  # misalignments, also in the transforms of the callbacks, and with the per-particle ramp) is
+  # evaluated at the particle's time at the entrance of the element (of each slice): each particle
+  # tracks exactly like the element with the constant values at its own entrance time. (Before
+  # Dec 2026 each kernel computed the time from its own coordinates: the kernels after the body and
+  # the callbacks saw it shifted by the slip of the particle)
+  e = Species("electron")
+  R = Beamlines.E_to_R(e, 1e9)
+  t0 = 1e-3
+  v0 = [1e-3 1e-4 -1e-3 2e-4 1e-2 1e-3; -2e-3 0 1e-3 -1e-4 -3e-2 -2e-3; 5e-4 -2e-4 2e-4 1e-4 2e-2 5e-4]
+  beta_gamma = abs(R)*BeamTracking.C_LIGHT/massof(e)
+  t_in(i) = BeamTracking.compute_time(v0[i,5], v0[i,6], t0, beta_gamma)
+  # The coordinates in the lab frame at the steps inside the element (particle, coordinates)
+  function tracked(eles, v; p_over_q_ref=R, cb=true, kw...)
+    steps = Tuple{Int,Matrix{Float64}}[]
+    save!(i, c, p) = (transforms_out!(i, c, p); push!(steps, (i, c.v[i:i,:])); transforms_in!(i, c, p))
+    b = Bunch(copy(v), repeat([1.0 0 0 0], size(v, 1)); species=e, p_over_q_ref=R, t_ref=t0,
+              callbacks=cb ? (save!,) : ())
+    track!(b, Beamline(eles; p_over_q_ref, species_ref=e); use_explicit_SIMD=false, kw...)
+    return b.coords.v, b.coords.q, steps
+  end
+  x_offset(t) = 1e-3 + 1e5*(t - t0)
+  tilt(t) = 0.01 + 1e6*(t - t0)
+  Kn0(t) = 0.01 + 1e7*(t - t0)
+  Kn1(t) = 0.3 + 1e8*(t - t0)
+  P(t) = R*(1 + 1e4*(t - t0))
+  cases = (
+    # misaligned bend with a time dependent field (edges, callbacks inside)
+    (f -> [SBend(L=1.0, g_ref=0.01, Kn0=Kn0(f), x_offset=x_offset(f), tilt=tilt(f), n_steps=4)], (;)),
+    # per-particle ramp of the reference energy with a time dependent quadrupole (callbacks with
+    # transforms are not supported there)
+    (f -> [Quadrupole(L=0.5, Kn1=Kn1(f), n_steps=3)],
+     (; p_over_q_ref=P(Time()), ramp_update_each_particle=true, cb=false)),
+  )
+  for (line, kw) in cases
+    v, q, steps = tracked(line(Time()), v0; kw...)
+    for i in axes(v0, 1)
+      vi, qi, si = tracked(line(t_in(i)), v0[i:i,:]; kw...)
+      @test vi == v[i:i,:] && qi == q[i:i,:]
+      steps_i = [s for (j, s) in steps if j == i]
+      @test length(steps_i) == length(si) && all(s == s1 for (s, (_, s1)) in zip(steps_i, si))
+    end
   end
 end
 

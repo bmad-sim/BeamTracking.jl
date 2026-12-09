@@ -30,6 +30,41 @@ end
 end
 
 #---------------------------------------------------------------------------------------------------
+# track_roll!: the branch -> body transform of a bend rolled by tilt_ref and not misaligned (PALS:
+# the body frame is rolled by tilt_ref about the longitudinal axis). in=true: branch -> body,
+# in=false: body -> branch. c, s = cos(tilt_ref), sin(tilt_ref); q = rot_quaternion(0, 0, -tilt_ref)
+# for in=true, its inverse for in=false (the rotation of the spin)
+
+@inline function track_roll!(i, coords::Coords, c, s, q, ::Val{in}) where {in}
+  @FastGTPSA begin @inbounds begin
+    v = coords.v
+    alive = (coords.state[i] == STATE_ALIVE)
+    sr = in ? s : -s
+    x  = v[i,XI]
+    y  = v[i,YI]
+    px = v[i,PXI]
+    py = v[i,PYI]
+    v[i,XI]  = vifelse(alive, c*x + sr*y, x)
+    v[i,YI]  = vifelse(alive, c*y - sr*x, y)
+    v[i,PXI] = vifelse(alive, c*px + sr*py, px)
+    v[i,PYI] = vifelse(alive, c*py - sr*px, py)
+    q1 = coords.q
+    if !isnothing(q1)
+      qn = quat_mul(q, q1[i,Q0], q1[i,QX], q1[i,QY], q1[i,QZ])
+      q1[i,Q0] = vifelse(alive, qn[Q0], q1[i,Q0])
+      q1[i,QX] = vifelse(alive, qn[QX], q1[i,QX])
+      q1[i,QY] = vifelse(alive, qn[QY], q1[i,QY])
+      q1[i,QZ] = vifelse(alive, qn[QZ], q1[i,QZ])
+    end
+  end end
+end
+
+# TRANSFORM FOR CALLBACKS
+@inline function callback_roll!(i, coords, cur_s, cur_t_ref, c, s, q, in)
+  return track_roll!(i, coords, c, s, q, in)
+end
+
+#---------------------------------------------------------------------------------------------------
 """
     function track_coord_transform!(i, coords::Coords, r, q)
 

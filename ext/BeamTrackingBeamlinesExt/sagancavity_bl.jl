@@ -6,6 +6,10 @@ function universal!(
   tm::SaganCavity,
   fullele,
   universalparams,
+  fringe_in,  # (no edges: SaganCavity normalizes its multipoles by the reference before the
+  fringe_out, # cavity, the edges would need it at the entrance and the one after it at the exit)
+  ecase,
+  nrm,
   alignmentparams,
   bendparams,
   bmultipoleparams,
@@ -27,7 +31,8 @@ function universal!(
   kwargs...
 ) where {ramp_particle_energy_without_rf, ramp_update_each_particle, shift_time}
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
-                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref)
+                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref,
+                       nrm, nothing, nothing)
   L = ele.universalparams.L
   coords = bunch.coords
   !isactive(mapparams) || error("SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")
@@ -129,7 +134,8 @@ function universal!(
   end
 
   # Entrance aperture and alignment
-  if isactive(alignmentparams)
+  body_transform = isactive(alignmentparams) || rolled_body(bendparams)
+  if body_transform
     if isactive(apertureparams)
       if apertureparams.aperture_shifts_with_body
         kc = @inline(alignment(kc, alignmentparams, bendparams, L, 0, true))
@@ -149,7 +155,7 @@ function universal!(
   kc = @inline(sagan_cavity(tm, kc, p_over_q_ref, bunch, fullele.name, bmultipoleparams, rfparams, beamlineparams, L, ele, dE_ref, design_params))
 
   # Exit aperture and alignment
-  if isactive(alignmentparams)
+  if body_transform
     if isactive(apertureparams)
       if apertureparams.aperture_shifts_with_body
         kc = @inline(aperture(kc, apertureparams, false))

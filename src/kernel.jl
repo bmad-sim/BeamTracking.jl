@@ -227,10 +227,13 @@ _generic_kernel!(i, coords, kc) = __generic_kernel!(i, coords, kc.chain, beval(k
   end
 end
 
-function __generic_kernel_noramp!(i, coords::Coords, chain, ref, batch_start, transforms_out, transforms_in)
-  body_callback = construct_main_callback(coords, batch_start, transforms_out, transforms_in, ref.t_enter, ref.beta_gamma_enter, ref.ds_step, ref.g, ref.s0, ref.s_enter, ref.step0)
+# t: the particle's time at the entrance (see entrance_time), at which every time dependent
+# parameter of the chain and of its transforms is evaluated
+function __generic_kernel_noramp!(i, coords::Coords, chain, ref, batch_start, transforms_out, transforms_in,
+                                  t=entrance_time(i, coords, chain, ref, batch_start, transforms_out, transforms_in))
+  body_callback = construct_main_callback(coords, batch_start, transforms_out, transforms_in, ref.t_enter, ref.beta_gamma_enter, ref.ds_step, ref.g, ref.s0, ref.s_enter, ref.step0, t)
   body_coords = Coords(coords.state, coords.v, coords.q, coords.weight, body_callback)
-  __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, ref.t_enter, ref.beta_gamma_enter)
+  __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, t)
   # note: t_ref only used by transforms, can pass 0 for t_ref_transform 
   # beta_gamma is like ds_step and g, passed to callback, so that can't be 0
   exit_callback = construct_main_callback(coords, batch_start, (), (), 0, ref.beta_gamma_exit, ref.ds_step, ref.g, ref.s0, ref.s_enter, ref.step0)
@@ -239,10 +242,10 @@ function __generic_kernel_noramp!(i, coords::Coords, chain, ref, batch_start, tr
 end
 
 
-@unroll function __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, t_ref_enter, beta_gamma_ref_enter)
+@unroll function __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, t)
   @unroll for kcall in chain
     bargs = process_batch_args(i, kcall.args, batch_start)
-    args = process_time_args(i, body_coords, bargs, t_ref_enter, beta_gamma_ref_enter)
+    args = process_time_args(bargs, t)
     (kcall.kernel)(i, body_coords, args...)
   end
 end
@@ -254,7 +257,7 @@ function __generic_kernel_ramp!(i, coords::Coords, chain, ref, batch_start, tran
   @assert last(chain).args[2] isa TimeFunction
   # Have to store each particles initial time:
   t_initial = compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, ref.beta_gamma_enter)
-  @inline __generic_kernel_noramp!(i, coords, Base.front(chain), ref, batch_start, transforms_out, transforms_in)
+  @inline __generic_kernel_noramp!(i, coords, Base.front(chain), ref, batch_start, transforms_out, transforms_in, t_initial)
   # With initial particle's time we now know the dbeta_gamma to evaluate for the last function
   beta_gamma_in_ele = teval(last(chain).args[1], t_initial)
   dbeta_gamma_in_ele = teval(last(chain).args[2], t_initial)
@@ -275,14 +278,42 @@ function process_batch_args(i, args, batch_start)
   end
 end
 
-@inline function process_time_args(i, coords, args, t_ref, beta_gamma_ref)
-  if static_timecheck(args) 
-    let t = compute_time(coords.v[i,ZI], coords.v[i,PZI], t_ref, beta_gamma_ref)
-      return teval(args, t)
-    end
+# Time dependent arguments evaluated at the time t
+@inline process_time_args(args, t) = static_timecheck(args) ? teval(args, t) : args
+
+# The particle's time at the entrance of the element (or slice) of the chain, at which every time
+# dependent parameter of its kernels and transforms is evaluated (so they all see the same values,
+# e.g. the edges the field of the body): from its coordinates before any kernel of the chain, in the
+# reference it arrives with (with a change of the reference momentum at the entrance, the old one:
+# the shift keeps the particle's momentum, so the time is that in the new reference). nothing if
+# nothing is time dependent
+@inline function entrance_time(i, coords, chain, ref, batch_start, transforms_out, transforms_in)
+  if timecheck_kcalls(chain) || timecheck_kcalls(transforms_out) || timecheck_kcalls(transforms_in)
+    beta_gamma = arrival_beta_gamma(i, chain, ref.beta_gamma_enter, batch_start)
+    return compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, beta_gamma)
   else
-    return args
+    return nothing
   end
+end
+
+@unroll function timecheck_kcalls(kcalls)
+  @unroll for kcall in kcalls
+    if static_timecheck(kcall.args)
+      return true
+    end
+  end
+  return false
+end
+
+# The reference energy the particle arrives with: the old one of a change of the reference momentum
+# in the chain, else that of the element
+@unroll function arrival_beta_gamma(i, chain, beta_gamma_enter, batch_start)
+  @unroll for kcall in chain
+    if kcall.kernel === reference_momentum_shift!
+      return first(process_batch_args(i, kcall.args, batch_start))
+    end
+  end
+  return beta_gamma_enter
 end
 
 # Generic function to launch a kernel on the bunch coordinates matrix

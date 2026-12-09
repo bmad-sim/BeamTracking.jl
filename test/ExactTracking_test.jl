@@ -961,6 +961,6 @@ zf_mn4  = [ 0., 3.140908277834687e-8, -3.1503450227072763e-8, 3.140908186274627e
        0.0003337698470576964  -0.050055406693613864 0.0 0.0                0.9999999999999967 0.0033376984678840033 
       -0.00016401848193140455 -4.105571624037182e-5 0.0 0.0                0.0                0.9983598151820057]
     params = ((-1.0, 510998.95069, 1.8e10), 0.1, 0.9999999995970377, 2.8388812250434518e-5, nothing, nothing, 0.0011596521804599913)
-    test_matrix(elsep_rad, make_kernel_call(BeamTracking.order_four_integrator!, (BeamTracking.elsep_rad!, params, nothing, 1.0, 1, nothing, Val{false}(), Val{false}(), Val{true}(), 1.0)))
+    test_matrix(elsep_rad, make_kernel_call(BeamTracking.order_four_integrator!, (BeamTracking.elsep_rad!, params, nothing, 1.0, 1, Val{true}(), 1.0)))
   end
 end

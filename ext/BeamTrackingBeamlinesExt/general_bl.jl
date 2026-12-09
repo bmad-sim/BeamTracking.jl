@@ -93,7 +93,20 @@ end
 
 # s: position of the face (entrance at s = 0, exit at s = L, or a slice end) within the element
 @inline function alignment(kc, alignmentparams, bendparams, L, s, entering)
-  if isnothing(alignmentparams); return kc; end
+  if isnothing(alignmentparams)
+    # The body frame of a bend is rolled by tilt_ref (PALS), also without misalignment
+    rolled_body(bendparams) || return kc
+    tilt = bendparams.tilt_ref
+    st, ct = sincos(tilt)
+    q = entering ? rot_quaternion(0, 0, -tilt) : inv_rot_quaternion(0, 0, -tilt)
+    kc = push(kc, make_kernel_call(BeamTracking.track_roll!, (ct, st, q, Val{entering}())))
+    if entering
+      kc = push_transforms_in(kc, make_kernel_call(BeamTracking.callback_roll!, (ct, st, q, Val{true}())))
+    else
+      kc = push_transforms_out(kc, make_kernel_call(BeamTracking.callback_roll!, (ct, st, q, Val{false}())))
+    end
+    return kc
+  end
 
   x_off = alignmentparams.x_offset
   y_off = alignmentparams.y_offset

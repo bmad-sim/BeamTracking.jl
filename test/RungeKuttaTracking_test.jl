@@ -418,6 +418,21 @@ end
     @test isapprox(bunch.coords.v, solution, rtol=1e-6)
   end
 
+  @testset "Straight multipoles in a curved frame warn" begin
+    # The multipoles of BendKick and RK4 are straight, also in a curved reference system: there
+    # the field of the body and of the edges (the same multipoles) is not a solution of Maxwell's
+    # equations. A pure dipole is
+    species, p_over_q_ref, _, _, _, _, _, _ = setup_particle()
+    run(ele) = track!(Bunch(zeros(1, 6), p_over_q_ref=p_over_q_ref, species=species),
+                      Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=species))
+    for tm in (BendKick(), RK4())
+      @test_logs (:warn, r"Straight multipoles") match_mode=:any run(
+        SBend(L=1.0, g_ref=0.01, Kn0=0.01, Kn1=0.1, tracking_method=tm))
+      @test_logs min_level=Base.CoreLogging.Warn run(
+        SBend(L=1.0, g_ref=0.01, Kn0=0.01, tracking_method=tm))
+    end
+  end
+
   @testset "Beamlines physical and normalized multipoles" begin
     using Beamlines
 
@@ -459,9 +474,10 @@ end
     species, R, _, _, _, _, _, _ = setup_particle()
     initial = [0.001 0.01 -0.002 0.003 0.0 0.0]
     external = (0.0, 0.0, 0.0, 0.0, 0.004, 0.0)
+    # (no edges: the field map has none)
     element = Quadrupole(L=0.5, Kn1=0.2,
       em_field=rk_test_uniform_field, em_field_params=external,
-      tracking_method=RK4(), n_steps=5)
+      tracking_method=RK4(), n_steps=5, fringe_in=nothing, fringe_out=nothing)
     # Independent complete map, without BMultipoleParams, gives the same total field.
     complete_map = (x,y,s,t,p) -> (zero(x), zero(x), zero(x),
                                         p[1]*y, p[1]*x + p[2], zero(x))
@@ -535,7 +551,9 @@ end
       )
       expected = similar(initial)
       for i in axes(initial, 1)
-        line = Beamline([Drift(L=0.5, Bn0=expected_strengths[i], tracking_method=RK4(), n_steps=5)],
+        # (no edges: the field function has none)
+        line = Beamline([Drift(L=0.5, Bn0=expected_strengths[i], tracking_method=RK4(), n_steps=5,
+                               fringe_in=nothing, fringe_out=nothing)],
                         p_over_q_ref=p_over_q_ref, species_ref=species)
         bunch = Bunch(copy(initial[i:i, :]), p_over_q_ref=p_over_q_ref, species=species)
         track!(bunch, line; use_KA=false, use_explicit_SIMD=false)

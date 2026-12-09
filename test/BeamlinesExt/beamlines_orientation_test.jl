@@ -9,8 +9,8 @@
   v0 = [1e-3 1e-4 -1e-3 2e-4 1e-3 1e-4; -2e-3 0 1e-3 -1e-4 0 -2e-4; 1e-4 0 1e-4 0 0 0]
   q0 = repeat([1.0 0 0 0], 3)
   line(els) = Beamline(els; species_ref=e, p_over_q_ref=R)
-  quad(; kw...) = LatElement(; L=0.5, tracking_method=MatrixKick(order=4), kw...)
-  kicker(; kw...) = LatElement(; L=0.5, tracking_method=BendKick(order=4), kw...)
+  quad(; kw...) = LatElement(; L=0.5, tracking_method=MatrixKick(order=4), fringe_in=HardEdge(), fringe_out=HardEdge(), kw...)
+  kicker(; kw...) = LatElement(; L=0.5, tracking_method=BendKick(order=4), fringe_in=HardEdge(), fringe_out=HardEdge(), kw...)
   function run(els; v=v0)
     b = Bunch(copy(v), repeat([1.0 0 0 0], size(v, 1)))
     track!(b, line(els))
@@ -99,8 +99,8 @@
     # Tilts and skew dipoles with a knob at zero are rotations (a TPS knob at zero compares
     # equal to 0 with ==; before, the rotation was left out and its derivative was zero)
     for mkel in (p -> kicker(Kn0=1e-3, Ks0=p),
-                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=BendKick()),
-                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=Exact()))
+                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=BendKick(), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0)),
+                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=Exact(), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0)))
       b = Bunch([TPS64{D1_1}(x) for x in v0[1:1, :]])
       track!(b, line([mkel(0.0 + k)]))
       dtps = [GTPSA.deriv(t, 7)[0] for t in b.coords.v[1, :]]
@@ -147,7 +147,7 @@
       Sm[2i, 2i-1] = -1
     end
     for el in (quad(Kn1=0.3, Ks1=0.4),
-               LatElement(L=1.0, Kn1=3.0, Ks1=4.0, tracking_method=MatrixKick(order=2)))
+               LatElement(L=1.0, Kn1=3.0, Ks1=4.0, tracking_method=MatrixKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge()))
       b = Bunch(collect(transpose(@vars(D1))) .+ [0 0 0 0 0 1e-2]; p_over_q_ref=R)
       track!(b, line([el]))
       M = GTPSA.jacobian(b.coords.v)
@@ -198,7 +198,7 @@
     vb = repeat(v0[1:1, :], 9) .* (1 .+ 0.1 .* (1:9))
     kn = [0.0, 0.3, 3.0, 0.0, -0.3, 3.0, 0.0, 0.1, -3.0]
     ks = [0.0, 0.1, 4.0, 0.2, 0.0, -4.0, 0.0, 0.0, 0.0]
-    el(n, s) = LatElement(L=1.0, Kn1=n, Ks1=s, tracking_method=MatrixKick(order=2))
+    el(n, s) = LatElement(L=1.0, Kn1=n, Ks1=s, tracking_method=MatrixKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge())
     b = Bunch(copy(vb), repeat([1.0 0 0 0], 9))
     track!(b, line([el(BatchParam(kn), BatchParam(ks))]))
     for p in 1:9

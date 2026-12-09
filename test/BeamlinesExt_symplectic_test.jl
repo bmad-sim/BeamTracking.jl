@@ -329,7 +329,7 @@
     R18 = Beamlines.pc_to_R(Species("electron"), 18e9)
     vq = Matrix{Float64}[]
     for T in (Float64, BigFloat)
-      ele = LatElement(L=0.4, Kn1=0.28, tracking_method=MatrixKick(order=8), n_steps=1024)
+      ele = LatElement(L=0.4, Kn1=0.28, tracking_method=MatrixKick(order=8), n_steps=1024, fringe_in=HardEdge(), fringe_out=HardEdge())
       b0 = Bunch(T.([1e-3 1e-4 5e-4 -1e-4 0.0 5e-4]), p_over_q_ref=R18, species=Species("electron"))
       track!(b0, Beamline([ele], p_over_q_ref=R18, species_ref=Species("electron")))
       push!(vq, Float64.(b0.coords.v[:, 1:4]))
@@ -584,7 +584,7 @@
     @test b0.coords.q ≈ q_expected
 
     # Bend with deterministic radiation:
-    ele = LatElement(L=2.0, g=0.1, tracking_method=BendKick(order=6), rad_damping=true)
+    ele = LatElement(L=2.0, g=0.1, tracking_method=BendKick(order=6), rad_damping=true, fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
     v = zeros(6)
     b0 = Bunch(v, p_over_q_ref=-18e9/C_LIGHT, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=-18e9/C_LIGHT, species_ref=Species("electron"))
@@ -611,7 +611,7 @@
     @test b0.coords.v ≈ v_expected
 
     # Solenoid with deterministic radiation:
-    ele = LatElement(L=1.5, Ksol=0.3, tracking_method=SolenoidKick(order=4), rad_damping=true)
+    ele = LatElement(L=1.5, Ksol=0.3, tracking_method=SolenoidKick(order=4), rad_damping=true, fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     b0 = Bunch(v, p_over_q_ref=-18e9/C_LIGHT, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=-18e9/C_LIGHT, species_ref=Species("electron"))
@@ -620,7 +620,7 @@
     @test b0.coords.v ≈ v_expected
 
     # Cavity-solenoid with deterministic radiation:
-    ele = LatElement(L=0.5, Ksol=0.3, rf_frequency=1e8, zero_phase=PhaseRef.AboveTransition, voltage=-0.25e6, tracking_method=SolenoidKick(order=4), rad_damping=true)
+    ele = LatElement(L=0.5, Ksol=0.3, rf_frequency=1e8, zero_phase=PhaseRef.AboveTransition, voltage=-0.25e6, tracking_method=SolenoidKick(order=4), rad_damping=true, fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     b0 = Bunch(v, p_over_q_ref=-18e9/C_LIGHT, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=-18e9/C_LIGHT, species_ref=Species("electron"))
@@ -696,7 +696,7 @@
     @test b0.coords.v ≈ v_expected
 
     # Solenoid hard-edge fringe:
-    ele = LatElement(Ksol=2.0, L=1.0, tracking_method=SolenoidKick(order=2), fringe_at=Fringe.BothEnds)
+    ele = LatElement(Ksol=2.0, L=1.0, tracking_method=SolenoidKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -708,7 +708,7 @@
     @test b0.coords.q ≈ q_expected 
 
     # Curved dipole hard-edge fringe:
-    ele = LatElement(g_ref=0.1, Kn0=-0.2, L=1.0, tracking_method=BendKick(order=2), fringe_at=Fringe.BothEnds)
+    ele = LatElement(g_ref=0.1, Kn0=-0.2, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -720,7 +720,7 @@
     @test b0.coords.q ≈ q_expected
 
     # Curved dipole hard-edge fringe with edge angles:
-    ele = LatElement(g_ref=0.1, Kn0=0.09, e1=-0.2, e2=0.3, L=1.0, tracking_method=BendKick(order=2), fringe_at=Fringe.BothEnds)
+    ele = LatElement(g_ref=0.1, Kn0=0.09, e1=-0.2, e2=0.3, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -731,32 +731,35 @@
     @test b0.coords.v ≈ v_expected
     @test b0.coords.q ≈ q_expected
 
-    # Straight dipole hard-edge fringe:
-    ele = LatElement(Kn0=0.1, L=1.0, tracking_method=BendKick(order=2), fringe_at=Fringe.BothEnds)
+    # Straight dipole hard-edge fringe (HardEdge(), alpha = 1/8). Regression values of this code
+    # (Dec 2026, Forest's edge with the alpha term; before, PTC's paraxial multipole edge for the
+    # dipole: the same to second order in the coordinates, 1.5e-6 off here). The edge itself is
+    # checked in beamlines_fringe_test.jl (Xsuite, the second-order map of the fringe field)
+    ele = LatElement(Kn0=0.1, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
-    v_expected = [-0.01847610705200665 -0.08000517519684797 0.06772433569847262 0.03960048843996799 0.048645571400521705 0.06]
-    q_expected = [0.9988283529362899 0.0002288100531053532 -0.04835819292336552 0.001831445801812697]
+    v_expected = [-0.018477636102078306 -0.08000601258293791 0.0677237813029908 0.0395999745976502 0.04864549259006052 0.06]
+    q_expected = [0.9988283529433036 0.00022880943770563656 -0.04835819315415845 0.0018314359594421771]
     @test b0.coords.v ≈ v_expected
     @test b0.coords.q ≈ q_expected
     
-    # Straight rotated dipole hard-edge fringe:
-    ele = LatElement(Kn0=0.1, Ks0=-0.3, L=1.0, tracking_method=BendKick(order=2), fringe_at=Fringe.BothEnds)
+    # Straight rotated dipole hard-edge fringe (regression values, as above):
+    ele = LatElement(Kn0=0.1, Ks0=-0.3, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
-    v_expected = [-0.018952910827766713 -0.07983751458281615 -0.07584583176134443 -0.25851412493322334 0.040287397964589876 0.06]
-    q_expected = [0.9881261571587073 0.14571117425168267 -0.04872439877356082 -0.0009403196883394188]
+    v_expected = [-0.018947867698186818 -0.07981724241094731 -0.07584422848025292 -0.2585300637150912 0.04028828409807156 0.06]
+    q_expected = [0.9881261565853309 0.1457111622460897 -0.04872444075758892 -0.0009406070679559267]
     @test b0.coords.v ≈ v_expected
     @test b0.coords.q ≈ q_expected 
 
     # Quadrupole hard-edge fringe:
-    ele = LatElement(Kn1=0.36, L=1.0, tracking_method=MatrixKick(order=6), fringe_at=Fringe.BothEnds)
+    ele = LatElement(Kn1=0.36, L=1.0, tracking_method=MatrixKick(order=6), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -768,7 +771,7 @@
     @test b0.coords.q ≈ q_expected 
 
     # Rotated quadrupole hard-edge fringe:
-    ele = LatElement(Kn1=0.36, Ks1=-0.1, L=1.0, tracking_method=MatrixKick(order=6), fringe_at=Fringe.BothEnds)
+    ele = LatElement(Kn1=0.36, Ks1=-0.1, L=1.0, tracking_method=MatrixKick(order=6), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -782,7 +785,7 @@
     # Sextupole hard-edge fringe: v_expected from Xsuite 0.118.7 (converged, same in MAD-NG 1.1.15
     # to 1e-16); q_expected from this code converged (order 8, 100 steps), as no other code tracks
     # spin through the fringe (its edge term is checked against a soft edge in the next test)
-    ele = LatElement(Kn2=0.5, L=1.0, tracking_method=DriftKick(order=6), n_steps=5, fringe_at=Fringe.BothEnds)
+    ele = LatElement(Kn2=0.5, L=1.0, tracking_method=DriftKick(order=6), n_steps=5, fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -794,7 +797,7 @@
     @test b0.coords.q ≈ q_expected 
 
     # Rotated sextupole hard-edge fringe (sources as above):
-    ele = LatElement(Kn2=0.5, Ks2=-0.2, L=1.0, tracking_method=DriftKick(order=6), n_steps=5, fringe_at=Fringe.BothEnds)
+    ele = LatElement(Kn2=0.5, Ks2=-0.2, L=1.0, tracking_method=DriftKick(order=6), n_steps=5, fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -817,7 +820,7 @@
       vf = Matrix{Float64}[]
       for fa in (Fringe.BothEnds, Fringe.NoEnd)
         ele = LatElement(; L=0.57, k..., tracking_method=DriftKick(order=8), n_steps=20,
-                         fringe_at=fa)
+                         fringe_in=HardEdge(), fringe_out=HardEdge(), fringe_at=fa)
         b0 = Bunch([1e-3 1e-4 5e-4 -1e-4 0.0 1e-3], p_over_q_ref=R_e, species=Species("electron"))
         track!(b0, Beamline([ele], p_over_q_ref=R_e, species_ref=Species("electron")))
         push!(vf, b0.coords.v[:, 1:4])
@@ -830,7 +833,7 @@
       sy = Float64[]
       for fa in (Fringe.BothEnds, Fringe.NoEnd)
         ele = LatElement(; L=0.3, k..., tracking_method=DriftKick(order=8), n_steps=200,
-                         fringe_at=fa)
+                         fringe_in=HardEdge(), fringe_out=HardEdge(), fringe_at=fa)
         bl = Beamline([Drift(L=0.5), ele, Drift(L=0.5)], p_over_q_ref=R_p,
                       species_ref=Species("proton"))
         b0 = Bunch([2e-3 1e-4 1e-3 -2e-4 0.0 0.0], [1.0 0.0 0.0 0.0], p_over_q_ref=R_p,
@@ -844,8 +847,8 @@
 
     # Normal dipole + sextupole hard-edge fringes, without and with RF: by mid-plane symmetry
     # a particle with y = py = 0 stays at y = py = 0
-    for ele in (LatElement(Kn0=0.3, Kn2=0.8, L=0.2, tracking_method=DriftKick(order=2), fringe_at=Fringe.BothEnds),
-                LatElement(Kn0=0.3, Kn2=0.8, L=0.2, voltage=1e3, rf_frequency=1e8, tracking_method=DriftKick(order=2), fringe_at=Fringe.BothEnds))
+    for ele in (LatElement(Kn0=0.3, Kn2=0.8, L=0.2, tracking_method=DriftKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge()),
+                LatElement(Kn0=0.3, Kn2=0.8, L=0.2, voltage=1e3, rf_frequency=1e8, tracking_method=DriftKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge()))
       b0 = Bunch([0.013 0.021 0.0 0.0 0.0 0.0], p_over_q_ref=p_over_q_ref, species=Species("electron"))
       bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
       track!(b0, bl)
@@ -875,7 +878,7 @@
     @test GTPSA.jacobian(b0.coords.q) ≈ q_expected
 
     # Straight electric dipole with hard-edge fringe
-    ele = LatElement(En0=-1e6, L=1.0, tracking_method=Exact(), fringe_at=Fringe.BothEnds)
+    ele = LatElement(En0=-1e6, L=1.0, tracking_method=Exact(), fringe_in=HardEdge(), fringe_out=HardEdge())
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))

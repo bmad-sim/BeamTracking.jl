@@ -10,10 +10,11 @@ using Random
   # fringes only at the element ends, so the element must track exactly like k such elements
   # (including the ramping and the collective effects recomputed at the start of each slice)
   function test_slices_vs_elements(kw, k; tm=MatrixKick(), ramp=false, species=e, q=nothing, weight=nothing, v=v0, trackkw=(;))
-    sliced = LatElement(; tracking_method=tm, n_slices=k, n_steps=3, kw...)
+    f = haskey(kw, :g) ? HardEdge(alpha=0) : HardEdge()
+    sliced = LatElement(; tracking_method=tm, n_slices=k, n_steps=3, fringe_in=f, fringe_out=f, kw...)
     vkw = haskey(kw, :voltage) ? (; voltage=kw.voltage/k) : (;)
     pieces = [LatElement(; tracking_method=tm, n_steps=3, kw..., L=kw.L/k, vkw...,
-                         fringe_at=(j == 1 ? Fringe.EntranceEnd : (j == k ? Fringe.ExitEnd : Fringe.NoEnd))) for j in 1:k]
+                         fringe_in=(j == 1 ? f : nothing), fringe_out=(j == k ? f : nothing)) for j in 1:k]
     R = ramp ? R0*(1 + 1e4*Time()) : R0
     b1 = Bunch(copy(v), deepcopy(q), weight; p_over_q_ref=(species == e ? R0 : -R0), species=species)
     b2 = Bunch(copy(v), deepcopy(q), weight; p_over_q_ref=(species == e ? R0 : -R0), species=species)
@@ -48,8 +49,8 @@ using Random
     L = 20.0
     kw = (; Kn1=0.01, ibs_model=IBSModel.GaussianDampingOnly)
     wz = BeamTracking.quat_rotate((0.0, 0.0, 1.0), BeamTracking.rot_quaternion(al.x_rot, al.y_rot, al.tilt))
-    sliced = LatElement(; L=L, tracking_method=MatrixKick(), n_steps=3, n_slices=2, kw..., al...)
-    halves = [LatElement(; L=L/2, tracking_method=MatrixKick(), n_steps=3, kw..., fringe_at=fa, x_rot=al.x_rot, y_rot=al.y_rot, tilt=al.tilt,
+    sliced = LatElement(; L=L, tracking_method=MatrixKick(), n_steps=3, n_slices=2, fringe_in=HardEdge(), fringe_out=HardEdge(), kw..., al...)
+    halves = [LatElement(; L=L/2, tracking_method=MatrixKick(), n_steps=3, kw..., fringe_in=HardEdge(), fringe_out=HardEdge(), fringe_at=fa, x_rot=al.x_rot, y_rot=al.y_rot, tilt=al.tilt,
                          x_offset=al.x_offset + c*wz[1], y_offset=al.y_offset + c*wz[2], z_offset=al.z_offset + c*(wz[3] - 1)) 
               for (c, fa) in ((-L/4, Fringe.EntranceEnd), (L/4, Fringe.ExitEnd))]
     v = 1e-5 .* randn(200, 6)
@@ -89,8 +90,9 @@ using Random
       (; x_offset=dh[1], y_offset=dh[2], z_offset=dh[3], x_rot, y_rot, tilt=atan(M[2,1], M[1,1]))
     end
     kw = (; g=g, Kn0=g, tilt_ref=tilt_ref, e1=0.05, e2=0.03, Kn2=0.5, ibs_model=IBSModel.GaussianDampingOnly)
-    sliced = LatElement(; L=L, tracking_method=BendKick(), n_steps=3, n_slices=2, kw..., al...)
-    halves = [LatElement(; L=L/2, tracking_method=BendKick(), n_steps=3, kw..., halves_al[j]..., fringe_at=(j == 1 ? Fringe.EntranceEnd : Fringe.ExitEnd)) for j in 1:2]
+    f = HardEdge(alpha=0)
+    sliced = LatElement(; L=L, tracking_method=BendKick(), n_steps=3, n_slices=2, fringe_in=f, fringe_out=f, kw..., al...)
+    halves = [LatElement(; L=L/2, tracking_method=BendKick(), n_steps=3, kw..., halves_al[j]..., fringe_in=(j == 1 ? f : nothing), fringe_out=(j == 2 ? f : nothing)) for j in 1:2]
     v = 1e-5 .* randn(200, 6)
     b1 = Bunch(copy(v), nothing, 1e10; p_over_q_ref=R0, species=e)
     b2 = Bunch(copy(v), nothing, 1e10; p_over_q_ref=R0, species=e)
@@ -106,7 +108,8 @@ using Random
   # the steps: fringes are only at the element ends, apertures are only checked at the element
   # ends, and misalignments transform out and back in at each slice end
   function track_ele(kw, k, n_steps; tm=MatrixKick(), ramp=false, trackkw=(;), callbacks=())
-    ele = LatElement(; tracking_method=tm, n_slices=k, n_steps=n_steps, kw...)
+    f = haskey(kw, :g) ? HardEdge(alpha=0) : HardEdge()
+    ele = LatElement(; tracking_method=tm, n_slices=k, n_steps=n_steps, fringe_in=f, fringe_out=f, kw...)
     b = Bunch(copy(v0); p_over_q_ref=R0, species=e, callbacks=callbacks)
     track!(b, Beamline([ele]; p_over_q_ref=(ramp ? R0*(1 + 1e4*Time()) : R0), species_ref=e); notify=false, trackkw...)
     return b
@@ -180,7 +183,7 @@ using Random
     sliced = track_eles([mk(; n_slices=3, n_steps=3, kw...)]; q=qq)
     unsliced = track_eles([mk(; n_steps=9, kw...)]; q=qq)
     L3 = 1.2/3 # Length of each slice
-    pieces = track_eles([mk(shifted(f, (j - 1)*L3); L=L3, n_steps=3, kw..., fringe_at=(j == 1 ? Fringe.EntranceEnd : (j == 3 ? Fringe.ExitEnd : Fringe.NoEnd))) for j in 1:3]; q=qq)
+    pieces = track_eles([mk(shifted(f, (j - 1)*L3); L=L3, n_steps=3, kw...) for j in 1:3]; q=qq)
     restarting = track_eles([mk(; L=L3, n_steps=3, kw...) for _ in 1:3]; q=qq)
     @test maxdiff(sliced.coords.v, unsliced.coords.v) <= 1e-16
     @test maxdiff(sliced.coords.v, pieces.coords.v) <= 1e-16
