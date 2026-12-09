@@ -1,7 +1,7 @@
 @testset "Hard-edge fringe models" begin
-  # The edge of every tracking method is Beamlines' HardEdge(alpha, max_multipole) of each end:
+  # The edge of every tracking method is Beamlines' HardEdge(alpha, max_bmultipole) of each end:
   # Forest's exact dipole edge for Kn0 (horizontal poles) and Ks0 (vertical poles), the term of
-  # the shape alpha of the dipole fringe field, the multipole edges of orders 1 to max_multipole,
+  # the shape alpha of the dipole fringe field, the multipole edges of orders 1 to max_bmultipole,
   # and the face angles e1, e2 of BendParams, in the frame of the body
   e = Species("electron")
   R = Beamlines.pc_to_R(e, 10e6)
@@ -84,7 +84,7 @@
                           fringe_at=Fringe.NoEnd)]).coords.v
     @test run([Quadrupole(L=1.0, Kn1=0.3)]).coords.v ==
           run([LatElement(L=1.0, Kn1=0.3, tracking_method=MatrixKick();
-                          ends(HardEdge(alpha=1/8, max_multipole=2))...)]).coords.v
+                          ends(HardEdge(alpha=1/8, max_bmultipole=2))...)]).coords.v
     @test run([SBend(L=1.0, g_ref=0.1, Kn0=0.1)]).coords.v ==
           run([LatElement(L=1.0, g_ref=0.1, Kn0=0.1, tracking_method=BendKick();
                           ends(HardEdge(alpha=0))...)]).coords.v
@@ -131,16 +131,16 @@
     # in the body frame), also with face angles and multipoles
     for t in (0.7, -2.9)
       kwb = (; L=2.0, g_ref=0.0, Kn0=0.05, Kn1=-0.1, Kn3=30.0, e1=-0.3, e2=0.5,
-             tracking_method=BendKick(order=6), ends(HardEdge(alpha=0.3, max_multipole=3))...)
+             tracking_method=BendKick(order=6), ends(HardEdge(alpha=0.3, max_bmultipole=3))...)
       @test maxd(run([SBend(; kwb..., tilt_ref=t)]), run([SBend(; kwb..., tilt=t)])) < 1e-14
     end
   end
 
-  @testset "Ends, slices and max_multipole" begin
+  @testset "Ends, slices and max_bmultipole" begin
     # Each end has its own model: an element in two slices is its two halves, the first with the
     # entrance model, the second with the exit model
-    fin = HardEdge(alpha=0.3, max_multipole=1)
-    fout = HardEdge(alpha=-0.2, max_multipole=4)
+    fin = HardEdge(alpha=0.3, max_bmultipole=1)
+    fout = HardEdge(alpha=-0.2, max_bmultipole=4)
     kw = (; Kn0=0.05, Ks0=-0.03, Kn1=0.3, Ks2=-2.0, Kn3=40.0, Ks4=-300.0,
           tracking_method=DriftKick(order=4), n_steps=3)
     b1 = run([LatElement(; L=1.0, n_slices=2, fringe_in=fin, fringe_out=fout, kw...)])
@@ -166,12 +166,48 @@
     @test run([el]).coords.v == b1.coords.v
     @test run([el]).coords.q == b1.coords.q
 
-    # Multipoles above max_multipole have no edge
+    # Multipoles above max_bmultipole have no edge
     oct(f) = run([LatElement(L=0.5, Kn3=50.0, Ks3=20.0, tracking_method=DriftKick(order=4);
                              ends(f)...)])
-    @test oct(HardEdge(max_multipole=2)).coords.v == oct(nothing).coords.v
-    @test oct(HardEdge(max_multipole=3)).coords.v == oct(HardEdge(max_multipole=10)).coords.v
-    @test maximum(abs, oct(HardEdge(max_multipole=3)).coords.v - oct(nothing).coords.v) > 1e-7
+    @test oct(HardEdge(max_bmultipole=2)).coords.v == oct(nothing).coords.v
+    @test oct(HardEdge(max_bmultipole=3)).coords.v == oct(HardEdge(max_bmultipole=10)).coords.v
+    @test maximum(abs, oct(HardEdge(max_bmultipole=3)).coords.v - oct(nothing).coords.v) > 1e-7
+
+    # max_bmultipole = -1 is the solenoid edge alone, 0 adds the dipole edges, 1 the quadrupole's
+    mag(f; kw...) = run([LatElement(; L=0.5, Kn0=0.05, Ks0=-0.03, Kn1=0.3,
+                                    tracking_method=SolenoidKick(), ends(f)..., kw...)])
+    @test mag(HardEdge(max_bmultipole=-1)).coords.v == mag(nothing).coords.v
+    @test mag(HardEdge(max_bmultipole=-1)).coords.q == mag(nothing).coords.q
+    @test maxd(mag(HardEdge(max_bmultipole=0)), mag(nothing)) > 1e-6
+    @test maxd(mag(HardEdge(max_bmultipole=1)), mag(HardEdge(max_bmultipole=0))) > 1e-6
+    sol(f) = run([LatElement(L=0.5, Ksol=0.2, tracking_method=SolenoidKick(); ends(f)...)])
+    @test sol(HardEdge(max_bmultipole=-1)).coords.v == sol(HardEdge()).coords.v
+    @test sol(HardEdge(max_bmultipole=-1)).coords.q == sol(HardEdge()).coords.q
+    @test maxd(sol(HardEdge(max_bmultipole=-1)), sol(nothing)) > 1e-6
+    @test maxd(mag(HardEdge(max_bmultipole=-1); Ksol=0.2), mag(nothing; Ksol=0.2)) > 1e-6
+    # Each end by its own model
+    skw = (; Ksol=0.2, Kn0=0.05, tracking_method=SolenoidKick())
+    fs, fa = HardEdge(max_bmultipole=-1), HardEdge()
+    b5 = run([LatElement(; L=0.5, n_slices=2, fringe_in=fs, fringe_out=fa, skw...)])
+    @test b5.coords.v == run([LatElement(; L=0.25, fringe_in=fs, skw...),
+                              LatElement(; L=0.25, fringe_out=fa, skw...)]).coords.v
+    @test maxd(b5, run([LatElement(; L=0.5, n_slices=2, fringe_in=fa, fringe_out=fs, skw...)])) >
+          1e-6 # (control: the models swapped)
+    # Without the dipole edges, the face and its wedge stay: the entrance is the face (polar_Y!)
+    # and the wedge with the dipole field (exact_wedge!), nothing else (no multipoles here)
+    eb, kb = 0.1, 0.05
+    bend(f) = run([SBend(; L=0.5, g_ref=kb, Kn0=kb, e1=eb, tracking_method=BendKick(order=4),
+                         fringe_in=f, fringe_out=nothing)])
+    bw = Bunch(copy(v0), repeat([1.0 0 0 0], size(v0, 1)); p_over_q_ref=R, species=e)
+    for i in 1:size(v0, 1)
+      BeamTracking.polar_Y!(i, bw.coords, eb, tilde_m, 1/sqrt(1 + tilde_m^2), a)
+      BeamTracking.exact_wedge!(i, bw.coords, -eb, kb, tilde_m, 1/sqrt(1 + tilde_m^2), a)
+    end
+    track!(bw, line([SBend(; L=0.5, g_ref=kb, Kn0=kb, tracking_method=BendKick(order=4),
+                           fringe_at=Fringe.NoEnd)]))
+    @test maxd(bend(HardEdge(max_bmultipole=-1)), bw) < 1e-15
+    @test maxd(bend(HardEdge(max_bmultipole=0)), bw) > 1e-6 # (control: the dipole edge)
+    @test maxd(bend(nothing), bw) > 1e-6 # (control: no face)
 
     # The multipole edges of any order roll with the magnet: an alignment tilt of the magnet is
     # the same as its field rotated (the strengths of order n by (n + 1) tilt), orbit and spin.
@@ -181,7 +217,7 @@
     for n in (1, 2, 3, 4, 6, 10), t in (0.3, -1.2)
       k = 1e-2*factorial(n)/0.03^n # kicks of ~1e-3 at r = 0.03
       kw = (; L=0.3, tracking_method=DriftKick(order=4),
-            ends(HardEdge(alpha=0.25, max_multipole=n))...)
+            ends(HardEdge(alpha=0.25, max_bmultipole=n))...)
       kwn = Dict(Symbol("Kn$n") => k)
       kwr = Dict(Symbol("Kn$n") => k, Symbol("tilt$n") => t)
       v = v0[1:1, :]
@@ -206,12 +242,12 @@
     vbig = [0.02 0.1 -0.03 0.08 0.01 0.05]
     kws = ((; L=0.5, g_ref=0.0, tilt_ref=2.3, Kn0=0.3, Ks0=-0.2, Kn1=2.0, Ks1=-1.0, Kn2=30.0,
               Ks3=-400.0, Kn5=1e6, e1=0.7, e2=-0.4, tracking_method=DriftKick(order=2),
-              ends(HardEdge(alpha=0.37, max_multipole=5))...),
+              ends(HardEdge(alpha=0.37, max_bmultipole=5))...),
            (; L=0.5, g_ref=0.4, tilt_ref=-0.8, Kn0=0.5, Kn1=-3.0, Ks2=20.0, Kn4=5e3, e1=-0.9,
               e2=0.6, tracking_method=BendKick(order=2),
-              ends(HardEdge(alpha=-0.1, max_multipole=4))...),
+              ends(HardEdge(alpha=-0.1, max_bmultipole=4))...),
            (; L=0.5, Ksol=2.0, Kn1=1.0, Ks2=10.0, tracking_method=SolenoidKick(order=2),
-              ends(HardEdge(max_multipole=6))...))
+              ends(HardEdge(max_bmultipole=6))...))
     for kw in kws, al in ((;), (; x_offset=3e-3, y_rot=-2e-3, tilt=0.4))
       b = Bunch(vbig .+ collect(transpose(@vars(D1x))); p_over_q_ref=R, species=e)
       track!(b, line([LatElement(; kw..., al...)]))
@@ -305,7 +341,7 @@
     # 32-bit coordinates (no 64-bit constants in the edges), SIMD lanes against single particles
     el = SBend(L=0.5, g_ref=0.0, tilt_ref=0.4, Kn0=0.1, Ks0=0.05, Kn1=0.3, Ks2=-2.0, Kn3=40.0,
                e1=0.3, e2=-0.2, tracking_method=DriftKick(order=4);
-               ends(HardEdge(alpha=0.3, max_multipole=3))...)
+               ends(HardEdge(alpha=0.3, max_bmultipole=3))...)
     vm = repeat(v0[2:3, :], 9) .* (1 .+ 0.1 .* (1:18))
     b64 = run([el]; v=vm)
     b32 = Bunch(Float32.(vm), Float32.(repeat([1.0 0 0 0], 18)); p_over_q_ref=R, species=e)

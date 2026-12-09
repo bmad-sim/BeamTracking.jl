@@ -117,11 +117,11 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   accurately it is integrated. The condition constant-folds.
 - Edges (Dec 2026; design and soft-edge scripts in `~/scibmad-handoff-fringe.md`): each end has a
   fringe field model, Beamlines' `fringe_in`/`fringe_out` (`nothing` or `HardEdge(alpha,
-  max_multipole)`; kind constructors `HardEdge()` (alpha = 1/8), `SBend` `HardEdge(alpha=0)`, a
+  max_bmultipole)`; kind constructors `HardEdge()` (alpha = 1/8), `SBend` `HardEdge(alpha=0)`, a
   `LatElement` none; the fields are untyped like `tracking_method`, no model supertype).
   `fringe_at` (stored, as before; maintainer, Dec 8 2026) says which ends are included: the
   slice loop (`unpack_bl.jl`) passes an end's model only if `fringe_at` includes it, so ends can
-  be turned off and on without losing their models (test "Ends, slices and max_multipole"; with
+  be turned off and on without losing their models (test "Ends, slices and max_bmultipole"; with
   `fringe_at` ignored 6 checks fail and the edge-integral test errors). A plain `LatElement` with
   `fringe_at = BothEnds` has no models, hence no edges: tests that need edges on one set
   `fringe_in=HardEdge(), fringe_out=HardEdge()` (what the earlier `fringe_at` setter gave them).
@@ -134,7 +134,7 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   only for the last), so their types are known after the barrier without a type parameter of
   `_SliceUniversalParams`. `edge(::HardEdge, …)`: none for zero length; the multipole field
   (`BMultipoleParams`) gets `fringe!` with `hard_edge_params` (this end only: face angle `e1` or
-  `e2`, its edge integral must be 0, the model's `alpha`, `max_multipole`; Ks0 is `nothing` for a
+  `e2`, its edge integral must be 0, the model's `alpha`, `max_bmultipole`; Ks0 is `nothing` for a
   magnet without a skew dipole, by `exactly_zero` of the stored values (`edge_case`), so knobs at
   zero keep it); an electric dipole
   (`EMultipoleParams`, Exact) gets `electric_edge!` (only with spin: its orbit part is the
@@ -152,10 +152,10 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   kernel,
   `fringe!` (`src/kernels/fringe.jl`), per end, at the entrance (mirrored at the exit):
   `polar_Y!(e1)`, half the spin rotation (Bz = jump of the scalar potential of the orders 0 to
-  `max_multipole`, solenoid Bx, By with the vector potential), Forest's exact dipole edge for Kn0
+  `max_bmultipole`, solenoid Bx, By with the vector potential), Forest's exact dipole edge for Kn0
   (`dipole_edge!`), the same for Ks0 in the frame x' = -y, y' = x (vertical poles), one point
   transformation (`multipole_edge!`: the alpha term and the multipole edges of orders 1 to
-  `max_multipole`), the other half of the spin rotation, `exact_wedge!(-e1)`. A bend
+  `max_bmultipole`), the other half of the spin rotation, `exact_wedge!(-e1)`. A bend
   with Kn0 only and alpha = 0 is bitwise the old bend edge (ESR `twiss` bitwise before the wedge
   change below). A face is skipped only for an exactly zero `e1`/`e2` (`has_face`;
   a Taylor series knob at zero compares equal to 0, and `!(e1 == 0)` lost its derivative; a
@@ -183,7 +183,25 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   map order 3 (no hard-edge limit): Forest's k² terms are the choice kept. The straight dipole
   edge at α = 0 equals Xsuite 0.118.0 `'full'` to 5e-14 (test). Straight dipoles and kickers
   (α = 1/8) change against the old kernel beyond second order (1.5e-6 at angles 0.02-0.04).
-- Multipole edges (orders 1 to `max_multipole`, default 2 = the old Kn1, Kn2 edges): PTC's
+- `max_bmultipole` (Dec 9 2026, maintainer; renamed from `max_multipole`: it counts only the
+  magnetic edges, the electric dipole edge is always applied) is the highest order with an edge,
+  counted as `Kn0`, `Kn1`, ...: -1 leaves the solenoid edge alone (a solenoid-only fringe without
+  turning the end off). The kernel gates the dipole edges (both `dipole_edge!`s, the alpha term,
+  the dipole part of `bz` in `edge_spin!`) by `nmax >= 0`, a run-time branch: the arguments and
+  their types are those of before, so no new specializations (a build-time gate in `edge_case`,
+  per end, was implemented first and reverted for this). The face and its wedge stay for any value
+  (the face is part of every `HardEdge` end; the wedge keeps the stored Kn0): at zero orbit the
+  horizontal edge focusing k tan e1 comes from face + wedge, the vertical one from Forest's dipole
+  edge, so -1 keeps exactly k tan e1 in R21 and has R43 = 0 (central differences of the edge map
+  body⁻¹ ∘ element). With alpha != 0 the alpha term gives a linear part through the particle's
+  angle to the face: R21 = (1 - 2α) k tan e1, R43 = -(1 - 2α) k tan e1 for small e1 (0.750,
+  0.400 for α = 1/8, 0.3 at e1 = 0.02; 0.745/-0.755 at 0.2); not checked independently yet. No
+  edge setting moves the reference particle (1e-16 with faces and `tilt_ref`). Tests in "Ends,
+  slices and max_bmultipole": -1 bitwise as no model without faces (orbit, spin), the solenoid
+  edge kept, per end, an `SBend` with -1 = `polar_Y!` + `exact_wedge!` + body (1e-15); with the
+  kernel change stashed 4 fail. The full suites were not rerun (maintainer: default branches are
+  always taken).
+- Multipole edges (orders 1 to `max_bmultipole`, default 2 = the old Kn1, Kn2 edges): PTC's
   (Forest-Milutinovic) hard edge in complex form, f = −Re[u (x − i(n+3)/(n+1) y), u (y + i(n+3)/
   (n+1) x)], u = c zⁿ⁺¹, c = sgn (Kn + iKs)/(n! 4(n+2)(1+δ)) (derived and checked here, not
   taken from Bmad: its `hard_multipole_edge_kick` uses `k2` for sextupoles but `Kn/n!` for

@@ -7,7 +7,8 @@
 # (Forest-Milutinovic, to leading order), the other half of the spin rotation, the wedge of field
 # between the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the
 # magnet has none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha
-# and nmax are those of the model of that end.
+# and nmax are those of the model of that end; nmax = -1 leaves out the dipole edges (Forest's, the
+# alpha term and their spin rotation), not the face and its wedge.
 # The end is end_: Val{1}, Val{-1}, or, where both ends have the same parts (no face, no dipole:
 # the quadrupoles, sextupoles, ... on CPUs; see edge), the value 1, -1, so that both ends run one
 # compiled kernel (two, one per end, were most of the compiled code of such a magnet). For the
@@ -37,19 +38,19 @@ function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, k
     # multipole edges written once: one copy for both ends with a value end)
     rel_p = 1 + v[i,PZI]
     if sgn == 1
-      if !isnothing(Kn0)
+      if !isnothing(Kn0) && nmax >= 0
         dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
       end
-      if !isnothing(Ks0)
+      if !isnothing(Ks0) && nmax >= 0
         dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
       end
     end
     multipole_edge!(i, coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
     if sgn != 1
-      if !isnothing(Ks0)
+      if !isnothing(Ks0) && nmax >= 0
         dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
       end
-      if !isnothing(Kn0)
+      if !isnothing(Kn0) && nmax >= 0
         dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
       end
     end
@@ -144,7 +145,7 @@ end
 @inline function multipole_edge!(i, coords::Coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
   @inbounds begin @FastGTPSA begin
     v = coords.v
-    dipole_term = (!isnothing(Kn0) | !isnothing(Ks0)) && !(alpha == 0)
+    dipole_term = (!isnothing(Kn0) | !isnothing(Ks0)) && !(alpha == 0) && nmax >= 0
     apply = dipole_term
     for j in 1:length(mm)
       apply = apply | ((mm[j] >= 2) & (mm[j] - 1 <= nmax))
@@ -263,6 +264,9 @@ end
       bz = sgn*v[i,XI]*Ks0
     else
       bz = zero(v[i,XI])
+    end
+    if nmax < 0 # no dipole edges
+      bz = zero(bz)
     end
     # Order n = mm[j] - 1: the scalar potential Im[(Kn + i*Ks)*z^(n+1)]/(n+1)!, z = x + i*y
     x = v[i,XI]
