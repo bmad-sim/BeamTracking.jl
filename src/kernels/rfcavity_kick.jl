@@ -1,5 +1,7 @@
-@inline function cavity!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol, ::Val{sol}, mm, kn, ks, L) where {sol}
+# Ksol: the solenoid strength, or nothing for a drift
+@inline function cavity!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol, mm, kn, ks, L)
   @inbounds begin @FastGTPSA begin
+    sol = !isnothing(Ksol)
     multipoles = (length(mm) > 0)
     if sol
       exact_solenoid!(i, coords, Ksol, beta_0, gamsqr_0, tilde_m, a, L / 2)

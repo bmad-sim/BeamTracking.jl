@@ -202,9 +202,10 @@ function normalization(bm)
 end
 
 # The strengths of the multipoles of the element (get_strengths), in its body frame, for the body
-# and the edges alike
-@inline strengths(ele) = get_strengths(ele.bmultipoleparams, ele.universalparams.L,
-                                       ele.ref.p_over_q_ref, ele.ref.field_scale, ele.normalization)
+# and the edges alike: those computed in universal! for a magnet with edges
+@inline strengths(ele) = isnothing(ele.strengths) ?
+  get_strengths(ele.bmultipoleparams, ele.universalparams.L, ele.ref.p_over_q_ref,
+                ele.ref.field_scale, ele.normalization) : ele.strengths
 
 @inline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
   bmn = getfield(bm, :n)
@@ -369,6 +370,9 @@ function rf_step_calc(n_cells, L_active, rf_omega, L)
 end
 
 #---------------------------------------------------------------------------------------------------
+
+# Of the Bunch species at the reference of the body of a LoweredElement (computed in universal!)
+drift_params(ele) = ele.drift
 
 function drift_params(species::Species, p_over_q_ref)
   beta_gamma_0 = R_to_beta_gamma(species, p_over_q_ref)

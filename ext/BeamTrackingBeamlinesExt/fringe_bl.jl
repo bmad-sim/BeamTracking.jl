@@ -12,14 +12,16 @@
 # a four-potential (FourPotentialParams) is a field of its own, with its ends included
 @inline function edge(model::HardEdge, tm, kc, bunch, ele, ecase, ::Val{sgn}) where {sgn}
   ele.universalparams.L == 0 && return kc
+  # The end for the kernels: a value on CPUs, a type on GPUs (see fringe!)
+  end_ = get_backend(bunch.coords.v) isa KernelAbstractions.CPU ? sgn : Val{sgn}()
   if !isnothing(ele.bmultipoleparams)
-    args = (hard_edge_params(model, ele, bunch, ecase, Val{sgn}())..., Val{sgn}())
+    args = (hard_edge_params(model, ele, bunch, ecase, Val{sgn}())..., end_)
     kc = push(kc, make_kernel_call(BeamTracking.fringe!, args))
   end
   if !isnothing(ele.emultipoleparams) && !isnothing(bunch.coords.q)
-    tilde_m, _, _ = drift_params(bunch.species, ele.ref.p_over_q_ref)
+    tilde_m, _, _ = drift_params(ele)
     kE, w, w_inv = electric_dipole(ele)
-    args = (gyromagnetic_anomaly(bunch.species), tilde_m, kE, w, w_inv, Val{sgn}())
+    args = (gyromagnetic_anomaly(bunch.species), tilde_m, kE, w, w_inv, end_)
     kc = push(kc, make_kernel_call(BeamTracking.electric_edge!, args))
   end
   return kc
@@ -51,7 +53,7 @@ end
 # alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none, and the model's alpha and
 # max_multipole
 @inline function hard_edge_params(model::HardEdge, ele, bunch, ::Val{S}, ::Val{sgn}) where {S, sgn}
-  tilde_m, _, beta_0 = drift_params(bunch.species, ele.ref.p_over_q_ref)
+  tilde_m, _, beta_0 = drift_params(ele)
   a = gyromagnetic_anomaly(bunch.species)
   mm = ele.bmultipoleparams.order
   kn, ks = strengths(ele)

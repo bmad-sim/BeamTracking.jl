@@ -51,7 +51,7 @@ Base.getproperty(up::_SliceUniversalParams{A,RD,RF,FIRST,LAST}, key::Symbol) whe
   key === :first_slice ? FIRST : key === :last_slice ? LAST : key === :s0 ? (FIRST ? 0 : getfield(up, :s0)) :
   key === :L_slice ? (FIRST && LAST ? getfield(up, :L) : getfield(up, :L_slice)) : getfield(up, key)
 
-Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N,O}
+Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q}
   universalparams::A
   alignmentparams::B
   bendparams::C
@@ -67,6 +67,8 @@ Base.@kwdef struct LoweredElement{A,B,C,D,E,F,G,H,I,J,K,L,M,N,O}
   ibsparams::M
   ref::N
   normalization::O # of the multipole strengths (see normalization in utils_bl.jl)
+  drift::P         # drift_params of the Bunch species at the reference of the body
+  strengths::Q     # (kn, ks) for a magnet with edges, else nothing (see strengths)
 end
 
 # Step 1: Unpack the element ---------------------------------------------
@@ -409,10 +411,15 @@ function universal!(
   end
 
   # ele.ref has the tracking p_over_q_ref of the element body: evaluated at the entrance, except 
-  # with the per-particle ramp
+  # with the per-particle ramp. What the body and the edges both use is computed once here: the
+  # quantities of the reference particle, and the strengths of a magnet with edges (ecase, which
+  # is nothing for zero length: the strengths divide by L)
+  kn_ks = isnothing(ecase) ? nothing :
+          get_strengths(bmultipoleparams, L, p_over_q_ref, ref.field_scale, nrm)
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
                        beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, 
-                       TrackReference(ref.species_ref, p_over_q_ref, ref.field_scale), nrm)
+                       TrackReference(ref.species_ref, p_over_q_ref, ref.field_scale), nrm,
+                       drift_params(bunch.species, p_over_q_ref), kn_ks)
   # The edges of the fringe field models of the ends (fringe_bl.jl) around the body
   kc = @inline edge(fringe_in, tm, kc, bunch, ele, ecase, Val{1}())
   kc = @inline body(tm, kc, bunch, ele)

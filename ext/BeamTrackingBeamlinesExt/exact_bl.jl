@@ -8,7 +8,7 @@
     !(isnothing(ele.bmultipoleparams) && isnothing(ele.bendparams)) <= 1 ||
     error("Exact is only compatible with one of PatchParams, EMultipoleParams, MapParams, or BMultipoleParams/BendParams")
 
-  tilde_m, gamsqr_0, beta_0 = drift_params(bunch.species, p_over_q_ref)
+  tilde_m, gamsqr_0, beta_0 = drift_params(ele)
   a = gyromagnetic_anomaly(bunch.species)
 
   if !isnothing(ele.patchparams)

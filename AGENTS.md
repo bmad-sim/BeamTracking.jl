@@ -302,6 +302,39 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   `edge_case` is (from the stored parameters, not computed strengths), so that `universal!` builds
   every chain with known types; not by value inside the kernels (GPU, see above). Measure first: the
   bends are still 0.1-0.25 µs above the version with the edges inside the integrator.
+- One edge kernel for both ends (Dec 8 2026, branch `kernel-interface`): the end of `fringe!`
+  (and `electric_edge!`) is a value, `sgn = ±1`, on CPUs and `Val{±1}` on GPUs (`edge` chooses
+  by `get_backend` of the coordinates; `end_sign` reads either). With `Val` on CPUs the two ends
+  were two compiled kernels per edge case, the same parts in reverse order: 34-86% of a magnet's
+  compiled code (8-lane Float64: MatrixKick 1006 of 2981 instructions, BendKick with faces 3701
+  of 4520). `fringe!` now chooses with types first: a magnet without faces and dipoles (the
+  quadrupoles, sextupoles, ...) has the same parts at both ends, so its edge is one copy with the
+  end as a value (the dipole edges, before the multipole edges at the entrance and after them at
+  the exit, are absent); otherwise one comparison chooses `_fringe!` with the literal 1 or -1, so
+  each end runs exactly its old code (two copies in one kernel). On GPUs the comparison folds
+  (each GPU kernel holds only its end: both orders in one GPU kernel cost registers). The order of
+  the parts is unchanged (not yet reviewed by the expert; bitwise equal to #409 in all 154 cases:
+  `tiltref/baseline3.jl`, time cases, electric edge, faces without dipoles; chain types identical
+  except the end, 84 cases). Gains: compiled edge code per magnet without a dipole halved (quad
+  Float64 SIMD 1006 -> 505 instructions, with spin 1900 -> 963, TPS 2598 -> 1299, typed IR 2452 ->
+  1231); SciBmad workload image 817 -> 792 MB, build 205 -> 199 s (one build each, Julia 1.10,
+  M4); tracking within +-2% on CPU (prepared, 500 of a kind, 1/1000 particles, Float64/Float32,
+  spin) and Metal (20,000 Float32, with and without spin), 2 alternating rounds. First tracks of
+  kinds outside the workload: kicker 0.64 -> 0.70 s, combined-function bend 1.2 -> 1.3 s, rolled
+  bend 0.8 -> 1.1 s (not investigated). Rejected (measured): (1) one copy of every part for all
+  magnets, a loop over the parts in the order of the end (`part = 4 + sgn*(p - 4)`, written so
+  that LLVM cannot unroll it back into both orders; with `entering ? p : 8 - p` it did): code
+  -16 to -44% per magnet, but kickers +2 to +6% on CPUs and Metal up to +28% (kicker), +13%
+  (bend); (2) the same with `Val` on GPUs: Metal kicker still +18% (the GPU pipeline did not
+  unroll the loop); (3) the parts as integers in a tuple, unrolled by recursion: native code as
+  small, but the image grew 817 -> 1008 MB and first tracks doubled (Julia could not see which
+  part each position was and inlined all of them everywhere); (4) the parts as types with one
+  method each: 885 MB (the many small specializations of the recursion are stored in the image).
+  Lesson: check the SciBmad workload image (TPS, Duals, all lanes), not only the native code of
+  one number type. Also measured (Dec 8 2026, DriftKick sextupoles, edges on/off): evaluating
+  batched strengths in each of the three calls (edge, body, edge) costs nothing measurable (Metal
+  20,000 Float32, CPU 1000), time dependent strengths cost ~6 us per element-pass on Metal (of
+  39): sharing the arguments of the edges and the body was not done.
 - Multipoles in a curved frame (`g_ref ≠ 0`, open; maintainer, Dec 8 2026: no code until curved
   multipoles exist). Today the multipoles of BendKick and RK4 are straight (`Im[K (x+iy)^(n+1)]`
   in the curved frame) in the body and in the edges (Forest-Milutinovic): consistent with each
@@ -347,11 +380,18 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   The test `bline_bend1` (alignment_lat.jl) held BeamTracking's own double-rolled values (0.035
   from Tao): now Tao's. Bmad digests lattices: a lattice file rewritten within the same second is
   read from the stale `.digested` file (delete it before each Tao run).
-- Strengths: `get_strengths(ele.bmultipoleparams, L, p_over_q_ref, ele.ref.field_scale)` with the 
-  **element** length `L` (integrated strengths are per element length, also in a slice).
+- Strengths: `strengths(ele)` (`get_strengths` with the **element** length `L`: integrated
+  strengths are per element length, also in a slice). What the body and the edges both use is
+  computed once in `universal!` and kept in the `LoweredElement` (Dec 8 2026): `drift_params(ele)`
+  (`tilde_m, gamsqr_0, beta_0` of the Bunch species at the body's reference) and, for a magnet
+  with edges (`ecase` not `nothing`, so never for zero length, where the strengths divide by L),
+  the strengths; without edges `strengths(ele)` computes them for the body. Chain types unchanged;
+  test ESR one particle (plain `track!`, 2 rounds): static 2.80-3.02 -> 2.86-2.96 ms, ramped
+  3.11-3.13 -> 2.97-3.05, per-particle ramp 4.67-4.87 -> 4.50-4.67.
 - RF: `omega = rf_omega_calc(ele.rfparams, ele.beamlineparams, ele.ref)`, `t_ref = (rf_phi0_calc(ele.rfparams, ele.ref.species_ref) - 3pi/2)/omega` (see "RF phase"), 
-  cavity params `(radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol_or_nothing, Val{sol}(), mm, kn, ks)`. 
-  Write the `Ksol`/`Val` pair as an `if`/`else` with literal `Val{true}()`/`Val{false}()`.
+  cavity params `(radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol, mm, kn, ks)`
+  with `Ksol = nothing` for a drift (`cavity!` tests `isnothing`; until Dec 8 2026 a `Val{sol}`
+  repeated it).
 - `radiation_params = ele.universalparams.rad_damping ? (q, mc2, E_ref) : nothing`; `photon_params` 
   only if `isprimitivetype(eltype(bunch.coords.v)) && rad_fluctuations`.
 - A `TimeDependentParam` compares equal to a number only if it is constant (`_isconst`), and any 

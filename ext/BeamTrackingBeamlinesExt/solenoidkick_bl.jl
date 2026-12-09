@@ -9,7 +9,7 @@
   isnothing(ele.emfieldparams) || error("SolenoidKick is not compatible with elements containing EMFieldParams. Try RK4 instead")
   L != 0 || error("SolenoidKick is not compatible with zero length elements. Try Exact instead")
 
-  tilde_m, gamsqr_0, beta_0 = drift_params(bunch.species, p_over_q_ref)
+  tilde_m, gamsqr_0, beta_0 = drift_params(ele)
 
   if isnothing(ele.bmultipoleparams) && isnothing(ele.rfparams)
     # Pure drift, use order 2 (exact solution)
@@ -37,7 +37,7 @@
 
   if isnothing(ele.bmultipoleparams)
     # Cavity with no BMultipoles
-    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, Val{false}(), SA[], SA[], SA[])
+    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, SA[], SA[], SA[])
     return push(kc, integration_launcher(BeamTracking.cavity!, params, nothing, tm, ele.universalparams))
   end
 
@@ -67,9 +67,9 @@
   else
     # Cavity with BMultipoles
     if isnothing(Ksol)
-      params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, Val{false}(), mm, kn, ks)
+      params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, mm, kn, ks)
     else
-      params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol, Val{true}(), mm, kn, ks)
+      params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, Ksol, mm, kn, ks)
     end
     return push(kc, integration_launcher(BeamTracking.cavity!, params, photon_params, tm, ele.universalparams))
   end

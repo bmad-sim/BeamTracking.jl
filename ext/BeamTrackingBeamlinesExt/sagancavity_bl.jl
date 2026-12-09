@@ -32,7 +32,7 @@ function universal!(
 ) where {ramp_particle_energy_without_rf, ramp_update_each_particle, shift_time}
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
                        beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref,
-                       nrm)
+                       nrm, nothing, nothing)
   L = ele.universalparams.L
   coords = bunch.coords
   !isactive(mapparams) || error("SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")

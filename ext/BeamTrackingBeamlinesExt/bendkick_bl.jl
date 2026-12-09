@@ -9,7 +9,7 @@
   isnothing(ele.emfieldparams) || error("BendKick is not compatible with elements containing EMFieldParams. Try RK4 instead")
   L != 0 || error("BendKick is not compatible with zero length elements. Try Exact instead")
 
-  tilde_m, gamsqr_0, beta_0 = drift_params(bunch.species, p_over_q_ref)
+  tilde_m, gamsqr_0, beta_0 = drift_params(ele)
 
   if isnothing(ele.bendparams) && isnothing(ele.bmultipoleparams)
     # Pure drift, use order 2 (exact solution)

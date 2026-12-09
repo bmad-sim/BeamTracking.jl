@@ -56,7 +56,7 @@
   end
 
   species = bunch.species
-  tilde_m, _, beta_0 = drift_params(species, p_over_q_ref)
+  tilde_m, _, beta_0 = drift_params(ele)
   charge = chargeof(species)
   p0c = R_to_pc(species, p_over_q_ref)
   mc2 = massof(species)

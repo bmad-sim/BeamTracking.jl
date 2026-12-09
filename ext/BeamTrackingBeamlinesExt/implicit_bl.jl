@@ -8,7 +8,7 @@
   isnothing(ele.mapparams) || error("Implicit is not compatible with elements containing MapParams. Try Exact instead")
   isnothing(ele.emfieldparams) || error("Implicit is not compatible with elements containing EMFieldParams. Try RK4 instead")
 
-  tilde_m, gamsqr_0, beta_0 = drift_params(bunch.species, p_over_q_ref)
+  tilde_m, gamsqr_0, beta_0 = drift_params(ele)
 
   if isnothing(ele.fourpotentialparams)
     # Pure drift, use order 2 (exact solution)
