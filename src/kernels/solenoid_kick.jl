@@ -55,7 +55,7 @@ end
 
 
 @makekernel fastgtpsa=true function exact_solenoid!(i, coords::Coords, ks, beta_0, gamsqr_0, tilde_m, a, L)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
 
   # Recurring variables
   rel_p = 1 + v[i,PZI]
@@ -65,9 +65,9 @@ end
   pt2 = px_k*px_k + py_k*py_k
   pr2 = rel_p2 - pt2
   good_momenta = (pr2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   pr2_1 = one(pr2)
   pr = sqrt(vifelse(good_momenta, pr2, pr2_1))
 
@@ -97,7 +97,7 @@ end
   v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
 
   if !isnothing(coords.q) && !isnothing(a)
-    q = coords.q
+    q = _particle_array(i, coords.q)
 
     beta_gamma = rel_p/tilde_m
     beta_gamma2 = beta_gamma*beta_gamma

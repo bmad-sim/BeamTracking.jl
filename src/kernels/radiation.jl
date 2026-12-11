@@ -3,7 +3,7 @@ Converts the transverse momenta from canonical momenta (px, py) to s derivatives
 (x', y').
 """
 @makekernel fastgtpsa=true function canonical_to_prime!(i, coords::Coords, g, ax, ay)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
 
   rel_p = 1 + v[i,PZI]
   px = v[i,PXI] - ax
@@ -12,9 +12,9 @@ Converts the transverse momenta from canonical momenta (px, py) to s derivatives
   pl2 = rel_p*rel_p - px*px - py*py
   pl2_0 = zero(pl2)
   good_momenta = (pl2 > pl2_0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   pl2_1 = one(pl2)
   pl = sqrt(vifelse(good_momenta, pl2, pl2_1)) 
 
@@ -33,7 +33,7 @@ Converts the transverse momenta from s derivatives (x', y') to canonical momenta
 (px, py).
 """
 @makekernel fastgtpsa=true function prime_to_canonical!(i, coords::Coords, g, ax, ay)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
 
   h = 1 + g*v[i,XI]
   rel_p = 1 + v[i,PZI]
@@ -41,9 +41,9 @@ Converts the transverse momenta from s derivatives (x', y') to canonical momenta
   pl2 = h*h + v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
   pl2_0 = zero(pl2)
   good_momenta = (pl2 > pl2_0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   pl2_1 = one(pl2)
   pl = sqrt(vifelse(good_momenta, pl2, pl2_1)) 
 
@@ -100,7 +100,7 @@ is in the horizontal plane.
   end
   return quote
     @inbounds begin @FastGTPSA begin
-      v = coords.v
+      v, state = _particle_arrays(i, coords)
       canonical_to_prime!(i, coords, g, ax, ay)
 
       h = 1 + g*v[i,XI]
@@ -109,9 +109,9 @@ is in the horizontal plane.
       pl2 = h*h + v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
       pl2_0 = zero(pl2)
       good_momenta = (pl2 > pl2_0)
-      alive_at_start = (coords.state[i] == STATE_ALIVE)
-      coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-      alive = (coords.state[i] == STATE_ALIVE)
+      alive_at_start = (state[i] == STATE_ALIVE)
+      state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+      alive = (state[i] == STATE_ALIVE)
       pl2_1 = one(pl2)
       pl = sqrt(vifelse(good_momenta, pl2, pl2_1)) 
 
@@ -136,7 +136,7 @@ the coordinate system has already been rotated such that the curvature
 is in the horizontal plane.
 """
 @makekernel fastgtpsa=true function deterministic_radiation_multipole!(i, coords::Coords, q, mc2, E_ref, g, mm, kn, ks, L) 
-  v = coords.v
+  v = _particle_array(i, coords.v)
 
   # Vector potential is (ax, ay, does-not-matter)
   if mm[1] == 0
@@ -176,7 +176,7 @@ is in the horizontal plane.
   end
   return quote
     @inbounds begin
-      v = coords.v
+      v, state = _particle_arrays(i, coords)
 
       h = 1 + g*v[i,XI]
       rel_p = 1 + v[i,PZI]
@@ -187,9 +187,9 @@ is in the horizontal plane.
       pl2 = rel_p*rel_p - px*px - py*py
       pl2_0 = zero(pl2)
       good_momenta = (pl2 > pl2_0)
-      alive_at_start = (coords.state[i] == STATE_ALIVE)
-      coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-      alive = (coords.state[i] == STATE_ALIVE)
+      alive_at_start = (state[i] == STATE_ALIVE)
+      state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+      alive = (state[i] == STATE_ALIVE)
       pl2_1 = one(pl2)
       pl = sqrt(vifelse(good_momenta, pl2, pl2_1)) 
 
@@ -240,7 +240,7 @@ end
 Gives radiation diffusion kick in a multipole.
 """
 @makekernel fastgtpsa=true function stochastic_radiation!(i, coords::Coords, s, backend, q, mc2, E_ref, g, w, w_inv, mm, kn, ks, L) 
-  v = coords.v
+  v = _particle_array(i, coords.v)
 
   if !isnothing(w)
     rotation!(i, coords, w, 0)

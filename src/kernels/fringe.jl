@@ -17,7 +17,7 @@
 function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax,
                  end_)
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v = _particle_array(i, coords.v)
     sgn = end_sign(end_)
     # The field in the wedge (only with face angles, i.e. BendParams)
     Kn0_wedge = isnothing(Kn0) ? 0 : Kn0
@@ -86,7 +86,7 @@ has_face(e::TPS) = !isequal(e, 0)
 # y' = x, py' = px), in which the skew dipole is a normal one of strength K
 @inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, ::Val{skew}) where {skew}
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v, state = _particle_arrays(i, coords)
     if skew
       x  = -v[i,YI]
       px = -v[i,PYI]
@@ -98,12 +98,12 @@ has_face(e::TPS) = !isequal(e, 0)
       y  = v[i,YI]
       py = v[i,PYI]
     end
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive = (state[i] == STATE_ALIVE)
 
     ps2 = rel_p*rel_p - px*px - py*py
     good_momenta = (ps2 > 0)
-    coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_momenta & alive, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
@@ -114,8 +114,8 @@ has_face(e::TPS) = !isequal(e, 0)
 
     y_sqrt2 = 1 + sgn*K*xp*yp/(ps*yp_factor)*2*y
     good_sqrt = (y_sqrt2 > 0)
-    coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_sqrt & alive, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     y_sqrt2_1 = one(y_sqrt2)
     y_sqrt = sqrt(vifelse(good_sqrt, y_sqrt2, y_sqrt2_1))
 
@@ -144,7 +144,7 @@ end
 # its terms of orders 1 and 2 are those checked against Xsuite and MAD-NG, see the tests)
 @inline function multipole_edge!(i, coords::Coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v, state = _particle_arrays(i, coords)
     dipole_term = (!isnothing(Kn0) | !isnothing(Ks0)) && !(alpha == 0) && nmax >= 0
     apply = dipole_term
     for j in 1:length(mm)
@@ -207,9 +207,9 @@ end
 
       delta = 1 - alphax*alphax - alphay*betax
       good_delta = (delta > 0)
-      alive_at_start = (coords.state[i] == STATE_ALIVE)
-      coords.state[i] = vifelse(!good_delta & alive_at_start, STATE_LOST, coords.state[i])
-      alive = (coords.state[i] == STATE_ALIVE)
+      alive_at_start = (state[i] == STATE_ALIVE)
+      state[i] = vifelse(!good_delta & alive_at_start, STATE_LOST, state[i])
+      alive = (state[i] == STATE_ALIVE)
       delta_1 = one(delta)
       delta = vifelse(good_delta, delta, delta_1)
       px_over_delta = v[i,PXI]/delta
@@ -237,7 +237,7 @@ end
 @inline function edge_spin!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn,
                             before)
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v = _particle_array(i, coords.v)
     if isnothing(Ksol)
       ax = 0
       ay = 0
@@ -299,13 +299,14 @@ end
 # those inside (potential phi = -kE x), in the order the particle passes them
 function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
   @inbounds begin @FastGTPSA begin
+    v = _particle_array(i, coords.v)
     if !isnothing(coords.q)
       if !isnothing(w)
         rotation!(i, coords, w, 0)
       end
 
       beta_0 = 1/sqrt(1 + tilde_m*tilde_m)
-      phi = -kE*coords.v[i,XI]
+      phi = -kE*v[i,XI]
       e_vec = (0, 0, -sgn*c_light(eltype(coords.v))*phi)
 
       if sgn > 0
@@ -330,7 +331,7 @@ end
 
 
 @makekernel fastgtpsa=true function exact_wedge!(i, coords::Coords, theta, Kn0, tilde_m, beta_0, a)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   px_0 = v[i,PXI]
   py_0 = v[i,PYI]
   rel_p = 1 + v[i,PZI]
@@ -338,17 +339,17 @@ end
 
   pt2 = rel_p2 - py_0*py_0
   good_momenta = (pt2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   pt2_1 = one(pt2)
   pt = sqrt(vifelse(good_momenta, pt2, pt2_1))
 
   ps2 = pt2 - px_0*px_0
   good_momenta = (ps2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
@@ -356,18 +357,18 @@ end
   new_px = v[i,PXI]*cos_theta + (ps - Kn0*v[i,XI])*sin_theta
   new_ps2 = pt2 - new_px*new_px
   good_momenta = (new_ps2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   new_ps2_1 = one(new_ps2)
   new_ps = sqrt(vifelse(good_momenta, new_ps2, new_ps2_1))
 
   xi_num = sin_theta*(2*v[i,XI]*px_0*cos_theta + (2*v[i,XI]*ps - Kn0*v[i,XI]*v[i,XI])*sin_theta)
   xi_den = new_ps + ps*cos_theta - px_0*sin_theta
   good_xi = ((xi_den > 0) | (xi_den < 0))
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_xi & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_xi & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   xi_den_1 = one(xi_den)
   xi_den = vifelse(good_xi, xi_den, xi_den_1)
   xi = xi_num/xi_den
@@ -382,9 +383,9 @@ end
   C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)/xi_den + S)
   D = new_ps*S + new_px*P
   good_D = (D > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_D & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_D & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   D_1 = one(D)
   D = vifelse(good_D, D, D_1)
   angle = Kn0*C/D
@@ -400,7 +401,7 @@ end
   v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
 
   if !isnothing(coords.q) && !isnothing(a)
-    q = coords.q
+    q = _particle_array(i, coords.q)
 
     beta_gamma = rel_p/tilde_m
     beta_gamma2 = beta_gamma*beta_gamma
@@ -426,14 +427,14 @@ end
 
 
 @makekernel fastgtpsa=true function polar_Y!(i, coords::Coords, theta, tilde_m, beta_0, a)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   rel_p = 1 + v[i,PZI]
 
   ps2 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
   good_momenta = (ps2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
@@ -445,8 +446,8 @@ end
   denom_1 = one(denom)
   denom_0 = zero(denom)
   good_denom = (abs_denom > denom_0)
-  coords.state[i] = vifelse(!good_denom & alive, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_denom & alive, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   denom = vifelse(good_denom, denom, denom_1)
 
   new_x = v[i,XI]/(c*denom) 
@@ -460,7 +461,7 @@ end
   v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
 
   if !isnothing(coords.q) && !isnothing(a)
-    q = coords.q
+    q = _particle_array(i, coords.q)
 
     theta_0 = zero(theta)
     angle = vifelse(alive, theta/2, theta_0)

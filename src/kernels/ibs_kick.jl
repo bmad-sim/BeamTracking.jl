@@ -1,10 +1,10 @@
 # stats: the statistics of the Bunch (one argument, so that prepared tracking computes them once per call)
 @inline function ibs_damping_and_diffusion!(i, coords::Coords, backend, ::Val{damping_on}, ::Val{fluctuations_on}, stats, g, w, w_inv, L) where {damping_on, fluctuations_on}
+  v, state = _particle_arrays(i, coords)
   tilde_m, gamma_0, b_coeff, integrals, diffusion_lambdas, diffusion_P, P, sigma_inv, means = stats
   @inbounds begin
     if isprimitivetype(eltype(coords.v))
-      v = coords.v
-      alive = (coords.state[i] == STATE_ALIVE)
+      alive = (state[i] == STATE_ALIVE)
 
       if !isnothing(w)
         rotation!(i, coords, w, 0)
@@ -24,15 +24,15 @@
       pl2 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
       pl2_0 = zero(pl2)
       good_momenta = (pl2 > pl2_0)
-      alive_at_start = (coords.state[i] == STATE_ALIVE)
-      coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-      alive = (coords.state[i] == STATE_ALIVE)
+      alive_at_start = (state[i] == STATE_ALIVE)
+      state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+      alive = (state[i] == STATE_ALIVE)
       pl2_1 = one(pl2)
       pl = sqrt(vifelse(good_momenta, pl2, pl2_1)) 
 
       dt_ds = h*rel_p/(beta*c_light(eltype(coords.v))*pl)
       moving_forward = (dt_ds > zero(dt_ds))
-      coords.state[i] = vifelse(!moving_forward & alive, STATE_LOST, coords.state[i])
+      state[i] = vifelse(!moving_forward & alive, STATE_LOST, state[i])
       dt_ds = vifelse(moving_forward, dt_ds, one(dt_ds))
       dt = dt_ds*L
 

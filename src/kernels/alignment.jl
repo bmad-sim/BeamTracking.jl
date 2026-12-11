@@ -37,8 +37,8 @@ end
 
 @inline function track_roll!(i, coords::Coords, c, s, q, ::Val{in}) where {in}
   @FastGTPSA begin @inbounds begin
-    v = coords.v
-    alive = (coords.state[i] == STATE_ALIVE)
+    v, state = _particle_arrays(i, coords)
+    alive = (state[i] == STATE_ALIVE)
     sr = in ? s : -s
     x  = v[i,XI]
     y  = v[i,YI]
@@ -48,7 +48,7 @@ end
     v[i,YI]  = vifelse(alive, c*y - sr*x, y)
     v[i,PXI] = vifelse(alive, c*px + sr*py, px)
     v[i,PYI] = vifelse(alive, c*py - sr*px, py)
-    q1 = coords.q
+    q1 = _particle_array(i, coords.q)
     if !isnothing(q1)
       qn = quat_mul(q, q1[i,Q0], q1[i,QX], q1[i,QY], q1[i,QZ])
       q1[i,Q0] = vifelse(alive, qn[Q0], q1[i,Q0])

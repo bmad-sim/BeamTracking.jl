@@ -57,15 +57,15 @@ have the form ``1 + ε`` for different small values of ``ε``.
 - `L`:       element length, in meters
 """
 @makekernel fastgtpsa=true function exact_drift!(i, coords::Coords, s, beta_0, gamsqr_0, tilde_m, L)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
 
   rel_p = 1 + v[i,PZI]
   P_t2 = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
   P_s2 = rel_p*rel_p - P_t2
   good_momenta = (P_s2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   P_s2_1 = one(P_s2)
   P_s = sqrt(vifelse(good_momenta, P_s2, P_s2_1))
 

@@ -56,15 +56,15 @@ Converts the longitudinal coordinates from (z, pz) to (τ, pτ) where
 nontrivial and this implementation still may not be optimal.
 """
 @makekernel fastgtpsa=true function bmad_to_mad!(i, coords::Coords, beta_0, tilde_m, phi)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   pz = v[i,PZI]
   
   rel_p = 1 + pz
   y = beta_0*(2*pz + pz*pz)
   good = (beta_0*y > -1)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   y_1 = one(y)
   x = 1 + beta_0*y
 
@@ -83,14 +83,14 @@ Converts the longitudinal coordinates from (τ, pτ) to (z, pz) where
 nontrivial and this implementation still may not be optimal.
 """
 @makekernel fastgtpsa=true function mad_to_bmad!(i, coords::Coords, beta_0, tilde_m, phi)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   ptau = v[i,PZI]
 
   y = ptau*2/beta_0 + ptau*ptau - phi*2/beta_0 + phi*phi - 2*ptau*phi
   good = (y > -1)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   y_1 = one(y)
   x = 1 + y
 
@@ -105,8 +105,8 @@ end
 
 
 @makekernel fastgtpsa=true function cavity_kick!(i, coords::Coords, beta_0, tilde_m, omega, t_ref, E0_normalized, L)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
   bmad_to_mad!(i, coords, beta_0, tilde_m, 0)
 
   t = t_ref - v[i,ZI]/c_light(eltype(coords.v))
@@ -132,7 +132,7 @@ multipoles.
 """
 function omega_cavity(i, coords::Coords, a, beta_0, tilde_m, omega, t_ref, E0_normalized, mm, kn, ks, L)
   @FastGTPSA begin @inbounds begin
-    v = coords.v
+    v = _particle_array(i, coords.v)
 
     beta_gamma = (1 + v[i,PZI])/tilde_m
     gamma = sqrt(1 + beta_gamma*beta_gamma)
@@ -176,8 +176,9 @@ end
 Rotates particle i's quaternion in a cavity.
 """
 @makekernel fastgtpsa=true function rotate_spin_cavity!(i, coords::Coords, a, beta_0, tilde_m, omega, t_ref, E0_normalized, mm, kn, ks, L)
-  q2 = coords.q
-  alive = (coords.state[i] == STATE_ALIVE)
+  state = _particle_array(i, coords.state)
+  q2 = _particle_array(i, coords.q)
+  alive = (state[i] == STATE_ALIVE)
   q1 = expq(omega_cavity(i, coords, a, beta_0, tilde_m, omega, t_ref, E0_normalized, mm, kn, ks, L), alive)
   q3 = quat_mul(q1, q2[i,Q0], q2[i,QX], q2[i,QY], q2[i,QZ])
   q2[i,Q0], q2[i,QX], q2[i,QY], q2[i,QZ] = q3

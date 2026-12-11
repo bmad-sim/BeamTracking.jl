@@ -18,18 +18,19 @@ ks: vector of skew multipole strengths scaled by Bρ0
 L: element length
 """
 @makekernel fastgtpsa=true function mkm_quadrupole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, k1, ks1, mm, kn, ks, L)
+  v, state = _particle_arrays(i, coords)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
   knl = map(k -> k*L/2, kn)
   ksl = map(k -> k*L/2, ks)
   
-  rel_p = 1 + coords.v[i,PZI]
-  px = coords.v[i,PXI]
-  py = coords.v[i,PYI]
+  rel_p = 1 + v[i,PZI]
+  px = v[i,PXI]
+  py = v[i,PYI]
   P_s2 = rel_p*rel_p - px*px - py*py
   good_momenta = (P_s2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
 
   if !isnothing(coords.q) && other_multipoles
     rotate_spin!(i, coords, a, 0, tilde_m, mm, knl, ksl, 2)
@@ -83,8 +84,8 @@ ks1: skew strength Ks1, or `nothing` for an upright quadrupole (the planes are t
 s: element length
 """
 @makekernel fastgtpsa=true function quadrupole_matrix!(i, coords::Coords, k1, ks1, s)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
 
   rel_p = 1 + v[i,PZI]
   xp = v[i,PXI] / rel_p  # x'
@@ -231,17 +232,17 @@ tilde_m:  1 / (βγ)_0  # mc^2 / p0·c
 s: element length
 """
 @makekernel fastgtpsa=true function quadrupole_kick!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, s)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
 
   P      = 1 + v[i,PZI]             # [scaled] total momentum, P/P0 = 1 + δ
   PtSqr  = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]  # (transverse momentum)^2, P⟂^2 = (Px^2 + Py^2) / P0^2
   Ps2    = P*P - PtSqr        
   good_momenta = (Ps2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
   Ps2_1 = one(Ps2)
   Ps = sqrt(vifelse(good_momenta, Ps2, Ps2_1)) # longitudinal momentum,   Ps   = √[(1 + δ)^2 - P⟂^2]
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive = (state[i] == STATE_ALIVE)
 
   new_x = v[i,XI] + s * v[i,PXI] * PtSqr / (P * Ps * (P + Ps))
   new_y = v[i,YI] + s * v[i,PYI] * PtSqr / (P * Ps * (P + Ps))

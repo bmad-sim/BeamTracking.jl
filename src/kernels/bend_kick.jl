@@ -22,18 +22,19 @@ Arguments
 - 'L'        -- length
 """
 @makekernel fastgtpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m, beta_0, a, g, w, w_inv, k0, mm, kn, ks, L)
+  v, state = _particle_arrays(i, coords)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
   knl = map(k -> k*L/2, kn)
   ksl = map(k -> k*L/2, ks)
 
-  rel_p = 1 + coords.v[i,PZI]
-  px = coords.v[i,PXI]
-  py = coords.v[i,PYI]
+  rel_p = 1 + v[i,PZI]
+  px = v[i,PXI]
+  py = v[i,PYI]
   P_s2 = rel_p*rel_p - px*px - py*py
   good_momenta = (P_s2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
 
   if !isnothing(w)
     rotation!(i, coords, w, 0)
@@ -86,7 +87,7 @@ Tracks a particle through a sector bend via exact tracking.
 - 'L'        -- length
 """
 @makekernel fastgtpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0, a, L)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   px_0 = v[i,PXI]
   py_0 = v[i,PYI]
   rel_p = 1 + v[i,PZI]
@@ -94,9 +95,9 @@ Tracks a particle through a sector bend via exact tracking.
 
   pt2 = rel_p2 - v[i,PYI]*v[i,PYI]
   good_momenta = (pt2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   pt2_1 = one(pt2)
   pt = sqrt(vifelse(good_momenta, pt2, pt2_1))
 
@@ -105,8 +106,8 @@ Tracks a particle through a sector bend via exact tracking.
   arg_1 = one(arg)
   arg_0 = zero(arg)
   good_arg = (abs_arg < arg_1)
-  coords.state[i] = vifelse(!good_arg & alive, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_arg & alive, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
 
   phi1 = theta + asin_s(vifelse(good_arg, arg, arg_0))
   gp = Kn0 / pt
@@ -122,8 +123,8 @@ Tracks a particle through a sector bend via exact tracking.
 
   cond = cplus*cplus + gp*alpha
   good_cond = (cond > 0)
-  coords.state[i] = vifelse(!good_cond & alive, STATE_LOST, coords.state[i]) # particle does not intersect the exit face
-  alive = (coords.state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_cond & alive, STATE_LOST, state[i]) # particle does not intersect the exit face
+  alive = (state[i] == STATE_ALIVE)
   cond_1 = one(cond)
   nasty_sqrt = sqrt(vifelse(good_cond, cond, cond_1))
 
@@ -151,13 +152,13 @@ Tracks a particle through a sector bend via exact tracking.
   v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
 
   if !isnothing(coords.q) && !isnothing(a)
-    q = coords.q
+    q = _particle_array(i, coords.q)
 
     ps2 = pt2 - px_0*px_0
     good_momenta = (ps2 > 0)
-    alive_at_start = (coords.state[i] == STATE_ALIVE)
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive_at_start = (state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 

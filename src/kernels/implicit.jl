@@ -39,9 +39,9 @@ end
 
 function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{implicit_use_newton}, ds) where {U, normalized, implicit_use_newton}
   @inbounds begin
-    v = coords.v
+    v, state = _particle_arrays(i, coords)
     T = typeof(scalar(v[i,XI]))
-    alive_at_start = (coords.state[i] == STATE_ALIVE)
+    alive_at_start = (state[i] == STATE_ALIVE)
 
     v_orig::NTuple{6,T} = (scalar(v[i,XI]), scalar(v[i,PXI]), scalar(v[i,YI]), scalar(v[i,PYI]), scalar(v[i,ZI]), scalar(v[i,PZI]))
     v_new::NTuple{6,T} = v_orig
@@ -58,7 +58,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     v_new = (x_new[1], v_new[PXI], x_new[2], v_new[PYI], x_new[3], v_new[PZI])
 
     x_deriv, good_momenta = dH_dx(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, Val{normalized}(), Val{true}())
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
     p_new::NTuple{3,T} = (v_new[PXI], v_new[PYI], v_new[PZI]) .- (ds/2 .* x_deriv)
     v_new = (v_new[XI], p_new[1], v_new[YI], p_new[2], v_new[ZI], p_new[3])
 
@@ -157,7 +157,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     v_new = (v_new[XI], p_new[1], v_new[YI], p_new[2], v_new[ZI], p_new[3])
 
     p_deriv, good_momenta = dH_dp(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, Val{normalized}(), Val{true}())
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
     x_new = (v_new[XI], v_new[YI], v_new[ZI]) .+ (ds/2 .* p_deriv)
     v_new = (x_new[1], v_new[PXI], x_new[2], v_new[PYI], x_new[3], v_new[PZI])
 
@@ -240,7 +240,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
       v_final = v_new
     end
 
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive = (state[i] == STATE_ALIVE)
 
     v[i,XI]  = vifelse(alive, v_final[XI],  v[i,XI])
     v[i,PXI] = vifelse(alive, v_final[PXI], v[i,PXI])
@@ -255,6 +255,7 @@ end
 
 function find_root_x_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ds) where {U}
   @inbounds begin
+    state = _particle_array(i, coords.state)
     ε = my_eps(v[1])
     T = eltype(v)
     N_max = 100
@@ -272,7 +273,7 @@ function find_root_x_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
       x = x_new
       N += 1
     end
-    coords.state[i] = vifelse(!conv & (coords.state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, coords.state[i])
+    state[i] = vifelse(!conv & (state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, state[i])
     return x
   end
 end
@@ -280,6 +281,7 @@ end
 
 function find_root_p_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ds) where {U}
   @inbounds begin
+    state = _particle_array(i, coords.state)
     ε = my_eps(v[1])
     T = eltype(v)
     N_max = 100
@@ -297,7 +299,7 @@ function find_root_p_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
       p = p_new
       N += 1
     end
-    coords.state[i] = vifelse(!conv & (coords.state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, coords.state[i])
+    state[i] = vifelse(!conv & (state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, state[i])
     return p
   end
 end
@@ -305,6 +307,7 @@ end
 
 function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ds) where {U}
   @inbounds begin
+    state = _particle_array(i, coords.state)
     ε = my_eps(v[1])
     T = eltype(v)
     N_max = 100
@@ -327,7 +330,7 @@ function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       x = x .+ sol
       N += 1
     end
-    coords.state[i] = vifelse(!conv & (coords.state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, coords.state[i])
+    state[i] = vifelse(!conv & (state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, state[i])
     return x
   end
 end
@@ -335,6 +338,7 @@ end
 
 function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ds) where {U}
   @inbounds begin
+    state = _particle_array(i, coords.state)
     ε = my_eps(v[1])
     T = eltype(v)
     N_max = 100
@@ -357,7 +361,7 @@ function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       p = p .+ sol
       N += 1
     end
-    coords.state[i] = vifelse(!conv & (coords.state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, coords.state[i])
+    state[i] = vifelse(!conv & (state[i] == STATE_ALIVE), STATE_IMPLICIT_NONCONVERGENCE, state[i])
     return p
   end
 end
@@ -728,7 +732,7 @@ Rotates spins and applies radiation damping kicks for implicit integrators.
 """
 function deterministic_radiation_and_spin_implicit!(i, coords, s, radiation_params, a, g, beta_0, tilde_m, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ::Val{rad_first}, L) where {U, rad_first}
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v = _particle_array(i, coords.v)
     t = (s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
     phi, ax, ay, ex, ey, ez, bx, by, bz = implicit_fields(v[i,XI], v[i,YI], s, t, g, potential_and_jac, potential_params, p_over_q_ref, normalized)
@@ -764,8 +768,8 @@ Applies radiation diffusion kick for implicit integrators.
 """
 function stochastic_radiation!(i, coords::Coords, s, ::typeof(implicit_integrator!), backend, q, mc2, E_ref, g, w, w_inv, potential_and_jac::U, potential_params, p_over_q_ref, normalized, s0, L) where {U}
   @inbounds begin
+    v = _particle_array(i, coords.v)
     s = s + s0 # s from the element entrance (see implicit_integrator!)
-    v = coords.v
     if !isnothing(w)
       rotation!(i, coords, w, 0)
     end
@@ -790,7 +794,7 @@ end
 
 function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potential_and_jac, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{in}) where {normalized,in}
   @inbounds begin @FastGTPSA begin
-    v = coords.v
+    v = _particle_array(i, coords.v)
     t = (cur_s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
     phi = potential_and_jac(v[i,XI], v[i,YI], cur_s, t, potential_params)[1][1]

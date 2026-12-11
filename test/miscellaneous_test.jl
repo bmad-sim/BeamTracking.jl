@@ -3,6 +3,38 @@ using AtomicAndPhysicalConstants
 import BeamTracking as BT
 
 @testset "Miscellaneous" begin
+  @testset "SIMD particle array indexing" begin
+    for (T, width) in ((Float64, 8), (Float32, 16), (UInt8, 4))
+      rows = width + 3
+      lane = SIMD.VecRange{width}(3)
+      values = SIMD.Vec(ntuple(j -> T(2*j), width))
+      original = reshape(T.(1:5*rows), rows, 5)
+      data = copy(original)
+      for a in (data, view(data, :, 2:4), view(data, :, 1:2:5))
+        copyto!(data, original)
+        expected = copy(original)
+        col = a === data ? 2 : 3
+        access = BT._particle_array(lane, a)
+        @test Tuple(access[lane, 2]) == Tuple(expected[3:width+2, col])
+        access[lane, 2] = values
+        expected[3:width+2, col] .= Tuple(values)
+        @test data == expected
+        @test_throws BoundsError access[SIMD.VecRange{width}(5), 2]
+        @test_throws BoundsError setindex!(access, values, lane, 0)
+      end
+
+      # State is indexed linearly, including when its storage starts partway through a vector.
+      data = collect(UInt8, 1:rows+4)
+      expected = copy(data)
+      state = BT._particle_array(lane, view(data, 3:rows+2))
+      @test Tuple(state[lane]) == Tuple(expected[5:width+4])
+      @test_throws BoundsError state[SIMD.VecRange{width}(typemax(Int))]
+      state[lane] = STATE_LOST
+      expected[5:width+4] .= STATE_LOST
+      @test data == expected
+    end
+  end
+
   @test Beamlines.R_to_v(Species("He--"), -0.3) ≈ 1.4442639106654184e7
 
   # Energy conversions must be consistent for any charge state (|Z| != 1 included).

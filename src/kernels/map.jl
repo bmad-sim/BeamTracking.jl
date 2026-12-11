@@ -1,7 +1,7 @@
 @makekernel fastgtpsa=true function map!(i, coords::Coords, transport_map, transport_map_params, L)
-  v = coords.v
-  q = coords.q
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  q = _particle_array(i, coords.q)
+  alive = (state[i] == STATE_ALIVE)
   
   v_in = (v[i,XI], v[i,PXI], v[i,YI], v[i,PYI], v[i,ZI], v[i,PZI])
 

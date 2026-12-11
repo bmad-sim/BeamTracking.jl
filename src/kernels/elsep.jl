@@ -21,7 +21,7 @@ end
 
 
 @makekernel fastgtpsa=true function exact_elsep!(i, coords::Coords, kE, beta_0, tilde_m, a, L)
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   x = v[i,XI]
   px = v[i,PXI]
   px2 = px*px
@@ -33,9 +33,9 @@ end
   
   ps2 = rel_E*rel_E - tilde_m2 - px2 - py2
   good_momenta = (ps2 > 0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
   
@@ -58,30 +58,30 @@ end
   v[i,ZI]  = vifelse(alive, new_tau, v[i,ZI])
 
   if !isnothing(coords.q) && !isnothing(a)
-    q = coords.q
+    q = _particle_array(i, coords.q)
 
     dpx = px*kE*cosh_arg_minus_1_over_kE + (x*kE + ptau_plus_inv_beta_0)*sinh_arg
     p_perp2 = py2 + ps2
     factor = tilde_m2 + p_perp2
 
     good_momenta = (p_perp2 > 0)
-    alive_at_start = (coords.state[i] == STATE_ALIVE)
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive_at_start = (state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     p_perp = sqrt(vifelse(good_momenta, p_perp2, ps2_1))
 
     mgamma_i2 = factor + px2
     good_momenta = (mgamma_i2 > 0)
-    alive_at_start = (coords.state[i] == STATE_ALIVE)
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive_at_start = (state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     mgamma_i = sqrt(vifelse(good_momenta, mgamma_i2, ps2_1))
 
     mgamma_f2 = factor + v[i,PXI]*v[i,PXI]
     good_momenta = (mgamma_f2 > 0)
-    alive_at_start = (coords.state[i] == STATE_ALIVE)
-    coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-    alive = (coords.state[i] == STATE_ALIVE)
+    alive_at_start = (state[i] == STATE_ALIVE)
+    state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+    alive = (state[i] == STATE_ALIVE)
     mgamma_f = sqrt(vifelse(good_momenta, mgamma_f2, ps2_1))
 
     mdgamma = (px + v[i,PXI])/(mgamma_i + mgamma_f)*dpx
@@ -103,8 +103,9 @@ end
 
 
 @makekernel fastgtpsa=true function deterministic_radiation_elsep!(i, coords::Coords, beta_0, tilde_m, q, mc2, E_ref, kE, L)
+  v = _particle_array(i, coords.v)
   e_vec = (c_light(eltype(coords.v))*kE, 0, 0)
-  phi = -kE*coords.v[i,XI]
+  phi = -kE*v[i,XI]
 
   mad_to_bmad!(i, coords, beta_0, tilde_m, phi)
   deterministic_radiation_field!(i, coords, q, mc2, E_ref, 0, 0, 0, e_vec, (0, 0, 0), L)
@@ -113,12 +114,13 @@ end
 
 
 @makekernel function stochastic_radiation!(i, coords::Coords, s, ::typeof(exact_elsep!), backend, q, mc2, E_ref, kE, w, w_inv, L)
+  v = _particle_array(i, coords.v)
   if !isnothing(w)
     rotation!(i, coords, w, 0)
   end
 
   e_vec = (c_light(eltype(coords.v))*kE, 0, 0)
-  phi = -kE*coords.v[i,XI]
+  phi = -kE*v[i,XI]
   tilde_m = mc2/E_ref # ultrarelativistic approximation
 
   mad_to_bmad!(i, coords, 1, tilde_m, phi)
@@ -133,11 +135,12 @@ end
 
 function callback_electric!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, kE, w, ::Val{in}) where {in}
   @inbounds begin @FastGTPSA begin
+    v = _particle_array(i, coords.v)
     # The field is along x in the frame rotated by w (see elsep_rad!), so the potential uses that x
     if isnothing(w)
-      x = coords.v[i,XI]
+      x = v[i,XI]
     else
-      x = (1 - 2*(w[QY]*w[QY] + w[QZ]*w[QZ]))*coords.v[i,XI] + 2*(w[QX]*w[QY] - w[QZ]*w[Q0])*coords.v[i,YI]
+      x = (1 - 2*(w[QY]*w[QY] + w[QZ]*w[QZ]))*v[i,XI] + 2*(w[QX]*w[QY] - w[QZ]*w[Q0])*v[i,YI]
     end
     phi = -kE*x
     if in

@@ -1,6 +1,6 @@
 @makekernel fastgtpsa=true function patch_offset!(i, coords::Coords, tilde_m, dx, dy, dt)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
   rel_p = 1 + v[i,PZI]
   new_x = v[i,XI] - dx
   new_y = v[i,YI] - dy
@@ -11,14 +11,14 @@
 end
 
 @makekernel fastgtpsa=true function patch!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, dt, dx, dy, dz, winv, L) 
-  v = coords.v
+  v, state = _particle_arrays(i, coords)
   rel_p = 1 + v[i,PZI]
   ps_02 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
   ps_02_0 = zero(ps_02)
   good_momenta = (ps_02 > ps_02_0)
-  alive_at_start = (coords.state[i] == STATE_ALIVE)
-  coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  alive_at_start = (state[i] == STATE_ALIVE)
+  state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, state[i])
+  alive = (state[i] == STATE_ALIVE)
   ps_02_1 = one(ps_02)
   ps_0 = sqrt(vifelse(good_momenta, ps_02, ps_02_1))
   # Only apply rotations if needed

@@ -206,8 +206,8 @@ end
 
 @makekernel fastgtpsa=true function sagan_cavity_kick!(i, coords::Coords, 
                             a, q_voltage, rf_omega, t_phi0, t_ref, mass, P0c)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
 
   pz = v[i,PZI]
   Pc = (1 + pz) * P0c
@@ -230,8 +230,8 @@ end
 
   to_energy_coords!(i, coords, beta)
   rad = dE*dE + 2*sqrt(Pc*Pc + mass^2) * dE + Pc*Pc
-  coords.state[i] = vifelse(rad < 0, STATE_LOST_PZ, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  state[i] = vifelse(rad < 0, STATE_LOST_PZ, state[i])
+  alive = (state[i] == STATE_ALIVE)
   sqrt_rad = vifelse(alive, sqrt(abs(rad)), one(rad))
   pz = vifelse(alive, pz + (sqrt_rad - Pc)/P0c, pz)  
 
@@ -248,8 +248,8 @@ end
 #---------------------------------------------------------------------------------------------------
 
 @makekernel fastgtpsa=true function rf_pondermotive_kick!(i, coords, q_gradient, a, mass, P0c, L)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
   inv_rel_p = 1 / (1 + v[i,PZI])
   coef = q_gradient^2 * L / (8 * P0c^2) * inv_rel_p
 
@@ -269,8 +269,8 @@ edge = +1 => entering, edge = -1 => exiting
 """
 @makekernel fastgtpsa=true function sagan_cavity_fringe!(i, coords,
                                       a, q_gradient, rf_omega, t_phi0, t_ref, mass, P0c, edge)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
 
   pz = v[i,PZI]
   Pc = (1 + pz) * P0c
@@ -284,8 +284,8 @@ edge = +1 => entering, edge = -1 => exiting
   dez_dz_field = q_gradient * sin_phase * rf_omega / c_light(eltype(coords.v))
   dE = -edge * dez_dz_field * (v[i,XI]*v[i,XI] + v[i,YI]*v[i,YI]) / 4
   rad = dE*dE + 2*sqrt(Pc*Pc + mass^2) * dE + Pc*Pc
-  coords.state[i] = vifelse(rad < 0, STATE_LOST_PZ, coords.state[i])
-  alive = (coords.state[i] == STATE_ALIVE)
+  state[i] = vifelse(rad < 0, STATE_LOST_PZ, state[i])
+  alive = (state[i] == STATE_ALIVE)
   sqrt_rad = vifelse(alive, sqrt(abs(rad)), one(rad))
   pz = vifelse(alive, pz + (sqrt_rad - Pc)/P0c, pz)  
   # Spin
@@ -349,8 +349,8 @@ end
 Convert from `(z, pz)` to `(c(t_ref - t), E/P0c)` coords.
 """
 @makekernel fastgtpsa=true function to_energy_coords!(i, coords::Coords, beta)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
   v[i,ZI]  = vifelse(alive, v[i,ZI]/ beta, v[i,ZI])
   v[i,PZI] = vifelse(alive, (1 + v[i,PZI]) / beta, v[i,PZI])
 end
@@ -364,8 +364,8 @@ Convert from `(c(t_ref - t), E/P0c)` to `(z, pz)` coords. `pz` is an input since
 more accurately by the calling routine.
 """
 @makekernel fastgtpsa=true function to_momentum_coords!(i, coords::Coords, mass, P0c, pz)
-  v = coords.v
-  alive = (coords.state[i] == STATE_ALIVE)
+  v, state = _particle_arrays(i, coords)
+  alive = (state[i] == STATE_ALIVE)
 
   m_over_pc = mass / ((1 + pz) * P0c)
   beta = 1 / sqrt(1 + m_over_pc * m_over_pc)

@@ -36,6 +36,54 @@ struct Coords{S,V,Q,W,T}
   end
 end
 
+# SIMD.jl's general VecRange indexing leaves bounds and LinearIndices code in the inferred
+# tracking kernels on Julia 1.10, even under @inbounds. These arrays are contiguous in linear
+# index order, so a whole lane can be loaded or stored at its first particle's address.
+struct _LaneArray{T,A<:AbstractArray{T}}
+  data::A
+end
+
+@inline _particle_array(i, a) = a
+@inline _particle_array(::SIMD.VecRange,
+                        a::Union{Array{T,D},Base.FastContiguousSubArray{T,D,<:Array}}) where {T,D} =
+  _LaneArray(a)
+@inline _particle_arrays(i, c) = (_particle_array(i, c.v), _particle_array(i, c.state))
+
+Base.eltype(::Type{<:_LaneArray{T}}) where {T} = T
+@inline _lane_pointer(a, i) = pointer(a, first(i))
+@inline function _lane_pointer(a::AbstractMatrix, i, col)
+  rows = size(a, 1)
+  row = first(i) - firstindex(a, 1) + firstindex(a)
+  return pointer(a, row + rows * (col - firstindex(a, 2)))
+end
+
+# Keep checked accesses out of the inferred @inbounds path. Checking both scalar endpoints
+# also rejects a lane whose last index would overflow.
+@noinline function _check_lane(a, i, col...)
+  checkbounds(a, first(i), col...)
+  checkbounds(a, last(i), col...)
+end
+
+Base.@propagate_inbounds function Base.getindex(a::_LaneArray{T}, i::SIMD.VecRange{N},
+                                                col::Vararg{Int,M}) where {T,N,M}
+  data = a.data
+  @boundscheck _check_lane(data, i, col...)
+  return GC.@preserve data SIMD.vload(SIMD.Vec{N,T}, _lane_pointer(data, i, col...))
+end
+
+Base.@propagate_inbounds function Base.setindex!(a::_LaneArray{T}, x::SIMD.Vec{N,T},
+                                                 i::SIMD.VecRange{N},
+                                                 col::Vararg{Int,M}) where {T,N,M}
+  data = a.data
+  @boundscheck _check_lane(data, i, col...)
+  GC.@preserve data SIMD.vstore(x, _lane_pointer(data, i, col...))
+  return a
+end
+
+Base.@propagate_inbounds Base.setindex!(a::_LaneArray{T}, x::Number, i::SIMD.VecRange{N},
+                                        col::Vararg{Int,M}) where {T,N,M} =
+  setindex!(a, SIMD.Vec{N,T}(x), i, col...)
+
 mutable struct Bunch{B,T,C<:Coords}
   species::Species # Species
   p_over_q_ref::B         # Defines normalization of phase space coordinates
