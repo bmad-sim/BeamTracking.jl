@@ -780,6 +780,21 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
     epilogue where its cost model sees a gain, scalar remainder). Dropped: SIMDMathFunctions
     without forced inlining (-23 MB): RF cavities 6-7% and large-angle bends 2-3% slower, and
     the called SLEEF functions round differently (VectorizationBase's fast-math flags).
+  - What remains (Dec 13 2026, 1.10 image 452.8 MB with SciBmad#213; machine code 15 MB, the
+    rest stored IR and metadata, 75% of the IR line tables: SciBmad `AGENTS.md`, "What a
+    package image is made of"). BeamTracking's stored IR by coordinate type: `VecRange{8}` 43.7
+    MB, TPS 40.8, `VecRange{2}` 36.1, Dual 35.1, scalar Float64 27.2, scalar Float32 14.1,
+    `VecRange{16}` 11.3, `VecRange{4}` 10.6; by method `integrate_steps!` 33, `fringe!` 24.6,
+    `mkm_quadrupole!` 23.7, `universal!` 18.5 (host side, per element shape). Base, Broadcast
+    and StaticArrays specializations 55 MB (TPS 8, Dual 8, Float32 only 3, the rest 36). Each
+    kernel is specialized per coordinate type, lane width and parameter shape (which
+    parameters are `nothing`, `Val`s): per lane type `fringe!` has 16 instances, 6 without the
+    `nothing`/`Val` distinctions, `mkm_quadrupole!` 12 (6), `integrate_steps!` 46 (38), so
+    making absent parameters runtime zeros would save only ~5 MB per lane type and cost
+    arithmetic. The large levers are the workload's coverage (each coordinate type it tracks
+    adds a full kernel set: Float32 on the CPU ~39 MB, TPS ~49, Duals ~44 with their Base
+    specializations), the remainder lanes (rejected above) and Julia >= 1.12 (330 MB for the
+    same workload).
 - `run!` reads the coordinates with `getfield(bunch, :coords)`: through `Bunch`'s `getproperty` 
   (not constant-folded there) the `Coords`, with the callbacks in it, were boxed for every chain, 
   one allocation per element (6,276 per ESR turn; removing it made the prepared `track!` of one 
