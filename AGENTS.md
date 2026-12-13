@@ -726,6 +726,13 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 
 ## Performance rules
 
+- In `@inbounds` tracking kernels, use `_particle_array(i, a)` for coordinate arrays, or
+  `v, state = _particle_arrays(i, coords)`. For a `VecRange` on an Array or a contiguous view
+  of one, this uses a GC-preserved vector load or store. Scalar indices use the original array.
+  Julia 1.10.14 retained the general SIMD.jl bounds and index calculations in its inferred code:
+  one eight-lane Float64 load fell from 102 statements to 22, with identical arm64 instructions.
+  The SciBmad workload image fell from 678 MB to 546 MB. Keep ordinary indexing in checked
+  kernels: using the accessor in `quadrupole_magnus6!` added 16 calls to check bounds.
 - `run!` reads the coordinates with `getfield(bunch, :coords)`: through `Bunch`'s `getproperty` 
   (not constant-folded there) the `Coords`, with the callbacks in it, were boxed for every chain, 
   one allocation per element (6,276 per ESR turn; removing it made the prepared `track!` of one 
