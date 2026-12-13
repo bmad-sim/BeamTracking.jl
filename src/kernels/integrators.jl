@@ -35,7 +35,8 @@ function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_s
 end
 
 @inline function order_two_integrator!(i, coords::Coords, ker, params, photon_params, ds_step, n_steps, use_optimized_schemes, L, kcoords=_without_callbacks(coords))
-  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, (ds_step,), kcoords)
+  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, (ds_step,),
+                          kcoords)
 end
 
 @inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L, kcoords=_without_callbacks(coords)) where {V, use_optimized_schemes}

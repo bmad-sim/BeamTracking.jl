@@ -287,4 +287,5 @@ Compatible with @makekernel and the package's kernel architecture.
 end
 
 # It runs the callbacks: the Coords with them (it builds the other itself: see _without_callbacks)
-@inline _call_kernel(kernel::typeof(rk4_kernel!), i, coords, kcoords, args...) = kernel(i, coords, args...)
+@inline _call_kernel(kernel::typeof(rk4_kernel!), i, coords, kcoords, args...) =
+  kernel(i, coords, args...)

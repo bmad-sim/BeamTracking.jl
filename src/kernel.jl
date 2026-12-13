@@ -256,7 +256,8 @@ function __generic_kernel_ramp!(i, coords::Coords, chain, ref, batch_start, tran
   @assert last(chain).args[1] isa TimeFunction
   @assert last(chain).args[2] isa TimeFunction
   # Have to store each particles initial time:
-  t_initial = @inbounds compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, ref.beta_gamma_enter)
+  t_initial = @inbounds compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter,
+                                     ref.beta_gamma_enter)
   @inline __generic_kernel_noramp!(i, coords, Base.front(chain), ref, batch_start, transforms_out, transforms_in, t_initial)
   # With initial particle's time we now know the dbeta_gamma to evaluate for the last function
   beta_gamma_in_ele = teval(last(chain).args[1], t_initial)
@@ -408,7 +409,7 @@ end
     if backend isa CPU
       # KernelAbstractions on the CPU (PoCL) is only used when asked for: called through an
       # inference barrier, so that it is not compiled (and stored in package images) with every
-      # kernel chain that runs on the CPU (~30 MB of the SciBmad image)
+      # kernel chain that runs on the CPU (44 MB of the SciBmad image)
       Base.inferencebarrier(_launch_KA!)(backend, coords, kc, groupsize, N_particle)
     else
       _launch_KA!(backend, coords, kc, groupsize, N_particle)

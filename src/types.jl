@@ -57,7 +57,8 @@ Base.size(a::_LaneArray) = size(a.data)
 Base.IndexStyle(::Type{<:_LaneArray}) = IndexLinear()
 Base.@propagate_inbounds Base.getindex(a::_LaneArray, i::Int) = a.data[i]
 Base.@propagate_inbounds Base.setindex!(a::_LaneArray, x, i::Int) = (a.data[i] = x; a)
-Base.unsafe_convert(::Type{Ptr{T}}, a::_LaneArray{T}) where {T} = Base.unsafe_convert(Ptr{T}, a.data)
+Base.unsafe_convert(::Type{Ptr{T}}, a::_LaneArray{T}) where {T} =
+  Base.unsafe_convert(Ptr{T}, a.data)
 Base.elsize(::Type{<:_LaneArray{T}}) where {T} = sizeof(T)
 
 # first(i) <= n - (N - 1) and not last(i) <= n, which overflows for the largest Int
@@ -82,7 +83,8 @@ Base.@propagate_inbounds function Base.getindex(a::_LaneArray{T}, i::SIMD.VecRan
 end
 
 Base.@propagate_inbounds function Base.setindex!(a::_LaneArray{T}, x::SIMD.Vec{N,T},
-                                                 i::SIMD.VecRange{N}, I::Vararg{Int,M}) where {T,N,M}
+                                                 i::SIMD.VecRange{N},
+                                                 I::Vararg{Int,M}) where {T,N,M}
   @boundscheck _check_lane(a, i, I)
   SIMD.vstore(x, _lane_pointer(a, i, I))
   return a
