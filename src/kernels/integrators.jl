@@ -235,7 +235,8 @@ end
 end
 
 # The integrators run the callbacks (in integrate_steps!): both Coords (see _without_callbacks)
-@inline _call_kernel(kernel::Union{typeof(order_two_integrator!),typeof(order_four_integrator!),
-                                   typeof(order_six_integrator!),typeof(order_eight_integrator!),
-                                   typeof(order_ten_integrator!)}, i, coords, kcoords, args...) =
-  kernel(i, coords, args..., kcoords)
+const _Integrator = Union{typeof(order_two_integrator!),typeof(order_four_integrator!),
+                         typeof(order_six_integrator!),typeof(order_eight_integrator!),
+                         typeof(order_ten_integrator!)}
+@inline _kernel_coords(kernel::_Integrator, coords, kcoords) = coords
+@inline _kernel_tail(kernel::_Integrator, kcoords) = (kcoords,)

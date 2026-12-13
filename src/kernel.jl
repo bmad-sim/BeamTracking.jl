@@ -246,7 +246,8 @@ end
   @unroll for kcall in chain
     bargs = process_batch_args(i, kcall.args, batch_start)
     args = process_time_args(bargs, t)
-    _call_kernel(kcall.kernel, i, body_coords, kcoords, args...) # (see _without_callbacks)
+    kcall.kernel(i, _kernel_coords(kcall.kernel, body_coords, kcoords), args...,
+                 _kernel_tail(kcall.kernel, kcoords)...) # (see _without_callbacks)
   end
 end
 

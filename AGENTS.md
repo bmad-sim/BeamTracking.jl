@@ -730,7 +730,7 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   inferred code of every compiled method (on Julia 1.10 ~95% of the file; machine code ~3%), and
   the kernels are inlined into each other and compiled per chain type, lane width and number
   type, so code that is dead at run time still costs image size wherever it is inlined. Image
-  (SciBmad workload, Julia 1.10 / 1.13): 678.4 / 448.9 MB before, 485.1 / 337.6 MB after the
+  (SciBmad workload, Julia 1.10 / 1.13): 678.4 / 448.9 MB before, 478.3 / 334.2 MB after the
   changes below. Measure with PkgCacheInspector (`info_cachefile`, sizes of
   `ci.inferred` per method and per lane type) before choosing what to change, and check every
   change for cost with the machine code of all lane instances (SciBmad `AGENTS.md`,
@@ -755,13 +755,17 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   - KernelAbstractions on the CPU (PoCL) is launched through `Base.inferencebarrier` (GPU
     arrays directly): it was compiled into every CPU chain (`cpu_generic_kernel!`, Adapt). -44 MB.
   - Kernels that do not run the callbacks get the `Coords` without them (`_NoCallbacks`,
-    `_without_callbacks`, `_call_kernel` in `src/callbacks.jl`): the callbacks of an element
-    hold its transforms, `g` and more, so every misaligned element compiled its own copy of every
-    kernel. The integrators (`order_*_integrator!` via `integrate_steps!`, `rk4_kernel!`) get
-    both. Both are built in `__generic_kernel_noramp!`, which has a GC frame anyway: built in the
-    chain loop, the stripped `Coords` passed to kernels that are not inlined gave it a GC frame
-    (+7% for one particle). A kernel that runs callbacks with the stripped `Coords` stops with an
-    error (negative control: integrators given it, with a 4-step quadrupole). -27 MB.
+    `_without_callbacks`, `_kernel_coords`, `_kernel_tail` in `src/callbacks.jl`): the callbacks
+    of an element hold its transforms, `g` and more, so every misaligned element compiled its own
+    copy of every kernel. The integrators (`order_*_integrator!` via `integrate_steps!`,
+    `rk4_kernel!`) get both. Both are built in `__generic_kernel_noramp!`, which has a GC frame
+    anyway: built in the chain loop, the stripped `Coords` passed to kernels that are not inlined
+    gave it a GC frame (+7% for one particle). A kernel that runs callbacks with the stripped
+    `Coords` stops with an error (negative control: integrators or `rk4_kernel!` given it, with a
+    4-step quadrupole). -27 MB. The chain loop calls each kernel itself, `_kernel_coords` and
+    `_kernel_tail` only select its arguments: an `@inline` wrapper that made the call
+    (`_call_kernel`, 540 instances) stored the inlined kernel once more per instance (-6.8 MB;
+    1.13: -3.4 MB).
   - Kept: the native-width remainder loop (60 MB): without it Float64 bunches of 2-23 particles
     were 12-22% slower, Float32 bunches of 4-31 particles 61-129%, 100 particles 5/11%, ~1000
     particles 1-2% (LLVM's vectorizer has the same structure: vector loop, a narrower vectorized
