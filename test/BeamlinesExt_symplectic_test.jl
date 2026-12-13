@@ -584,7 +584,7 @@
     @test b0.coords.q ≈ q_expected
 
     # Bend with deterministic radiation:
-    ele = LatElement(L=2.0, g=0.1, tracking_method=BendKick(order=6), rad_damping=true, fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
+    ele = LatElement(L=2.0, g=0.1, tracking_method=BendKick(order=6), rad_damping=true, fringe_in=HardEdge(moment=0), fringe_out=HardEdge(moment=0))
     v = zeros(6)
     b0 = Bunch(v, p_over_q_ref=-18e9/C_LIGHT, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=-18e9/C_LIGHT, species_ref=Species("electron"))
@@ -708,7 +708,7 @@
     @test b0.coords.q ≈ q_expected 
 
     # Curved dipole hard-edge fringe:
-    ele = LatElement(g_ref=0.1, Kn0=-0.2, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
+    ele = LatElement(g_ref=0.1, Kn0=-0.2, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(moment=0), fringe_out=HardEdge(moment=0))
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -720,7 +720,7 @@
     @test b0.coords.q ≈ q_expected
 
     # Curved dipole hard-edge fringe with edge angles:
-    ele = LatElement(g_ref=0.1, Kn0=0.09, e1=-0.2, e2=0.3, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0))
+    ele = LatElement(g_ref=0.1, Kn0=0.09, e1=-0.2, e2=0.3, L=1.0, tracking_method=BendKick(order=2), fringe_in=HardEdge(moment=0), fringe_out=HardEdge(moment=0))
     v = [0.01 0.02 0.03 0.04 0.05 0.06]
     q = [1.0 0.0 0.0 0.0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -731,7 +731,7 @@
     @test b0.coords.v ≈ v_expected
     @test b0.coords.q ≈ q_expected
 
-    # Straight dipole hard-edge fringe (HardEdge(), alpha = 1/8). Regression values of this code
+    # Straight dipole hard-edge fringe (HardEdge(), moment = 1/8). Regression values of this code
     # (Dec 2026, Forest's edge with the alpha term; before, PTC's paraxial multipole edge for the
     # dipole: the same to second order in the coordinates, 1.5e-6 off here). The edge itself is
     # checked in beamlines_fringe_test.jl (Xsuite, the second-order map of the fringe field)

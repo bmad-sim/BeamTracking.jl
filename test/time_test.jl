@@ -12,9 +12,9 @@ function default_tracking_method(ele)
 end
 
 # The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
-# both ends, the bend edge (alpha = 0) with BendParams
+# both ends, the bend edge (moment = 0) with BendParams
 function set_default_fringe!(ele)
-  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(alpha=0)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(moment=0)
   ele.fringe_in = f
   ele.fringe_out = f
 end

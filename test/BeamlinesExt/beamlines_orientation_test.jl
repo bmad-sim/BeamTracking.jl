@@ -99,8 +99,8 @@
     # Tilts and skew dipoles with a knob at zero are rotations (a TPS knob at zero compares
     # equal to 0 with ==; before, the rotation was left out and its derivative was zero)
     for mkel in (p -> kicker(Kn0=1e-3, Ks0=p),
-                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=BendKick(), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0)),
-                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=Exact(), fringe_in=HardEdge(alpha=0), fringe_out=HardEdge(alpha=0)))
+                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=BendKick(), fringe_in=HardEdge(moment=0), fringe_out=HardEdge(moment=0)),
+                 p -> LatElement(L=1.0, angle=0.02, tilt_ref=p, tracking_method=Exact(), fringe_in=HardEdge(moment=0), fringe_out=HardEdge(moment=0)))
       b = Bunch([TPS64{D1_1}(x) for x in v0[1:1, :]])
       track!(b, line([mkel(0.0 + k)]))
       dtps = [GTPSA.deriv(t, 7)[0] for t in b.coords.v[1, :]]
