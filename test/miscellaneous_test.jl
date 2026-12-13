@@ -3,6 +3,35 @@ using AtomicAndPhysicalConstants
 import BeamTracking as BT
 
 @testset "Miscellaneous" begin
+  # The coordinate arrays of the explicit SIMD loops (BT._LaneArray) index lanes of particles as
+  # SIMD.jl does: compared on matrices, views with an offset, and a state vector
+  @testset "Lanes of particles" begin
+    for (T, N) in ((Float64, 8), (Float32, 16), (Float64, 2), (UInt8, 16))
+      a = T.(reshape(1:(N+5)*6, N+5, 6)); x = BT.SIMD.Vec(ntuple(j -> T(100 + j), N))
+      for b in (a, view(a, :, 2:5), view(vec(a), 4:N+5))
+        l = BT._lane_array(b); @test l isa BT._LaneArray
+        I = ndims(b) == 2 ? (3,) : ()
+        for k in (1, 2, size(b, 1) - N + 1)
+          r = BT.SIMD.VecRange{N}(k)
+          @test l[r, I...] === b[r, I...] && (@inbounds l[r, I...]) === b[r, I...]
+          c = copy(parent(b)); l[r, I...] = x; ref = copy(parent(b)); parent(b) .= c
+          b[r, I...] = x; @test parent(b) == ref; parent(b) .= c
+          l[r, I...] = T(7); @test all(==(T(7)), b[k:k+N-1, I...]); parent(b) .= c
+        end
+        @test l[2, I...] === b[2, I...] && size(l) == size(b) && eltype(l) == T
+        n = size(b, 1)
+        for k in (0, n - N + 2, typemax(Int) - N + 2)
+          @test_throws BoundsError l[BT.SIMD.VecRange{N}(k), I...]
+          @test_throws BoundsError (l[BT.SIMD.VecRange{N}(k), I...] = x)
+        end
+        ndims(b) == 2 && @test_throws BoundsError l[BT.SIMD.VecRange{N}(1), 0]
+        ndims(b) == 2 && @test_throws BoundsError l[BT.SIMD.VecRange{N}(1), size(b, 2) + 1]
+      end
+    end
+    @test BT._lane_array(view(zeros(5, 6), 1:2:5, :)) isa SubArray  # not contiguous: not wrapped
+    @test BT._lane_array(nothing) === nothing
+  end
+
   @test Beamlines.R_to_v(Species("He--"), -0.3) ≈ 1.4442639106654184e7
 
   # Energy conversions must be consistent for any charge state (|Z| != 1 included).

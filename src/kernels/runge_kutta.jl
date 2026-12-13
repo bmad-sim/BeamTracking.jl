@@ -161,7 +161,7 @@ Only updates state if particle is alive.
 - `gx`, `gy`: Horizontal and vertical reference curvature components
 - `magnetic_scale`: inverse reference rigidity, q/p₀
 """
-@inline function _rk4_step!(coords, i, s, h, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale,
+Base.@propagate_inbounds function _rk4_step!(coords, i, s, h, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale,
                             reference=_rk_reference_factors(beta_0, tilde_m))
   # Check if particle is alive
   alive = (coords.state[i] == STATE_ALIVE)
@@ -273,9 +273,10 @@ Compatible with @makekernel and the package's kernel architecture.
   electric_scale = charge / p0c
   magnetic_scale = electric_scale * c_light(typeof(p0c))
   reference = _rk_reference_factors(beta_0, tilde_m)
+  kcoords = _without_callbacks(coords) # (see _without_callbacks)
 
   for step in 1:n_steps
-    _rk4_step!(coords, i, s0 + s, ds_step, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale, reference)
+    _rk4_step!(kcoords, i, s0 + s, ds_step, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale, reference)
     s += ds_step
 
     # The common path performs the final callback after exit processing.
@@ -284,3 +285,6 @@ Compatible with @makekernel and the package's kernel architecture.
     end
   end
 end
+
+# It runs the callbacks: the Coords with them (it builds the other itself: see _without_callbacks)
+@inline _call_kernel(kernel::typeof(rk4_kernel!), i, coords, kcoords, args...) = kernel(i, coords, args...)

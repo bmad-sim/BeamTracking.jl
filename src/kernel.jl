@@ -206,7 +206,7 @@ end
   @inline _generic_kernel!(i, coords, kc)
 end
 
-_generic_kernel!(i, coords, kc) = __generic_kernel!(i, coords, kc.chain, beval(kc.ref, i, kc.batch_start), kc.batch_start, kc.transforms_out, kc.transforms_in)
+_generic_kernel!(i, coords, kc) = __generic_kernel!(i, _lane_coords(i, coords), kc.chain, beval(kc.ref, i, kc.batch_start), kc.batch_start, kc.transforms_out, kc.transforms_in)
 
 @generated function __generic_kernel!(i, coords, chain::T, ref, batch_start, transforms_out, transforms_in) where {T}
   N = length(T.parameters)
@@ -233,7 +233,7 @@ function __generic_kernel_noramp!(i, coords::Coords, chain, ref, batch_start, tr
                                   t=entrance_time(i, coords, chain, ref, batch_start, transforms_out, transforms_in))
   body_callback = construct_main_callback(coords, batch_start, transforms_out, transforms_in, ref.t_enter, ref.beta_gamma_enter, ref.ds_step, ref.g, ref.s0, ref.s_enter, ref.step0, t)
   body_coords = Coords(coords.state, coords.v, coords.q, coords.weight, body_callback)
-  __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, t)
+  __generic_kernel_noramp_body!(i, body_coords, _without_callbacks(coords), chain, batch_start, t)
   # note: t_ref only used by transforms, can pass 0 for t_ref_transform 
   # beta_gamma is like ds_step and g, passed to callback, so that can't be 0
   exit_callback = construct_main_callback(coords, batch_start, (), (), 0, ref.beta_gamma_exit, ref.ds_step, ref.g, ref.s0, ref.s_enter, ref.step0)
@@ -242,11 +242,11 @@ function __generic_kernel_noramp!(i, coords::Coords, chain, ref, batch_start, tr
 end
 
 
-@unroll function __generic_kernel_noramp_body!(i, body_coords, chain, batch_start, t)
+@unroll function __generic_kernel_noramp_body!(i, body_coords, kcoords, chain, batch_start, t)
   @unroll for kcall in chain
     bargs = process_batch_args(i, kcall.args, batch_start)
     args = process_time_args(bargs, t)
-    (kcall.kernel)(i, body_coords, args...)
+    _call_kernel(kcall.kernel, i, body_coords, kcoords, args...) # (see _without_callbacks)
   end
 end
 
@@ -256,7 +256,7 @@ function __generic_kernel_ramp!(i, coords::Coords, chain, ref, batch_start, tran
   @assert last(chain).args[1] isa TimeFunction
   @assert last(chain).args[2] isa TimeFunction
   # Have to store each particles initial time:
-  t_initial = compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, ref.beta_gamma_enter)
+  t_initial = @inbounds compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, ref.beta_gamma_enter)
   @inline __generic_kernel_noramp!(i, coords, Base.front(chain), ref, batch_start, transforms_out, transforms_in, t_initial)
   # With initial particle's time we now know the dbeta_gamma to evaluate for the last function
   beta_gamma_in_ele = teval(last(chain).args[1], t_initial)
@@ -290,7 +290,7 @@ end
 @inline function entrance_time(i, coords, chain, ref, batch_start, transforms_out, transforms_in)
   if timecheck_kcalls(chain) || timecheck_kcalls(transforms_out) || timecheck_kcalls(transforms_in)
     beta_gamma = arrival_beta_gamma(i, chain, ref.beta_gamma_enter, batch_start)
-    return compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, beta_gamma)
+    return @inbounds compute_time(coords.v[i,ZI], coords.v[i,PZI], ref.t_enter, beta_gamma)
   else
     return nothing
   end
@@ -405,13 +405,25 @@ end
     end
   else
     backend = get_backend(v)
-    if isnothing(groupsize)
-      kernel! = generic_kernel!(backend)
+    if backend isa CPU
+      # KernelAbstractions on the CPU (PoCL) is only used when asked for: called through an
+      # inference barrier, so that it is not compiled (and stored in package images) with every
+      # kernel chain that runs on the CPU (~30 MB of the SciBmad image)
+      Base.inferencebarrier(_launch_KA!)(backend, coords, kc, groupsize, N_particle)
     else
-      kernel! = generic_kernel!(backend, groupsize)
+      _launch_KA!(backend, coords, kc, groupsize, N_particle)
     end
-    kernel!(coords, kc; ndrange=N_particle)
   end
+  return nothing
+end
+
+function _launch_KA!(backend, coords, kc, groupsize, N_particle)
+  if isnothing(groupsize)
+    kernel! = generic_kernel!(backend)
+  else
+    kernel! = generic_kernel!(backend, groupsize)
+  end
+  kernel!(coords, kc; ndrange=N_particle)
   return nothing
 end
 

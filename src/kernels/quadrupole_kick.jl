@@ -306,7 +306,7 @@ end
       a3 = (coeff1_3*bx_3 + coeff2_3*px_3, coeff1_3*by_3 + coeff2_3*py_3, coeff2_3*ps_3)
     end
   end
-  return quote
+  body = quote
     v = coords.v
     q = coords.q
 
@@ -390,6 +390,7 @@ end
     q[i,Q0], q[i,QX], q[i,QY], q[i,QZ] = q2
     return
   end
+  return :(@inbounds $body) # not inlined, so its own @inbounds (see _check_lane)
 end
 
 

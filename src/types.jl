@@ -36,6 +36,62 @@ struct Coords{S,V,Q,W,T}
   end
 end
 
+# The coordinate arrays as the kernels see them in the explicit SIMD loops of `launch!`. SIMD.jl
+# indexes with a `VecRange` through `checkbounds` and `LinearIndices`, whose code stays in the
+# inferred code of every kernel also under `@inbounds` (only code generation removes it), and the
+# package image stores the inferred code: ~100 statements per access. Here a lane of particles is
+# one load or store at the address of its first particle, checked with plain comparisons
+struct _LaneArray{T,N,A<:AbstractArray{T,N}} <: DenseArray{T,N}
+  data::A
+end
+
+_lane_array(a::SIMD.FastContiguousArray) = _LaneArray(a)
+_lane_array(a) = a
+# (built in the kernel, not passed to it: a new Coords passed to each call is written to the stack,
+# ~5 ns per element for a native-width lane of Float64)
+_lane_coords(i, c::Coords) = c
+_lane_coords(::SIMD.VecRange, c::Coords) = Coords(_lane_array(c.state), _lane_array(c.v),
+                                                  _lane_array(c.q), c.weight, c.callbacks)
+
+Base.size(a::_LaneArray) = size(a.data)
+Base.IndexStyle(::Type{<:_LaneArray}) = IndexLinear()
+Base.@propagate_inbounds Base.getindex(a::_LaneArray, i::Int) = a.data[i]
+Base.@propagate_inbounds Base.setindex!(a::_LaneArray, x, i::Int) = (a.data[i] = x; a)
+Base.unsafe_convert(::Type{Ptr{T}}, a::_LaneArray{T}) where {T} = Base.unsafe_convert(Ptr{T}, a.data)
+Base.elsize(::Type{<:_LaneArray{T}}) where {T} = sizeof(T)
+
+# first(i) <= n - (N - 1) and not last(i) <= n, which overflows for the largest Int
+@inline _in_lane(a, i, ::Tuple{}) = (1 <= first(i)) & (first(i) <= length(a) - (length(i) - 1))
+@inline _in_lane(a, i, (c,)::Tuple{Int}) =
+  (1 <= first(i)) & (first(i) <= size(a, 1) - (length(i) - 1)) & (1 <= c) & (c <= size(a, 2))
+# Not inlined: its code would stay in the inferred code of every kernel. A call per access where
+# the bounds are checked, so every kernel and callback that runs in the SIMD loops uses @inbounds
+@noinline function _check_lane(a, i, I)
+  _in_lane(a, i, I) || throw(BoundsError(a.data, (first(i):last(i), I...)))
+  return nothing
+end
+# No GC.@preserve (as SIMD.jl's indexing): the Coords given to launch! keep the arrays alive, and
+# preserving them made the kernels keep GC roots across their calls (+4% instructions in
+# integrate_steps!, one more call and ~460 loads and stores)
+@inline _lane_pointer(a, i, I) = pointer(a.data, Base._sub2ind(size(a), first(i), I...))
+
+Base.@propagate_inbounds function Base.getindex(a::_LaneArray{T}, i::SIMD.VecRange{N},
+                                                I::Vararg{Int,M}) where {T,N,M}
+  @boundscheck _check_lane(a, i, I)
+  return SIMD.vload(SIMD.Vec{N,T}, _lane_pointer(a, i, I))
+end
+
+Base.@propagate_inbounds function Base.setindex!(a::_LaneArray{T}, x::SIMD.Vec{N,T},
+                                                 i::SIMD.VecRange{N}, I::Vararg{Int,M}) where {T,N,M}
+  @boundscheck _check_lane(a, i, I)
+  SIMD.vstore(x, _lane_pointer(a, i, I))
+  return a
+end
+
+Base.@propagate_inbounds Base.setindex!(a::_LaneArray{T}, x::Number, i::SIMD.VecRange{N},
+                                        I::Vararg{Int,M}) where {T,N,M} =
+  setindex!(a, SIMD.Vec{N,T}(x), i, I...)
+
 mutable struct Bunch{B,T,C<:Coords}
   species::Species # Species
   p_over_q_ref::B         # Defines normalization of phase space coordinates

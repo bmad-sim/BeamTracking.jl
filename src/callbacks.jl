@@ -118,3 +118,15 @@ execute_callbacks(i, coords, cur_s, cur_t_ref, cur_step) = _execute_callbacks(i,
   end
   return nothing
 end
+
+# Kernels that do not run the callbacks get the Coords without them: compiled once for all
+# callbacks. The callbacks of an element hold its transforms and more (construct_main_callback),
+# so every misaligned element compiled its own copy of every kernel (46 MB of the SciBmad image).
+# Only the integrators run them (integrate_steps!, rk4_kernel!): _call_kernel gives them both.
+# Both Coords are built in __generic_kernel_noramp!: built in a function that passes them to one
+# not inlined, Coords need a GC frame there (+7% for one particle when built in the chain loop)
+struct _NoCallbacks end
+@inline _without_callbacks(c::Coords) = Coords(c.state, c.v, c.q, c.weight, _NoCallbacks())
+@inline _call_kernel(kernel::K, i, coords, kcoords, args...) where {K} = kernel(i, kcoords, args...)
+_execute_callbacks(i, coords, ::_NoCallbacks, cur_s, cur_t_ref, cur_step) =
+  error("callbacks run with the Coords without them: give the kernel both with _call_kernel")

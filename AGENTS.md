@@ -726,6 +726,48 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 
 ## Performance rules
 
+- **Package image size (Dec 13 2026, branch `binary-size`).** The SciBmad image stores the
+  inferred code of every compiled method (on Julia 1.10 ~95% of the file; machine code ~3%), and
+  the kernels are inlined into each other and compiled per chain type, lane width and number
+  type, so code that is dead at run time still costs image size wherever it is inlined. Image
+  (SciBmad workload, Julia 1.10 / 1.13): 678.4 / 448.9 MB before, 485.1 / 337.6 MB after the
+  changes below. Measure with PkgCacheInspector (`info_cachefile`, sizes of
+  `ci.inferred` per method and per lane type) before choosing what to change, and check every
+  change for cost with the machine code of all lane instances (SciBmad `AGENTS.md`,
+  "Verification"), not with timings alone.
+  - Lanes of particles (`_LaneArray`, `src/types.jl`): SIMD.jl's indexing with a `VecRange` goes
+    through `checkbounds` and `LinearIndices`, ~100 statements and ~370 line-table entries per
+    access in the inferred code even under `@inbounds`. `_generic_kernel!` wraps the coordinate
+    arrays of a `VecRange` call once (`_lane_coords(i, coords)`, the identity for an `Int`): a
+    lane is one load or store at its first particle's address. 678 -> 574 MB. Not in `launch!`'s
+    loops: a new `Coords` passed to each call there was written to the stack (+4-6% for small
+    bunches); and no `GC.@preserve` around the loads and stores (as SIMD.jl): it made
+    `integrate_steps!` keep GC roots (+4% instructions). Upstream: eschnett/SIMD.jl#173 removes
+    the `LinearIndices` part (about half).
+  - Its bounds check is a call (`_check_lane`, `@noinline`), so its code is not stored with
+    every access: every kernel and callback that runs in the SIMD loops must index under
+    `@inbounds` (`@makekernel` does; `quadrupole_magnus6!` has its own, `_rk4_step!` inherits
+    it, the entrance-time reads have it). A lane access with bounds checked would be a call (8x
+    slower on a checked loop). Checked by redefining `_check_lane` at run time to record its
+    callers (with a positive control) over the test suite and the SciBmad workload: none. -17 MB.
+    `Base.@_propagate_inbounds_meta` in Magnus's generated code also inlines it (`@inline
+    @generated` never did): +17 MB, so it got its own `@inbounds` instead.
+  - KernelAbstractions on the CPU (PoCL) is launched through `Base.inferencebarrier` (GPU
+    arrays directly): it was compiled into every CPU chain (`cpu_generic_kernel!`, Adapt). -44 MB.
+  - Kernels that do not run the callbacks get the `Coords` without them (`_NoCallbacks`,
+    `_without_callbacks`, `_call_kernel` in `src/callbacks.jl`): the callbacks of an element
+    hold its transforms, `g` and more, so every misaligned element compiled its own copy of every
+    kernel. The integrators (`order_*_integrator!` via `integrate_steps!`, `rk4_kernel!`) get
+    both. Both are built in `__generic_kernel_noramp!`, which has a GC frame anyway: built in the
+    chain loop, the stripped `Coords` passed to kernels that are not inlined gave it a GC frame
+    (+7% for one particle). A kernel that runs callbacks with the stripped `Coords` stops with an
+    error (negative control: integrators given it, with a 4-step quadrupole). -27 MB.
+  - Kept: the native-width remainder loop (60 MB): without it Float64 bunches of 2-23 particles
+    were 12-22% slower, Float32 bunches of 4-31 particles 61-129%, 100 particles 5/11%, ~1000
+    particles 1-2% (LLVM's vectorizer has the same structure: vector loop, a narrower vectorized
+    epilogue where its cost model sees a gain, scalar remainder). Dropped: SIMDMathFunctions
+    without forced inlining (-23 MB): RF cavities 6-7% and large-angle bends 2-3% slower, and
+    the called SLEEF functions round differently (VectorizationBase's fast-math flags).
 - `run!` reads the coordinates with `getfield(bunch, :coords)`: through `Bunch`'s `getproperty` 
   (not constant-folded there) the `Coords`, with the callbacks in it, were boxed for every chain, 
   one allocation per element (6,276 per ESR turn; removing it made the prepared `track!` of one 
