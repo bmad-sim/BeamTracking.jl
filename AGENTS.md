@@ -742,8 +742,9 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
     lane is one load or store at its first particle's address. 678 -> 574 MB. Not in `launch!`'s
     loops: a new `Coords` passed to each call there was written to the stack (+4-6% for small
     bunches); and no `GC.@preserve` around the loads and stores (as SIMD.jl): it made
-    `integrate_steps!` keep GC roots (+4% instructions). Upstream: eschnett/SIMD.jl#173 removes
-    the `LinearIndices` part (about half).
+    `integrate_steps!` keep GC roots (+4% instructions). Upstream: eschnett/SIMD.jl#173 removed
+    the `LinearIndices` part (SIMD 3.9.0); the inlined `checkbounds` stays, so the wrapper is still
+    worth 40 MB (with 3.9.0: 518 MB without it, 478 MB with).
   - Its bounds check is a call (`_check_lane`, `@noinline`), so its code is not stored with
     every access: every kernel and callback that runs in the SIMD loops must index under
     `@inbounds` (`@makekernel` does; `quadrupole_magnus6!` has its own, `_rk4_step!` inherits

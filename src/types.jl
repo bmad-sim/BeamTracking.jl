@@ -37,10 +37,11 @@ struct Coords{S,V,Q,W,T}
 end
 
 # The coordinate arrays as the kernels see them in the explicit SIMD loops of `launch!`. SIMD.jl
-# indexes with a `VecRange` through `checkbounds` and `LinearIndices`, whose code stays in the
-# inferred code of every kernel also under `@inbounds` (only code generation removes it), and the
-# package image stores the inferred code: ~100 statements per access. Here a lane of particles is
-# one load or store at the address of its first particle, checked with plain comparisons
+# indexes with a `VecRange` through `checkbounds` (before 3.9.0 also `LinearIndices`), whose code
+# stays in the inferred code of every kernel also under `@inbounds` (only code generation removes
+# it), and the package image stores the inferred code: ~54 statements per access (~100 before
+# 3.9.0). Here a lane of particles is one load or store at the address of its first particle, and
+# the bounds check is a call (_check_lane). SciBmad image with SIMD 3.9.0: 478 MB, 518 without
 struct _LaneArray{T,N,A<:AbstractArray{T,N}} <: DenseArray{T,N}
   data::A
 end
