@@ -2,6 +2,12 @@
 # ===============  I N T E G R A T O R S  ===============
 #
 
+# TPS and Dual coordinates on the CPU call the step kernel: inlined, its code was stored once more
+# in every integrate_steps! instance (22 MB of the SciBmad image), and their arithmetic costs far
+# more than the call. Numbers, SIMD lanes and GPU arrays inline it
+@inline _inline_step(coords) = true
+@inline _inline_step(::Coords{<:Any,<:Array{<:Union{TPS,ForwardDiff.Dual}}}) = false
+
 # Tracks n_steps integration steps, each made of the substeps of lengths ws (the scheme of the
 # integrator), with radiation and callbacks (the edges are kernels of their own, see universal!). `ker` has a single call site, so it is
 # inlined once: written out per substep it was inlined at every substep (up to 70 copies of the
@@ -16,7 +22,11 @@ function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_s
     end
     for step in 1:n_steps
       for w in ws
-        ker(i, kcoords, s, params..., w)
+        if _inline_step(kcoords)
+          ker(i, kcoords, s, params..., w)
+        else
+          @noinline ker(i, kcoords, s, params..., w)
+        end
         s += w
       end
       if step < n_steps

@@ -730,7 +730,7 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
   inferred code of every compiled method (on Julia 1.10 ~95% of the file; machine code ~3%), and
   the kernels are inlined into each other and compiled per chain type, lane width and number
   type, so code that is dead at run time still costs image size wherever it is inlined. Image
-  (SciBmad workload, Julia 1.10 / 1.13): 678.4 / 448.9 MB before, 478.3 / 334.2 MB after the
+  (SciBmad workload, Julia 1.10 / 1.13): 678.4 / 448.9 MB before, 456.4 / 332.3 MB after the
   changes below. Measure with PkgCacheInspector (`info_cachefile`, sizes of
   `ci.inferred` per method and per lane type) before choosing what to change, and check every
   change for cost with the machine code of all lane instances (SciBmad `AGENTS.md`,
@@ -767,6 +767,12 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
     `_kernel_tail` only select its arguments: an `@inline` wrapper that made the call
     (`_call_kernel`, 540 instances) stored the inlined kernel once more per instance (-6.8 MB;
     1.13: -3.4 MB).
+  - TPS and Dual coordinates (`Array`s on the CPU) call the step kernel in `integrate_steps!`
+    (`_inline_step`): inlined, the kernel's code was stored once more in every `integrate_steps!`
+    instance (MatrixKick with Dual{6}: 7,332 of 7,482 statements). -21.9 MB (1.13: -1.9 MB).
+    Numbers, SIMD lanes and GPU arrays inline it as before (their machine code unchanged). ESR
+    `find_closed_orbit`, `twiss` (default, `chrom=2`, `order=2`) and their first calls equal
+    within 1%: a TPS operation is a call into GTPSA, a Dual one 5-7x the float work.
   - Kept: the native-width remainder loop (60 MB): without it Float64 bunches of 2-23 particles
     were 12-22% slower, Float32 bunches of 4-31 particles 61-129%, 100 particles 5/11%, ~1000
     particles 1-2% (LLVM's vectorizer has the same structure: vector loop, a narrower vectorized
