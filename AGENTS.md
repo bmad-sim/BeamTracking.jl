@@ -771,8 +771,9 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
     (`_inline_step`): inlined, the kernel's code was stored once more in every `integrate_steps!`
     instance (MatrixKick with Dual{6}: 7,332 of 7,482 statements). -21.9 MB (1.13: -1.9 MB).
     Numbers, SIMD lanes and GPU arrays inline it as before (their machine code unchanged). ESR
-    `find_closed_orbit`, `twiss` (default, `chrom=2`, `order=2`) and their first calls equal
-    within 1%: a TPS operation is a call into GTPSA, a Dual one 5-7x the float work.
+    `find_closed_orbit`, `twiss` (default, `chrom=2`, `order=2`): minimum -1.0 to +0.3%, median
+    -1.0 to +1.1%, first calls equal: a TPS operation is a call into GTPSA, a Dual one 5-7x the
+    float work.
   - Kept: the native-width remainder loop (60 MB): without it Float64 bunches of 2-23 particles
     were 12-22% slower, Float32 bunches of 4-31 particles 61-129%, 100 particles 5/11%, ~1000
     particles 1-2% (LLVM's vectorizer has the same structure: vector loop, a narrower vectorized
