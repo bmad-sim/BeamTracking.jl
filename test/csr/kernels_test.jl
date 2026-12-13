@@ -50,6 +50,10 @@ maxrel(a, b) = maximum(abs, a .- b) / maximum(abs, b)
           all_bin_quadrature = true) for n_block in (1, 7, 120)]
       @test tables[2] == tables[1]
       @test tables[3] == tables[1]
+      # a table of lag 1 only
+      one = CSR.csr_wake_table(geom, kp, dz, 1;
+                               all_bin_quadrature = true)
+      @test only.(one) == first.(tables[1])
     end
   end
 

@@ -128,6 +128,55 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
     @test abs(s16 - ref) / absint > 1e-3
   end
 
+  @testset "First bin at round-off level: evaluation cap" begin
+    # Entrance of the first bend (drift, bend, drift, reverse bend,
+    # drift, γ = 300), centroid 0.1 mm off axis at -10 µrad: bin 1 is
+    # round-off (4e-14 of the bins at real kicks), so its relative
+    # tolerance cannot be met. The work (measured by the allocations
+    # of quadgk) stays within 5x that of real kicks (measured 2.0x),
+    # and the integral equals the one with 1e5 evaluations to 1e-12 of
+    # the real bins (measured 6e-14). Control: with 1e5 evaluations
+    # (the previous cap) it allocates 97x as much.
+    c6 = zeros(6, 6)
+    c6[:, 1] = 1e-4 .- 1e-5 .* [0.0, 1.0, 1.5, 3.5, 4.0, 5.0]
+    c6[:, 2] .= -1e-5
+    g6 = CSRGeometry([1.0, 0.5, 2.0, 0.5, 1.0],
+                     [0.0, 0.1, 0.0, -0.1, 0.0], c6)
+    function bin1(ix, s)
+      kp = csr_kick_point(g6, ix, s, 300.0)
+      f() = CSR.csr_wake_table(g6, kp, 8.3e-5, 1; n_block = 1)[2][1]
+      v = f()
+      return v, @allocated(f())
+    end
+    real_kicks = [bin1(ix, s) for (ix, s) in ((3, 0.2), (4, 0.2),
+                                              (5, 0.1))]
+    top = maximum(abs ∘ first, real_kicks)
+    v, bytes = bin1(2, 0.0)
+    @test abs(v) < 1e-12 * top
+    @test bytes < 5 * maximum(last, real_kicks)
+
+    kp6 = csr_kick_point(g6, 2, 0.0, 300.0)
+    k6 = csr_kick1(g6, kp6)
+    z6 = 8.3e-5
+    ke = convert(typeof(k6), merge(k6, (; ix_ele_source = 1,
+                                        dz_particles = 0.0)))
+    ke, zz = CSR.ddz_calc_csr(ke, 0.0, g6, kp6)
+    k0 = convert(typeof(ke), merge(ke, (; dz_particles = zz)))
+    function f6(t)
+      k = convert(typeof(k0), merge(k0, (; dz_particles = t^3)))
+      k, _ = s_source_calc(k, g6, kp6)
+      return CSR.I_csr_value(k, kp6) * 3t^2
+    end
+    t0, t1 = cbrt(zz), cbrt(z6)
+    absint = first(quadgk(t -> abs(f6(t)), t0, t1; maxevals = 1000))
+    full() = first(quadgk(f6, t0, t1; atol = 1e-8absint, rtol = 0,
+                          maxevals = 10^5))
+    ref = full()
+    I = CSR.I_csr_integral(zz, z6, g6, kp6; k0)
+    @test abs(I - ref) < 1e-12 * top
+    @test @allocated(full()) > 20 * bytes
+  end
+
   @testset "First-bin integral vanishes on a straight line" begin
     # Closed form with exact retardation; with 2γ² in the log it was
     # 1/(4γ⁴) (diagnostics/first_bin_straight.jl)

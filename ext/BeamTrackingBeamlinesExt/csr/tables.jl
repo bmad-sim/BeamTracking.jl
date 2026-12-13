@@ -62,17 +62,19 @@ Kick integral `I_csr`, its integral over each bin `I_int`, and the
 reference s of the source point, for lags `i * dz`, `i = 1:n_bin`, at
 kick point `kp`. The lags are split into at most `n_block` blocks (one
 CPU thread each, `csr_blocks`); a block reuses the previous lag's
-source element as the start of the next search. Default:
-`csr_n_block()` blocks; the tables do not depend on it. CPU only:
+source element as the start of the next search. Lag 1 with its bin
+integral is a task of its own if `n_block > 1`
+(`csr_first_bin_kernel!`). Default: `csr_n_block()` blocks; the tables
+do not depend on it. CPU only:
 `CSRGeometry` is not isbits (its element vector), and the source
 search raises errors and recurses (adaptive quadrature). The tables
 are in `table_type(geom, kp, dz)`.
 
 `I_int` for bins `i ≥ 2`: trapezoid in `I_csr`, or with
-`all_bin_quadrature` 4-point Gauss-Legendre in `u^(1/3)` on each
-panel between breakpoints at the forward-cone peaks and element
-entrances of the sources (`csr_bin_quadrature_kernel!`, in blocks as
-above).
+`all_bin_quadrature` Gauss-Legendre in `u^(1/3)` (8 points for bins
+`2:CSR_GL8_LAST`, 4 after) on each panel between breakpoints at the
+forward-cone peaks and element entrances of the sources
+(`csr_bin_quadrature_kernel!`, in blocks as above).
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.
@@ -95,20 +97,23 @@ function csr_wake_table(geom::CSRGeometry, kp::NamedTuple, dz,
   I_csr = zeros(T, n_bin)
   I_int = zeros(T, n_bin)
   s_source = zeros(T, n_bin)
+  first_bin() = csr_first_bin_kernel!(I_csr, I_int, s_source, geom,
+                                      kp, dz)
+  task = n_block > 1 ? Threads.@spawn(first_bin()) : first_bin()
   n_lag = cld(n_bin, n_block)
   csr_blocks(cld(n_bin, n_lag)) do b
-    csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz, n_lag)
+    csr_wake_kernel!(b, I_csr, s_source, geom, kp, dz, n_lag)
   end
-  if n_bin > 1
-    if all_bin_quadrature
-      n_q = cld(n_bin - 1, min(n_bin - 1, n_block))
-      csr_blocks(cld(n_bin - 1, n_q)) do b
-        csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_q)
-      end
-    else
-      for j in 1:n_bin-1
-        csr_trapezoid_kernel!(j, I_int, I_csr, dz)
-      end
+  if all_bin_quadrature && n_bin > 1
+    n_q = cld(n_bin - 1, min(n_bin - 1, n_block))
+    csr_blocks(cld(n_bin - 1, n_q)) do b
+      csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_q)
+    end
+  end
+  isnothing(task) || wait(task)
+  if !all_bin_quadrature
+    for j in 1:n_bin-1
+      csr_trapezoid_kernel!(j, I_int, I_csr, dz)
     end
   end
   return I_csr, I_int, s_source
@@ -127,12 +132,16 @@ at kick point `kp` with `kp.y_source ≠ 0`. Blocks of lags as in
 `bin_integrate = false` samples the kernel at the lags (Bmad).
 `bin_integrate = true` integrates it against the hat function of width
 `2dz` centred on each lag (the charge density interpolated linearly
-between bin centres), by adaptive Simpson with absolute tolerance
-`rtol * dz * max|K|` per interval (`image_hat_tol`), down to lag
-widths of `0.01 y/γ`. The kernel's structure can be much finer than a
-bin (`~y/γ` on a drift, `~Ls³/24ρ²` in a bend), which point
-sampling does not resolve. `s_source`
-is at the lags in both cases.
+between bin centres), over the source position, element by element
+(`image_interval_moments`): adaptive panels, to the smaller of the
+element's share of `rtol * dz * max|K|` per interval
+(`image_hat_tol`) and `IMAGE_SRC_RTOL` of the element's own integral.
+Only lattices with an element of zero chord length use adaptive
+Simpson in the lag (`image_interval_moments_lag`), to `rtol * dz *
+max|K|`, down to lag widths of `0.01 y/γ`. The kernel's structure can
+be much finer than a bin (`~y/γ` on a drift, `~Ls³/24ρ²` in a bend),
+which point sampling does not resolve. `s_source` is at the lags in
+both cases.
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.
@@ -143,7 +152,7 @@ is at the lags in both cases.
 - `n_block`: maximum number of blocks (default `min(2n_bin + 1,
   csr_n_block())`).
 - `bin_integrate`: hat-weighted bin integral (above).
-- `rtol`: relative tolerance of the adaptive Simpson (above).
+- `rtol`: relative tolerance of the bin integrals (above).
 
 # Returns
 - `image`, `s_source` [m]: length-`2n_bin + 1` CPU arrays of

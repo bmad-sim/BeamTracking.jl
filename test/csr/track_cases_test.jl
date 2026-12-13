@@ -1,6 +1,5 @@
 # CSR during tracking: physics and equivalence checks of
-# track!(bunch, bl; csr) and prepare. Ported from CSR.jl's
-# effect_test.jl (floor conventions, linearity) and extended: sliced
+# track!(bunch, bl; csr) and prepare. Sliced
 # elements, species, number types, a time-dependent reference. The
 # steady state is checked on csr_kick! (kick_test.jl), whose kicks
 # track! reproduces (track_test.jl). Helpers (tr_*) from

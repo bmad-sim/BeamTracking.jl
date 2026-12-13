@@ -761,11 +761,21 @@ documentation: the `CSRSettings` docstring.
   The previous 8-interval Simpson missed the peaks: cooler wiggler at dz = 20 µm, bins off
   by 1-5e-2 of the largest bin and bin 1 by 2.4e-2, wiggler-only Re Z 1-2% and dependent on
   the window; drift after a reverse bend (γ 100, 0.3 mm bins) up to 18%. Remaining there:
-  7e-4 in one bin with GL8 (a peak narrower than its panels). The peak search samples whole
+  7e-4 in one bin with GL8 (a peak narrower than its panels). Open (Dec 13 2026): this
+  happens in one bin per table at about half of the chicane kick points tried: 4e-4 to 1.1e-2
+  of the largest bin, up to 4.7e-2 at γ = 2e4 near a bend entrance, where the source
+  is on the infinite upstream drift, which gets no breakpoints (all other bins ≤ 4e-6). The
+  peak search samples whole
   elements: sampling only the part inside a block's lag range made tables depend on the
   thread count (5e-5; the block-count test has that case now). Source searches warm-start
   at the previous node, also inside `quadgk` (the search walks either way; bitwise equal,
   bin 1 2-8x faster). Cost: far-field wiggler test pass 30.0 -> 40.5 s at -t1.
+  Bin 1 runs in its own task beside the other lags, and `quadgk` stops at 1000 evaluations
+  per panel (`CSR_BIN1_MAXEVALS`): where bin 1 is round-off (off-axis centroid: entrance of
+  the first bend, drifts far downstream) its tolerance cannot be met, and with the previous
+  cap of 1e5 one kick took 11 ms on the chicane and 1-7 s in the exit drifts of a wiggler.
+  Panels above round-off need ≤ ~400. Not bitwise against the old cap (bins of ~1e-16 change;
+  pz by ≤ 4e-18); an on-axis centroid does not show any of this.
 - Wiggler tests (`test/csr/wiggler_test.jl`, lattices `test/lattices/wigglers.jl` from the
   papers, helpers in `test/csr/utils.jl`): Wu et al. (2003) G(ζ) and its long-range mean
   (low-frequency Re Z), the far-field lobe vs Stupakov & Zhou (2010), the code's work over
@@ -785,9 +795,9 @@ documentation: the `CSRSettings` docstring.
   without CSR); compare the KA path with its own recorded kicks applied by hand.
 - Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.
   Changes to results need bitwise before/after snapshots of kicks, tables and tracking.
-- Cost (Apple M1 Pro, chicane, 52 kicks, `n_bin = 100`, 10^5 particles): 314 ms per pass at
-  -t1, 188 at -t8; per kick a wake table independent of N (~1.5 ms at -t1) plus binning
-  (~25 ns per particle). Metal, 10^6 Float32 particles: 245 ms.
+- Cost (Apple M1 Pro, Julia 1.13, chicane, 56 kicks, `n_bin = 100`; Dec 13 2026), ms per pass
+  at 10^3/10^4/10^5 particles: 36/59/313 at -t1, 23/43/194 at -t8 (without CSR, -t1:
+  1.1/9.9/101). Metal, 10^6 Float32 particles: 261 ms (22 without CSR).
 - Untested: the KernelAbstractions kernels (CPU runs host loops; GPU kernels only on Metal
   with KA 0.10), CUDA; the GPU deposit's group memory (`2 n_bin` floats) limits `n_bin`
   (not checked). Not supported: `Branch` tracking, bends

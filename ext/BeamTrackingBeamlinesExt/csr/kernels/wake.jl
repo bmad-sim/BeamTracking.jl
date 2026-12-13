@@ -142,6 +142,13 @@ const CSR_GL8_LAST = 4
 relative to the integral of `|I_csr|` over its range."""
 const CSR_BIN1_RTOL = 1e-8
 
+"""Maximum evaluations of `I_csr` per panel of bin 1
+(`I_csr_integral`). Where the integral is above round-off they
+converge within ~400. Where it is round-off (with an off-axis
+centroid: the entrance of the first bend, drifts far from any bend)
+`CSR_BIN1_RTOL` cannot be met, and the cap stops the subdivision."""
+const CSR_BIN1_MAXEVALS = 1000
+
 """
     csr_lag_theta(k, ix, s, geom, kp) -> (u, theta_sl)
 
@@ -316,7 +323,8 @@ end
 element, `I_csr_calc`) in `t = u^(1/3)`, by adaptive Gauss-Kronrod
 (`quadgk`) on each panel between the breakpoints of
 `csr_wake_breaks`, to `CSR_BIN1_RTOL` times `∫ |I_csr| du` (estimated
-by `GL8` on the panels). The first source search starts at `k0` (or
+by `GL8` on the panels) or `CSR_BIN1_MAXEVALS` evaluations per panel.
+The first source search starts at `k0` (or
 in the kick element), each later one at the previous node's source.
 
 # Arguments
@@ -357,48 +365,62 @@ function I_csr_integral(z0, z1, geom::CSRGeometry, kp::NamedTuple;
   acc = zero(k.L)
   for j in 1:length(ts)-1
     acc += first(quadgk(f, ts[j], ts[j+1]; atol, rtol = 0,
-                        maxevals = 10^5))
+                        maxevals = CSR_BIN1_MAXEVALS))
   end
   return acc
 end
 
 """
-    csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz, n_lag)
+    csr_first_bin_kernel!(I_csr, I_int, s_source, geom, kp, dz)
 
-Block `b` of `n_lag` consecutive lags i (separation i*dz); the blocks
-run in parallel (`csr_wake_table`, CPU threads). Within a block each
-source search starts where the previous lag's ended (as in Bmad);
-the first lag of a block starts in the kick element. Searches end in
-the same element, and call zbrent on the same bracket, whatever the
-start element. `I_int` is set for i = 1 only (`I_csr_calc`); for i > 1
-`csr_wake_table` sets it by `csr_trapezoid_kernel!` or, with
+Lag 1 (separation `dz`) with its bin integral (`I_csr_calc`): sets
+`I_csr[1]`, `I_int[1]` and `s_source[1]`. Apart from the other lags
+(`csr_wake_kernel!`) because the integral costs as much as many of
+them; `csr_wake_table` runs it in its own task.
+
+# Arguments
+- `I_csr`, `I_int`, `s_source`, `geom`, `kp`, `dz`: as
+  `csr_wake_kernel!`; `I_int` is the bin integral.
+"""
+function csr_first_bin_kernel!(I_csr, I_int, s_source, geom, kp, dz)
+  k = csr_kick1(geom, kp)
+  k = convert(typeof(k), merge(k, (; dz_particles = dz)))
+  k, s_chord = s_source_calc(k, geom, kp)
+  k = I_csr_calc(k, geom, kp)
+  @inbounds I_csr[1] = k.I_csr
+  @inbounds I_int[1] = k.I_int_csr
+  @inbounds s_source[1] = source_s(geom, k.ix_ele_source, s_chord)
+  return nothing
+end
+
+"""
+    csr_wake_kernel!(b, I_csr, s_source, geom, kp, dz, n_lag)
+
+Block `b` of `n_lag` consecutive lags i (separation i*dz), without lag
+1 (`csr_first_bin_kernel!`); the blocks run in parallel
+(`csr_wake_table`, CPU threads). Within a block each source search
+starts where the previous lag's ended (as in Bmad); the first lag of a
+block starts in the kick element. Searches end in the same element,
+and call zbrent on the same bracket, whatever the start element. The
+bin integrals for i > 1 are set by `csr_trapezoid_kernel!` or, with
 `all_bin_quadrature`, by `csr_bin_quadrature_kernel!`.
 
 # Arguments
-- `I_csr`, `I_int`, `s_source`: vectors of length `n_bin`
-  (modified), allocated by `csr_wake_table`: per lag `i`, the kick
-  integral (`I_csr_value`), its first-bin integral `I_int[1]`
-  (`I_csr_calc`), and the reference s [m] of the source
-  (`source_s`).
+- `I_csr`, `s_source`: vectors of length `n_bin` (modified),
+  allocated by `csr_wake_table`: per lag `i`, the kick integral
+  (`I_csr_value`) and the reference s [m] of the source (`source_s`).
 - `geom`: centroid geometry, from `CSRGeometry`.
 - `kp`: kick point, from `csr_kick_point`.
 - `dz`: bin width [m].
 - `n_lag`: lags per work item (`csr_wake_table`: `cld(n_bin,
   n_block)`).
 """
-function csr_wake_kernel!(b, I_csr, I_int, s_source, geom, kp, dz,
-                          n_lag)
+function csr_wake_kernel!(b, I_csr, s_source, geom, kp, dz, n_lag)
   k = csr_kick1(geom, kp)
-  for i in (b - 1) * n_lag + 1:min(b * n_lag, length(I_csr))
+  for i in max(2, (b - 1) * n_lag + 1):min(b * n_lag, length(I_csr))
     k = convert(typeof(k), merge(k, (; dz_particles = i * dz)))
     k, s_chord = s_source_calc(k, geom, kp)
-    @inbounds if i == 1
-      k = I_csr_calc(k, geom, kp)
-      I_csr[1] = k.I_csr
-      I_int[1] = k.I_int_csr
-    else
-      I_csr[i] = I_csr_value(k, kp)
-    end
+    @inbounds I_csr[i] = I_csr_value(k, kp)
     @inbounds s_source[i] = source_s(geom, k.ix_ele_source, s_chord)
   end
   return nothing
@@ -412,8 +434,7 @@ of bin `i = j + 1 ≥ 2` (Bmad; `all_bin_quadrature = false` or
 `bmad_compat`). One call per bin.
 
 # Arguments
-- `I_int`: bin integrals (modified for `i ≥ 2`), from
-  `csr_wake_kernel!`.
+- `I_int`: bin integrals (modified for `i ≥ 2`).
 - `I_csr`: kick integrals per lag, from `csr_wake_kernel!`.
 - `dz`: bin width [m].
 """
@@ -434,8 +455,7 @@ i - 1). The breakpoints of the block's lag range are found once
 warm-started from node to node and bin to bin.
 
 # Arguments
-- `I_int`: bin integrals (modified for `i ≥ 2`), from
-  `csr_wake_kernel!`.
+- `I_int`: bin integrals (modified for `i ≥ 2`).
 - `geom`: centroid geometry, from `CSRGeometry`.
 - `kp`: kick point, from `csr_kick_point`.
 - `dz`: bin width [m]; bin `i` spans lags `(i - 1) dz` to `i dz`.
