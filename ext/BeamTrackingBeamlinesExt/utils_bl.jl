@@ -117,7 +117,9 @@ Ks' = Kn*-sin(order*tilt) + Ks*cos(order*tilt)
 This works for both BMultipole and BMultipoleParams. Branchless bc SIMD -> basically 
 no loss in computing both but benefit of branchless.
 """
-@inline function get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing)
+# Not inlined: it runs once per element (slice) on the host, and its broadcasts of static arrays,
+# inlined into universal! of every element shape, were 36% of the line tables of its stored code
+@noinline function get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing)
   bmn = getfield(bm, :n)
   bms = getfield(bm, :s)
   bmtilt = getfield(bm, :tilt)
@@ -207,7 +209,8 @@ end
   get_strengths(ele.bmultipoleparams, ele.universalparams.L, ele.ref.p_over_q_ref,
                 ele.ref.field_scale, ele.normalization) : ele.strengths
 
-@inline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
+# Not inlined (as get_strengths)
+@noinline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
   bmn = getfield(bm, :n)
   bms = getfield(bm, :s)
   bmtilt = getfield(bm, :tilt)

@@ -795,6 +795,18 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
     adds a full kernel set: Float32 on the CPU ~39 MB, TPS ~49, Duals ~44 with their Base
     specializations), the remainder lanes (rejected above) and Julia >= 1.12 (330 MB for the
     same workload).
+  - Chain building on the host (`universal!` of each element shape, run by `prepare` and by
+    every plain `track!`) stored the helpers inlined into it once more per shape. Out of line
+    now: `get_strengths`, `get_integrated_strengths`, `push(::KernelChain, kcall)` (Dec 13 2026,
+    -10.6 MB on 1.10; ESR `prepare`, `find_closed_orbit`, `twiss` within 1%, plain `track!` of
+    one particle within 1.5%, alternating fresh processes). Measured and not kept:
+    `integration_launcher` and `hard_edge_params` out of line (another -3.8 MB) cost `prepare`
+    3% (profile: the calls, and `make_kernel_call` no longer inlined into them); without
+    `ker::K` `integration_launcher` was not specialized on the kernel function (an argument
+    only passed on is not) and every call was dynamic: `prepare` +65%, `find_closed_orbit`
+    +35%. Rebuilding only the calls that hold a `PreParameter` in `process_preparameters`
+    (another -5.3 MB): `prepare` -8%, plain `track!` -3%, but `find_closed_orbit` +2-3%, and in
+    9 of 72 `run!` signatures the chain is then copied by a `memcpy` call: left out.
 - `run!` reads the coordinates with `getfield(bunch, :coords)`: through `Bunch`'s `getproperty` 
   (not constant-folded there) the `Coords`, with the callbacks in it, were boxed for every chain, 
   one allocation per element (6,276 per ESR turn; removing it made the prepared `track!` of one 

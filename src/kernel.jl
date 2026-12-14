@@ -181,7 +181,10 @@ push(kc::KernelChain, kcall::Nothing) = kc
 push_transforms_out(kc::KernelChain, tout::Nothing) = kc
 push_transforms_in(kc::KernelChain, tin::Nothing) = kc
 
-push(kc::KernelChain, kcall) = @reset kc.chain = _push(kc.chain, kcall, coordstype(kc.ref))
+# Not inlined: it runs once per kernel when a chain is built, and inlined, its code was stored again
+# in universal! (and body, edge) of every element shape
+@noinline push(kc::KernelChain, kcall) =
+  @reset kc.chain = _push(kc.chain, kcall, coordstype(kc.ref))
 push_transforms_out(kc::KernelChain, tout) = @reset kc.transforms_out = _push(kc.transforms_out, tout, coordstype(kc.ref))
 push_transforms_in(kc::KernelChain, tin) = @reset kc.transforms_in = _push(kc.transforms_in, tin, coordstype(kc.ref))
 
