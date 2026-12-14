@@ -172,6 +172,7 @@ function prepare(
   rf_on::Bool=true,
   batch_start=1,
   notify::Bool=true,
+  csr=nothing,
 )
   chains = PreKernelChain[]
   length(bl.line) == 0 && return chains
@@ -179,6 +180,17 @@ function prepare(
   ref = resolve_reference!(bunch, Beamlines.trygetproperty(bl, :species_ref),
                            Beamlines.trygetproperty(bl, :p_over_q_ref), notify)
   context = bl.context
+  # CSR: the setup (survey, centroid, geometry, charges) here, in a Ref
+  # that a first chain (CSRSetupAtCall) renews at each call: the charges,
+  # or with a time-dependent reference energy or element parameter (the
+  # centroid orbit depends on the call) the whole setup; the kick tables
+  # at each call (csr_kick)
+  csr_kw = (; scalar_params, ramp_particle_energy_without_rf,
+            ramp_update_each_particle, rf_on, batch_start)
+  st = isnothing(csr) ? nothing : csr_setup(csr, bunch, bl; csr_kw...)
+  csr_full = !isnothing(st) &&
+    (ref.p_over_q_ref isa TimeDependentParam || csr_time_dependent(bl))
+  isnothing(st) || (st = Ref(st))
   # These are static for the whole Beamline, so the Vals are built once here and not per element
   v_ramp_particle_energy_without_rf = Val(ramp_particle_energy_without_rf)
   v_ramp_update_each_particle = Val(ramp_update_each_particle)
@@ -186,9 +198,24 @@ function prepare(
   # Built with a copy (at the beginning of the Beamline), whose reference momentum push_chain! and
   # position universal! change as the elements do
   b = Bunch(bunch.species, bunch.p_over_q_ref, bunch.t_ref, bunch.coords)
-  for ele in bl.line
-    @noinline _track!(b, ele, context, ref, scalar_params, v_ramp_particle_energy_without_rf,
-                      v_ramp_update_each_particle, v_shift_time, rf_on, batch_start, chains)
+  # (two loops, see track!(bunch, bl))
+  if isnothing(st)
+    for ele in bl.line
+      @noinline _track!(b, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, chains, nothing)
+    end
+  else
+    for (ix, ele) in enumerate(bl.line)
+      @noinline _track!(b, ele, context, ref, scalar_params,
+                        v_ramp_particle_energy_without_rf,
+                        v_ramp_update_each_particle, v_shift_time, rf_on,
+                        batch_start, chains, (st, ix))
+    end
+    pushfirst!(chains, PreKernelChain(
+      CSRSetupAtCall(st, bl, csr_kw, csr_full), nothing, nothing, nothing,
+      0))
   end
   return chains
 end

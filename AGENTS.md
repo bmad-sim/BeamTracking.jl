@@ -716,6 +716,94 @@ touches both repositories; their versions are coupled (BeamTracking 0.10 works w
 - AtomicAndPhysicalConstants: `gyromagnetic_anomaly` is `NaN` for atomic species (spin tracking 
   gives NaN); `Species` equality compares every field.
 
+## CSR (`ext/BeamTrackingBeamlinesExt/csr/`, `csr_bl.jl`; types in `src/csr/types.jl`)
+
+Moved from CSR.jl (archived). Every difference from Bmad is behind `bmad_compat`. User
+documentation: the `CSRSettings` docstring.
+
+- Path: `csr_setup` (survey, charges, and unless replaying the centroid orbit and geometry;
+  per `track!` call; in `prepare` once, with the `CSRSetupAtCall` first chain renewing the
+  charges at each call, or the whole setup if the reference or an element parameter depends
+  on time) -> per slice `csr_kick` pushes `csr_pz_kick!` first in the chain, with the
+  table from `csr_table` (a `PreParameter` when preparing) -> `csr_binned_kick` (binning on
+  the bunch's device, tables on CPU threads, convolution).
+- CSR works host-side between launches; the kernel only interpolates the table. `csr =
+  nothing` must leave `track!` and `prepare` unchanged (bitwise snapshot).
+- Scalarize at the entry points only (`csr_binned_kick`, `csr_bin_particles`, `CSRGeometry`,
+  `csr_kick_point`); the kick changes only the value of `pz`.
+- Deposit: CPU chunks of 4096 particles summed in chunk order; tables in one lag block per
+  thread (`csr_n_block`): the tables do not depend on the block count (searches end on the
+  same bracket whatever the warm start; tested), so CPU results are independent of the
+  thread count. Fewer blocks are cheaper (warm starts, shared quadrature nodes). GPU
+  group-local bins with atomics (last bits vary).
+- Read element parameters with `csr_group` (applies `ignore_params`, as `_track!`), not
+  `ele.X`.
+- Source search: the path-length excess of whole elements between source and kick
+  (`middle_excess`) comes from per-segment sums (`CSRSegments` in `CSRGeometry.seg`, segments
+  of chord angles within `CSR_SEGMENT_PHI = 0.05` rad of a reference): one `sincos` per
+  segment instead of one per element, by an exact angle-addition identity (round-off only:
+  ~eps (α² + φ²) L; ESR wake tables within 5e-13 of the element loop, 6.2x faster). A single
+  reference angle for the whole line (prefix sums) lost precision near straights (2.8e-5 in
+  image tables on ESR). Falls back to the element loop for `bmad_compat`, backsteps and angles
+  near π/2.
+- Image tables (`bin_integrate`, i.e. not `bmad_compat`): the hat moments are integrated
+  over the source position (`image_interval_moments`: lattice element by element, the
+  infinite drifts by distance), not the lag: the lag-domain Simpson (kept as
+  `image_interval_moments_lag`, used for zero-length elements) missed the forward-cone
+  spikes and the cancellation of wiggler elements (~1e-4 of each): a parallel-plate
+  wiggler had Re Z of 361/529 Ω below the cutoff (80/158 periods), now 0.3/0.6 Ω at
+  k = 5 /m. Element tolerance 1e-8 relative to its own integral.
+- Free-space wake bins (not `bmad_compat`; `wake.jl`): integrated in t = u^(1/3) between
+  breakpoints around the forward-cone peaks of `I_csr` and at element entrances (kinks of the
+  integrand). Bin 1's rest (`I_csr_integral`) by `quadgk` to 1e-8 of ∫|I_csr|, bins 2-4 and
+  later bins with a breakpoint by GL8, the others by GL4 (QuadGK is a runtime dependency).
+  A peak is ~1/γ wide in θ_sl but can be < 1% of a bin in lag, with slowly falling tails, so
+  one breakpoint at its centre is not enough: breakpoints are where γθ_sl crosses 0, ±0.3,
+  ±0.9, ±2.7, ... (signed: |θ_sl| between samples hides a crossing pair), and at minima of
+  |θ_sl|. On the infinite upstream drift θ_sl falls to 0 without reaching it; there the levels
+  have a closed form. 240 kick points (bends, chicane, short line, wiggler; γ 100 to 2e4)
+  against dense `quadgk`: worst bin 7.1e-5 of the largest. Previous rules: zeros of θ_sl only
+  5e-2 (above 1e-3 at half of the chicane kick points), 8-interval Simpson 8.7e-2. Ratio 2
+  or GL4 everywhere: no better or worse (1.6e-4 to 2e-3). Against Saldin et al. single bins
+  near the peak differ by up to 8.5e-3: their small-angle lag Rφ³/6 (the code agrees with
+  the exact R(φ - sin φ) to 1e-6). The peak search samples whole
+  elements: sampling only the part inside a block's lag range made tables depend on the
+  thread count (5e-5; the block-count test has that case now). Source searches warm-start
+  at the previous node, also inside `quadgk` (the search walks either way; bitwise equal,
+  bin 1 2-8x faster). Cost: far-field wiggler test pass 30.0 -> 40.5 s at -t1.
+  Bin 1 runs in its own task beside the other lags, and `quadgk` stops at 1000 evaluations
+  per panel (`CSR_BIN1_MAXEVALS`): where bin 1 is round-off (off-axis centroid: entrance of
+  the first bend, drifts far downstream) its tolerance cannot be met, and with the previous
+  cap of 1e5 one kick took 11 ms on the chicane and 1-7 s in the exit drifts of a wiggler.
+  Panels above round-off need ≤ ~400. Not bitwise against the old cap (bins of ~1e-16 change;
+  pz by ≤ 4e-18); an on-axis centroid does not show any of this.
+- Wiggler tests (`test/csr/wiggler_test.jl`, lattices `test/lattices/wigglers.jl` from the
+  papers, helpers in `test/csr/utils.jl`): Wu et al. (2003) G(ζ) and its long-range mean
+  (low-frequency Re Z), the far-field lobe vs Stupakov & Zhou (2010), the code's work over
+  wiggler + 1 km drift vs the far-field radiated energy (`farfield_ReZ`, Jackson 14.67), the
+  1D kernel vs the exact Liénard–Wiechert field, and the plate resonance. Findings: theory
+  ∝ θ0² must use the model orbit's own K (`wiggler_K_eff`, 0.997 K at 32 pieces per period;
+  0.95 K at 8); S&Z's free-space formula (v_z = c) gives only the wide-angle lobe, the code
+  matches the full far field; between plates the resonance needs many image layers (cooler,
+  20 periods: 16/32/64/128 layers 11.72/11.37/11.24/11.193 GHz vs S&Z 11.191). Open: k = 500
+  /m 4% above the far field (cooler), resonance peak height 6.5% above S&Z.
+- Geometry: one cubic chord spline per element. Validated against Saldin et al., NIM A 398
+  (1997) 373 and Sagan et al., PRST-AB 12, 040703 (2009) (kernels to the papers' own
+  approximation error; shielded steady state 0.15-0.43%): the spline adds no measurable error
+  up to ~0.1 rad per bend element, ~0.5% at 0.2 rad, up to 88% near the entrance of a
+  0.67 rad element (user decision: documented limit, no splitting in `csr_setup`).
+- SIMD vs `use_KA`/scalar loop: not bitwise once pz varies (the bend kernels, ~1e-16, also
+  without CSR); compare the KA path with its own recorded kicks applied by hand.
+- Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.
+  Changes to results need bitwise before/after snapshots of kicks, tables and tracking.
+- Cost (Apple M1 Pro, Julia 1.13, chicane, 56 kicks, `n_bin = 100`; Dec 13 2026), ms per pass
+  at 10^3/10^4/10^5 particles: 41/64/316 at -t1, 24/44/193 at -t8 (without CSR, -t1:
+  1.1/9.9/101). Metal, 10^6 Float32 particles: 261 ms (22 without CSR).
+- Untested: the KernelAbstractions kernels (CPU runs host loops; GPU kernels only on Metal
+  with KA 0.10), CUDA; the GPU deposit's group memory (`2 n_bin` floats) limits `n_bin`
+  (not checked). Not supported: `Branch` tracking, bends
+  out of the horizontal plane.
+
 ## Status (Nov 2026)
 
 The restructured extension (`n-slices`), Beamlines 0.12 and `followups2` (Float32 time dependence 
