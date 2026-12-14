@@ -12,7 +12,7 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
 - Pure drifts, bends and solenoids use the exact order-2 solution (`@set tm.order = 2`), **except 
   with radiation**: radiation is applied in the integrator steps, so the requested order sets how 
   accurately it is integrated. The condition constant-folds.
-- Edges (Dec 2026; design and soft-edge scripts in `~/scibmad-handoff-fringe.md`): each end has a
+- Edges (Dec 2026): each end has a
   fringe field model, Beamlines' `fringe_in`/`fringe_out` (`nothing` or
   `HardEdge(cylindrical_dipole, max_bmultipole)`; kind constructors `HardEdge()` (true), `SBend`
   `HardEdge(cylindrical_dipole=false)`, a `LatElement` none; the fields are untyped like
@@ -194,9 +194,8 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   the test "ramping costs about the same as a static reference" failed (2.7x, limit 1.5; per
   particle 4.05, limit 4), because the static ring got faster and the ramped one did not. Kernels
   unchanged (bitwise 112 + 10 electric cases, the time cases, and ramped dipole magnets plain, per
-  particle, sliced, prepared: `perf/time_cases2.jl`). A/B (`perf/ab_final.sh`, `ab_final.log`;
-  0.10.4 / option B (edges inside the integrator) / before `edge_shape` / with it; Julia 1.10, M4,
-  2 alternating
+  particle, sliced, prepared). A/B (0.10.4 / option B (edges inside the integrator) / before
+  `edge_shape` / with it; Julia 1.10, M4, 2 alternating
   rounds): ESR plain `track!` of one particle 3.6-3.7 / 3.2-3.3 / 5.0-5.3 / 3.67-3.69 ms;
   `prepare` 3.8 / 3.3 / 5.1-5.4 / 3.8; `find_closed_orbit` 6.9 / 6.4-6.5 / 8.5 / 6.9-7.0;
   `twiss` 206-207 / 207-210 / 213.5 / 209.5-210.4; test ESR static 3.0 / 2.5 / 4.1 / 3.0 and
@@ -208,22 +207,20 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   build 195 / 205 / 207 s, peak 12.6 / 14.8 / 14.8 GB, image 705 / 791 / 815 MB; first ESR calls
   unchanged; first track of a kind outside the workload: kicker with a skew dipole 0 / 0.55 /
   0.65 s, combined-function bend 0.53 / 1.30 / 1.23 s; methods compiled at run time 240 / 286 /
-  280 (`perf/wl.sh`, `wl_final.log`, `wl_preshape.log`). Tracking per element, final vs 0.10.4
-  (prepared `track`, 500 of a kind, 1 and 1000 particles, Float64/Float32, spin; `perf/
-  ab_elements_final.sh`, `ab_elements_final.log`): quad +6 to +11%, sext −1 to +13%, kicker +30 to
+  280. Tracking per element, final vs 0.10.4 (prepared `track`, 500 of a kind, 1 and 1000
+  particles, Float64/Float32, spin): quad +6 to +11%, sext −1 to +13%, kicker +30 to
   +67%, bend −1 to +10%, combined-function bend +11 to +13%, rolled bend −11 to −20%; against the
   version with the edges inside the integrator, bends +3 to +15% (cause not known: the edges are
   separate calls, not another pass over the particles, see above). Dead ends
   (no gain, reverted): edges and body behind one barrier (fewer dynamic calls; the cost is the
-  run-time types, not the calls), a `@noinline` `KernelCall` constructor. Scripts
-  `~/scibmad-benchmarks/fringe/perf/` (`unpack.jl`, `ab_unpack3.sh`, `prof.jl`, `esr_e2e.jl`).
+  run-time types, not the calls), a `@noinline` `KernelCall` constructor.
   Per-particle ramp (`ramp_update_each_particle=true`, fixed Dec 8 2026): it was 45% slower than
   0.10.4 since the edge split (test ESR, 1 particle, plain `track!`: 5.9 ms in 0.10.4, 8.5 after
   the split). Its reference momentum is a `TimeDependentParam` (type depth 19 for
   `E_ref*(1 + 1e3*Time())`), and (1) `get_strengths` converted every strength to one before the
   rotation, nesting closures until inference gave up, and (2) its branch on `normalized` (run-time
   values) returned different types; so every kernel of the element (now body and two edges, before
-  one) was built with types found at run time (profile `perf/prof_ramp.jl`: `make_kernel_call`
+  one) was built with types found at run time (profile: `make_kernel_call`
   self time 4154 vs 895 samples). Fixes: a time dependent reference no longer enters the type of
   the strengths in `get_strengths`/`get_integrated_strengths` (as a `PreParameter` one): normalized
   strengths stay numbers, unnormalized ones are `num/p(t)`; with both kinds in one element the
@@ -237,10 +234,10 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   of the test ESR 5.95-6.19 -> 4.46-4.50 ms, ratio to static 2.1 -> 1.5; chain types unchanged).
   Deciding the pattern from the values inside `get_strengths` instead made the type of the
   strengths value dependent: 13.6 ms. Results: per-particle ramp 5.9-6.1 ms (ratio to static 2.0,
-  as before the split; it was 3.0-3.45, limit 4), bitwise equal (`perf/time_cases.jl`, 9 cases;
-  `perf/time_cases2.jl`: ramped mixed, all-normalized and all-unnormalized magnets, plain, per
+  as before the split; it was 3.0-3.45, limit 4), bitwise equal (9 cases; ramped
+  mixed, all-normalized and all-unnormalized magnets, plain, per
   particle, sliced, prepared); a wrong pattern changes the per-particle results (4e-8 orbit, 2e-6
-  spin: the check sees it). `perf/ramp_ratio.jl` measures the ratios.
+  spin: the check sees it).
   To explore later (maintainer, Dec 8 2026): one shape per element for every value-dependent type
   choice, bodies included (MatrixKick upright or coupled, `ks1 = nothing`; BendKick `w = nothing`
   for an exactly zero tilt; the bends' remaining run-time types), decided before the barrier as
