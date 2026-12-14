@@ -340,6 +340,13 @@ end
 
 @inline launch!(coords::Coords, kc::KernelChain, o::LaunchOptions{KA,ES,MT}) where {KA,ES,MT} =
   launch!(coords, kc; groupsize=o.groupsize, use_KA=KA, use_explicit_SIMD=ES, use_cpu_multithreading=MT)
+# Only the particles in the range (e.g. a chunk of the particles tracked by one thread)
+@inline function launch!(coords::Coords, kc::KernelChain, o::LaunchOptions{KA,ES,MT},
+                         particles::UnitRange{Int}) where {KA,ES,MT}
+  checkbounds(coords.v, particles, :)
+  launch!(coords, kc; groupsize=o.groupsize, use_KA=KA, use_explicit_SIMD=ES,
+          use_cpu_multithreading=MT, particles)
+end
 
 @inline function launch!(
   coords::Coords{<:Any,V},
@@ -347,10 +354,13 @@ end
   groupsize::Union{Nothing,Integer}=nothing, #backend isa CPU ? floor(Int,REGISTER_SIZE/sizeof(eltype(v))) : 256 
   use_cpu_multithreading::Bool=false,
   use_KA::Bool=!(get_backend(coords.v) isa CPU && isnothing(groupsize)),
-  use_explicit_SIMD::Bool=!use_KA #&& (@static VERSION < v"1.11" || Sys.ARCH != :aarch64) # Default to use explicit SIMD on CPU, excepts for Macs above LTS bc SIMD.jl bug
+  use_explicit_SIMD::Bool=!use_KA, #&& (@static VERSION < v"1.11" || Sys.ARCH != :aarch64) # Default to use explicit SIMD on CPU, excepts for Macs above LTS bc SIMD.jl bug
+  particles::Union{Nothing,UnitRange{Int}}=nothing # (all if nothing)
 ) where {V}
   v = coords.v
   N_particle = size(v, 1)
+  # The particles launched: f:l
+  f, l = isnothing(particles) ? (1, N_particle) : (first(particles), last(particles))
 
   if use_KA && use_explicit_SIMD
     error("Cannot use both KernelAbstractions (KA) and explicit SIMD")
@@ -366,15 +376,15 @@ end
       # AVX2 register: the CPU splits each operation into independent ones it can overlap
       simd_lane_width = max(pick_vector_width(eltype(V)), 64 ÷ sizeof(eltype(V)))
       lane = SIMD.VecRange{Int(simd_lane_width)}(0)
-      rmn = rem(N_particle, simd_lane_width)
-      N_SIMD = N_particle - rmn
+      rmn = rem(l - f + 1, simd_lane_width)
+      N_SIMD = l - rmn
       if use_cpu_multithreading
-        Threads.@threads for i in 1:simd_lane_width:N_SIMD
+        Threads.@threads for i in f:simd_lane_width:N_SIMD
           @assert last(i) <= N_particle "Out of bounds!"  # Use last because SIMD.VecRange SIMD
           _generic_kernel!(lane+i, coords, kc)
         end
       else
-        for i in 1:simd_lane_width:N_SIMD
+        for i in f:simd_lane_width:N_SIMD
           @assert last(i) <= N_particle "Out of bounds!"  # Use last because SIMD.VecRange SIMD
           _generic_kernel!(lane+i, coords, kc)
         end
@@ -385,30 +395,32 @@ end
       N_native = N_SIMD
       if native_lane_width < simd_lane_width
         native_lane = SIMD.VecRange{Int(native_lane_width)}(0)
-        N_native = N_particle - rem(N_particle - N_SIMD, native_lane_width)
+        N_native = l - rem(l - N_SIMD, native_lane_width)
         for i in N_SIMD+1:native_lane_width:N_native
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(native_lane+i, coords, kc)
         end
       end
-      for i in N_native+1:N_particle
+      for i in N_native+1:l
         @assert last(i) <= N_particle "Out of bounds!"
         _generic_kernel!(i, coords, kc)
       end
     else
       if use_cpu_multithreading
-        Threads.@threads for i in 1:N_particle
+        Threads.@threads for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(i, coords, kc)
         end
       else
-        @simd for i in 1:N_particle
+        @simd for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(i, coords, kc)
         end
       end
     end
   else
+    isnothing(particles) || particles == 1:N_particle ||
+      error("KernelAbstractions can only launch all particles")
     backend = get_backend(v)
     if backend isa CPU
       # KernelAbstractions on the CPU (PoCL) is only used when asked for: called through an

@@ -93,4 +93,67 @@ using Random
   ibs_ramp = Beamline([LatElement(L=2.0, tracking_method=DriftKick(), ibs_model=IBSModel.GaussianDampingOnly)];
                       p_over_q_ref=R*(1 + 1e3*Time()), species_ref=e)
   test_prepared(ibs_ramp, () -> Bunch(copy(vi)))
+
+  # Several turns in one call, and with use_cpu_multithreading the particles in chunks, each tracked
+  # through all turns by one task: bitwise like one call per turn. n_chunks makes the chunks also
+  # with one thread (CI). 45 particles: chunks of 16 Float64 (32 Float32), the last of 13 (SIMD
+  # lanes, native ones and single particles). before_turn is called per chunk and turn, with the
+  # Bunch at the beginning of the turn
+  vc = randn(MersenneTwister(2), 45, 6) .* [1e-4 1e-5 1e-4 1e-5 1e-3 1e-4]
+  qc = repeat([1.0 0 0 0], 45)
+  function test_chunks(bl, mk, ranges; turns=3, kw...)
+    local b1, b2, chains # (not those of the testset)
+    b0 = mk(); b1 = mk(); b2 = mk()
+    chains = btbl.prepare(b0, bl; notify=false, kw...)
+    # (b1 and b2 get their reference from the Beamline as b0, when not given)
+    foreach(b -> btbl.prepare(b, bl; notify=false, kw...), (b1, b2))
+    calls1 = []
+    for t in 1:turns
+      push!(calls1, (t, 1:45, b0.t_ref, b0.p_over_q_ref))
+      track!(b0, chains)
+    end
+    calls2 = []
+    track!(b1, chains; n_turns=turns, before_turn=(b, t, r) -> push!(calls2, (t, r, b.t_ref, b.p_over_q_ref)))
+    calls3 = []
+    lk = ReentrantLock()
+    track!(b2, chains; n_turns=turns, use_cpu_multithreading=true, n_chunks=3,
+           before_turn=(b, t, r) -> lock(() -> push!(calls3, (t, r, b.t_ref, b.p_over_q_ref)), lk))
+    @test isequal(calls1, calls2)
+    @test sort(calls3; by=c -> (c[1], first(c[2]))) ==
+          [(t, r, calls1[t][3], calls1[t][4]) for t in 1:turns for r in ranges]
+    for b in (b1, b2)
+      @test b0.coords.v == b.coords.v
+      @test isequal(b0.coords.q, b.coords.q)
+      @test b0.coords.state == b.coords.state
+      @test (b0.t_ref, b0.p_over_q_ref, b0.s, b0.step) == (b.t_ref, b.p_over_q_ref, b.s, b.step)
+    end
+    return chains
+  end
+  r64 = [1:16, 17:32, 33:45]
+  r32 = [1:32, 33:45]
+  cbl = test_chunks(bl, () -> Bunch(copy(vc); p_over_q_ref=R, species=e), r64)
+  test_chunks(bl, () -> Bunch(Float32.(vc); p_over_q_ref=R, species=e), r32)
+  test_chunks(bl, () -> Bunch(copy(vc), copy(qc); p_over_q_ref=R, species=e), r64)
+  test_chunks(bl, () -> Bunch(copy(vc); p_over_q_ref=R, species=Species("muon")), r64)
+  test_chunks(ramp, () -> Bunch(copy(vc)), r64)
+  test_chunks(ramp, () -> Bunch(Float32.(vc)), r32; ramp_update_each_particle=true)
+  test_chunks(ramp, () -> Bunch(copy(vc), copy(qc)), r64; ramp_update_each_particle=true)
+  # One chunk (n_chunks=1, or fewer particles than a chunk) is tracked as without threads
+  b1 = Bunch(copy(vc); p_over_q_ref=R, species=e); b2 = Bunch(copy(vc); p_over_q_ref=R, species=e)
+  track!(b1, cbl; n_turns=2)
+  track!(b2, cbl; n_turns=2, use_cpu_multithreading=true, n_chunks=1,
+         before_turn=(b, t, r) -> @test(r == 1:45 && b === b2))
+  @test b1.coords.v == b2.coords.v && b1.t_ref == b2.t_ref
+  # With IBS (the statistics of the whole Bunch) each launch is threaded instead
+  test_chunks(ibs, () -> Bunch(copy(vc); p_over_q_ref=R, species=e), [1:45])
+  # Negative control: in one turn, chunks of one shared Bunch (whose reference time each chunk
+  # advances: the later chunks see the RF and the time dependent quadrupole at later times)
+  b1 = Bunch(copy(vc); p_over_q_ref=R, species=e); b2 = Bunch(copy(vc); p_over_q_ref=R, species=e)
+  track!(b1, cbl)
+  opts = Ref(BeamTracking.LaunchOptions(b2.coords))
+  for r in r64, pc in cbl
+    btbl.run!(b2, pc, opts, r)
+  end
+  @test b1.coords.v[1:16,:] == b2.coords.v[1:16,:]
+  @test b1.coords.v[17:32,:] != b2.coords.v[17:32,:] && b1.coords.v[33:45,:] != b2.coords.v[33:45,:]
 end

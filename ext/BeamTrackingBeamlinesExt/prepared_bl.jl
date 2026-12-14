@@ -96,14 +96,22 @@ BeamTracking.num_lower(::Type, a::PreParameter) = (let ga = a.g; PreParameter(b 
 
 # kc is the KernelChain, or a PreParameter whose value is the PreKernelChain (a chain built at the
 # call, see universal!). After the launch, bunch.t_ref increases by dt, bunch.p_over_q_ref is
-# p_over_q_ref_exit, and the position of the Bunch is s_exit and step_exit
+# p_over_q_ref_exit, and the position of the Bunch is s_exit and step_exit. ibs: the chain has an
+# IBS kick, which reads the statistics of the whole Bunch (decided once here, so that track! only
+# reads a flag per chain)
 struct PreKernelChain{K,D,P,S}
   kc::K
   dt::D
   p_over_q_ref_exit::P
   s_exit::S
   step_exit::Int
+  ibs::Bool
+  PreKernelChain(kc::K, dt::D, p_over_q_ref_exit::P, s_exit::S, step_exit::Integer) where {K,D,P,S} =
+    new{K,D,P,S}(kc, dt, p_over_q_ref_exit, s_exit, step_exit, _has_ibs(kc))
 end
+# (a chain built at the call: not known, so assumed)
+_has_ibs(kc::KernelChain) = any(c -> c.kernel === BeamTracking.ibs_damping_and_diffusion!, kc.chain)
+_has_ibs(kc) = true
 
 # (see _concrete_args above)
 _concrete_args(pc::PreKernelChain) = _has_abstract_array(typeof(pc.kc)) ?
@@ -139,13 +147,14 @@ end
 # The launch! options come as LaunchOptions in a Ref: passed to this dynamic call as keyword
 # arguments (or by value) they were allocated for each chain, and as values (not type parameters)
 # they made the launches slower (together 10% of an ESR turn for one particle). The position of the
-# Bunch is set by track! after the last chain
-function run!(bunch::Bunch, p::PreKernelChain, opts::Base.RefValue)
+# Bunch is set by track! after the last chain. particles: the range of particles launched (all if
+# not given)
+function run!(bunch::Bunch, p::PreKernelChain, opts::Base.RefValue, particles...)
   kc = process_preparameters(p.kc, bunch)
   dt = process_preparameter(p.dt, bunch)
   p_over_q_ref_exit = process_preparameter(p.p_over_q_ref_exit, bunch)
   # noinline necessary here for small binaries and faster execution
-  @noinline launch!(getfield(bunch, :coords), kc, opts[])
+  @noinline launch!(getfield(bunch, :coords), kc, opts[], particles...)
   bunch.t_ref = bunch.t_ref + dt
   bunch.p_over_q_ref = p_over_q_ref_exit
   return nothing
@@ -193,10 +202,70 @@ function prepare(
   return chains
 end
 
-function track!(bunch::Bunch, chains::Vector{PreKernelChain}; kwargs...)
-  opts = Ref(BeamTracking.LaunchOptions(bunch.coords; kwargs...)) # (see run!)
-  for pc in chains
-    @noinline run!(bunch, pc, opts)
+# n_turns turns through the chains, calling before_turn(b, turn, particles) before each turn (b is
+# the Bunch tracked, particles the range of its particles). With use_cpu_multithreading on the CPU
+# (without KernelAbstractions), the threads are started once per call: the particles are split into
+# n_chunks chunks (by default one per thread), each tracked through all turns by one task with its
+# own copy of the Bunch (sharing the coordinates) and serial launches; a single chunk is tracked
+# serially. With IBS (the statistics of the whole Bunch before each kick) each launch is threaded
+# instead
+function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1,
+                before_turn=nothing, n_chunks::Integer=Threads.nthreads(), kwargs...)
+  n_chunks >= 1 || throw(ArgumentError("n_chunks must be at least 1"))
+  o = BeamTracking.LaunchOptions(bunch.coords; kwargs...)
+  N = size(bunch.coords.v, 1)
+  # Chunks of len particles (the last takes the rest), len a multiple of M:
+  # - of the SIMD lanes of launch! (max(native width, 64 bytes), powers of two), so that every
+  #   particle takes the same path (SIMD lanes, native lanes or single) as without chunks, and the
+  #   results are bitwise the same. The max with the native width covers wide SVE (e.g. 2048 bits);
+  # - of 128 bytes per coordinate, a multiple of every common cache line (64 B on x86 and most ARM,
+  #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate.
+  # Nothing is detected at load or precompile time
+  T = eltype(bunch.coords.v)
+  M = max(T <: BeamTracking.SIMD.ScalarTypes ? Int(BeamTracking.pick_vector_width(T)) : 1,
+          isbitstype(T) ? 128 ÷ sizeof(T) : 1)
+  len = M*cld(cld(N, n_chunks), M)
+  multithreaded = o isa BeamTracking.LaunchOptions{false,<:Any,true}
+  # In chunks if there are several and no IBS (the flags are only read then)
+  chunked = multithreaded && len < N && !any(pc -> pc.ibs, chains)
+  # (see run!; multithreaded, the launches are serial, also with one chunk, unless with IBS)
+  opts = Ref(multithreaded && (chunked || len >= N) ?
+             BeamTracking.LaunchOptions(bunch.coords; kwargs..., use_cpu_multithreading=false) : o)
+  if chunked
+    species, p_over_q_ref, t_ref, s, step = bunch.species, bunch.p_over_q_ref, bunch.t_ref, bunch.s,
+                                            bunch.step
+    track_chunk = c -> begin
+      r = (c - 1)*len + 1:min(c*len, N)
+      b = Bunch(species, p_over_q_ref, t_ref, s, step, getfield(bunch, :coords))
+      for turn in 1:n_turns
+        isnothing(before_turn) || before_turn(b, turn, r)
+        for pc in chains
+          @noinline run!(b, pc, opts, r)
+        end
+      end
+      if c == 1
+        bunch.t_ref = b.t_ref
+        bunch.p_over_q_ref = b.p_over_q_ref
+      end
+    end
+    # TPS chunks stay on their thread (GTPSA's temporaries of FastGTPSA are per thread id); the
+    # others are scheduled dynamically (:static can't be nested in another threaded region)
+    if T <: TPS
+      Threads.@threads :static for c in 1:cld(N, len)
+        track_chunk(c)
+      end
+    else
+      Threads.@threads :dynamic for c in 1:cld(N, len)
+        track_chunk(c)
+      end
+    end
+  else
+    for turn in 1:n_turns
+      isnothing(before_turn) || before_turn(bunch, turn, 1:N)
+      for pc in chains
+        @noinline run!(bunch, pc, opts)
+      end
+    end
   end
   # The position of the Bunch after the last chain (set once, not per chain: 1 ns per element)
   if !isempty(chains)
