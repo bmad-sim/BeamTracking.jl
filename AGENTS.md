@@ -754,18 +754,19 @@ documentation: the `CSRSettings` docstring.
   wiggler had Re Z of 361/529 Ω below the cutoff (80/158 periods), now 0.3/0.6 Ω at
   k = 5 /m. Element tolerance 1e-8 relative to its own integral.
 - Free-space wake bins (not `bmad_compat`; `wake.jl`): integrated in t = u^(1/3) between
-  breakpoints at the forward-cone peaks of `I_csr` (zeros of θ_sl and minima of |θ_sl| <
-  3/γ; 16 samples per element, brackets 1e-3 L_chord) and at element entrances (kinks of
-  the integrand). Bin 1's rest (`I_csr_integral`) by `quadgk` to 1e-8 of ∫|I_csr|, bins 2-4
-  by GL8, later bins by GL4 (user decision, Dec 5 2026; QuadGK is a runtime dependency).
-  The previous 8-interval Simpson missed the peaks: cooler wiggler at dz = 20 µm, bins off
-  by 1-5e-2 of the largest bin and bin 1 by 2.4e-2, wiggler-only Re Z 1-2% and dependent on
-  the window; drift after a reverse bend (γ 100, 0.3 mm bins) up to 18%. Remaining there:
-  7e-4 in one bin with GL8 (a peak narrower than its panels). Open (Dec 13 2026): this
-  happens in one bin per table at about half of the chicane kick points tried: 4e-4 to 1.1e-2
-  of the largest bin, up to 4.7e-2 at γ = 2e4 near a bend entrance, where the source
-  is on the infinite upstream drift, which gets no breakpoints (all other bins ≤ 4e-6). The
-  peak search samples whole
+  breakpoints around the forward-cone peaks of `I_csr` and at element entrances (kinks of the
+  integrand). Bin 1's rest (`I_csr_integral`) by `quadgk` to 1e-8 of ∫|I_csr|, bins 2-4 and
+  later bins with a breakpoint by GL8, the others by GL4 (QuadGK is a runtime dependency).
+  A peak is ~1/γ wide in θ_sl but can be < 1% of a bin in lag, with slowly falling tails, so
+  one breakpoint at its centre is not enough: breakpoints are where γθ_sl crosses 0, ±0.3,
+  ±0.9, ±2.7, ... (signed: |θ_sl| between samples hides a crossing pair), and at minima of
+  |θ_sl|. On the infinite upstream drift θ_sl falls to 0 without reaching it; there the levels
+  have a closed form. 240 kick points (bends, chicane, short line, wiggler; γ 100 to 2e4)
+  against dense `quadgk`: worst bin 7.1e-5 of the largest. Previous rules: zeros of θ_sl only
+  5e-2 (above 1e-3 at half of the chicane kick points), 8-interval Simpson 8.7e-2. Ratio 2
+  or GL4 everywhere: no better or worse (1.6e-4 to 2e-3). Against Saldin et al. single bins
+  near the peak differ by up to 8.5e-3: their small-angle lag Rφ³/6 (the code agrees with
+  the exact R(φ - sin φ) to 1e-6). The peak search samples whole
   elements: sampling only the part inside a block's lag range made tables depend on the
   thread count (5e-5; the block-count test has that case now). Source searches warm-start
   at the previous node, also inside `quadgk` (the search walks either way; bitwise equal,
@@ -796,7 +797,7 @@ documentation: the `CSRSettings` docstring.
 - Tests: group `csr` (`test/csr/`); `csr_kick!` in `test/csr/utils.jl` is a test helper.
   Changes to results need bitwise before/after snapshots of kicks, tables and tracking.
 - Cost (Apple M1 Pro, Julia 1.13, chicane, 56 kicks, `n_bin = 100`; Dec 13 2026), ms per pass
-  at 10^3/10^4/10^5 particles: 36/59/313 at -t1, 23/43/194 at -t8 (without CSR, -t1:
+  at 10^3/10^4/10^5 particles: 41/64/316 at -t1, 24/44/193 at -t8 (without CSR, -t1:
   1.1/9.9/101). Metal, 10^6 Float32 particles: 261 ms (22 without CSR).
 - Untested: the KernelAbstractions kernels (CPU runs host loops; GPU kernels only on Metal
   with KA 0.10), CUDA; the GPU deposit's group memory (`2 n_bin` floats) limits `n_bin`

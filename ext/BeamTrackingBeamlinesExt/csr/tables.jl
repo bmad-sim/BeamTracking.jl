@@ -72,9 +72,10 @@ are in `table_type(geom, kp, dz)`.
 
 `I_int` for bins `i ≥ 2`: trapezoid in `I_csr`, or with
 `all_bin_quadrature` Gauss-Legendre in `u^(1/3)` (8 points for bins
-`2:CSR_GL8_LAST`, 4 after) on each panel between breakpoints at the
-forward-cone peaks and element entrances of the sources
-(`csr_bin_quadrature_kernel!`, in blocks as above).
+`2:CSR_GL8_LAST` and bins with a breakpoint, else 4) on each panel
+between breakpoints around the forward-cone peaks and at the element
+entrances of the sources (`csr_bin_quadrature_kernel!`, in blocks as
+above).
 
 # Arguments
 - `geom`: centroid geometry, from `CSRGeometry`.

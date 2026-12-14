@@ -125,17 +125,21 @@ const CSR_BREAK_NSAMPLE = 16
 length (`csr_peak_breaks!`)."""
 const CSR_BREAK_STOL = 1e-3
 
-"""A minimum of `|theta_sl|` counts as a peak below this many
-`1/gamma` (`csr_peak_breaks!`)."""
-const CSR_BREAK_THETA = 3
+"""Breakpoint levels of `gamma * theta_sl` (`csr_level_breaks!`): 0
+and `±CSR_BREAK_LEVEL * CSR_BREAK_RATIO^n`, `n = 0, 1, ...`. A
+forward-cone peak is ~1 wide in `gamma * theta_sl`, with tails that
+fall as its inverse, so the panels grow geometrically away from it."""
+const CSR_BREAK_LEVEL = 0.3
+const CSR_BREAK_RATIO = 3
 
 """Gauss-Legendre nodes and weights on [-1, 1], 4 and 8 points
 (`I_csr_gl`)."""
 const GL4 = map(Tuple, gauss(4))
 const GL8 = map(Tuple, gauss(8))
 
-"""Bins `2:CSR_GL8_LAST` are integrated with `GL8`, later bins with
-`GL4` (`csr_bin_quadrature_kernel!`)."""
+"""Bins `2:CSR_GL8_LAST`, and later bins with a breakpoint inside,
+are integrated with `GL8`, the other bins with `GL4`
+(`csr_bin_quadrature_kernel!`)."""
 const CSR_GL8_LAST = 4
 
 """Tolerance of the adaptive integral of bin 1 (`I_csr_integral`),
@@ -171,17 +175,56 @@ Lag `u` [m] of a source at chord position `s` of lattice element
 end
 
 """
+    csr_level_breaks!(br, at, s0, t0, s1, t1, gamma) -> br
+
+Appends to `br` the lags where the angle crosses the breakpoint levels
+(`CSR_BREAK_LEVEL`) between the source positions `s0` and `s1`, by
+bisection to 10% of the level (of the first level for 0). No
+breakpoints if the angle jumps by more than 1 rad (a fold of
+`modulo2`).
+
+# Arguments
+- `br`: vector of lags [m] (appended to).
+- `at`: function of the source position, returning its lag [m] and
+  `theta_sl` in units of `1/gamma`.
+- `s0`, `s1`: source positions [m], with `theta_sl` monotonic between
+  them.
+- `t0`, `t1`: `theta_sl` there, in units of `1/gamma`.
+- `gamma`: relativistic gamma of the kicked particle.
+"""
+function csr_level_breaks!(br, at::F, s0, t0, s1, t1, gamma) where {F}
+  abs(t1 - t0) < gamma || return br
+  top = max(abs(t0), abs(t1))
+  c = zero(t0)
+  while c < top
+    for lev in (c, -c)
+      if (t0 < lev) != (t1 < lev)
+        lo, hi, tl, th = s0, s1, t0, t1
+        while abs(th - tl) > max(c, CSR_BREAK_LEVEL) / 10
+          m = (lo + hi) / 2
+          lo < m < hi || break
+          t = at(m)[2]
+          (t < lev) == (tl < lev) ? (lo = m; tl = t) : (hi = m; th = t)
+        end
+        push!(br, at((lo + hi) / 2)[1])
+      end
+      c == 0 && break
+    end
+    c = c == 0 ? oftype(c, CSR_BREAK_LEVEL) : c * CSR_BREAK_RATIO
+  end
+  return br
+end
+
+"""
     csr_peak_breaks!(br, k, ix, geom, kp) -> br
 
-Appends to `br` the lags of the forward-cone peaks of `I_csr` from
-sources in element `ix`: the zeros of
-`theta_sl` and its minima of `|theta_sl| < CSR_BREAK_THETA/gamma`
-without a sign change. Found from `CSR_BREAK_NSAMPLE` intervals of
+Appends to `br` the breakpoint lags of the forward-cone peaks of
+`I_csr` from sources in element `ix`: where `gamma * theta_sl` crosses
+the levels of `csr_level_breaks!`, and the minima of `|theta_sl|`
+without a sign change (by golden section to `CSR_BREAK_STOL` times the
+element's chord length). Found from `CSR_BREAK_NSAMPLE` intervals of
 the whole element (a grid independent of the lag range, so that the
-tables do not depend on the block count), by
-bisection (zeros) or golden section (minima) to `CSR_BREAK_STOL`
-times the element's chord length. A sign change of `theta_sl` where
-`|theta_sl|` stays large (a fold of `modulo2`) is not a peak.
+tables do not depend on the block count).
 
 # Arguments
 - `br`: vector of lags [m] (appended to).
@@ -196,27 +239,21 @@ function csr_peak_breaks!(br, k, ix, geom, kp)
   L > 0 || return br
   a, b = zero(L), L
   tol = max(CSR_BREAK_STOL * L, 4eps(max(L, one(L))))
-  lim = CSR_BREAK_THETA / kp.gamma
-  th(s) = csr_lag_theta(k, ix, s, geom, kp)[2]
+  function at(s)
+    u, t = csr_lag_theta(k, ix, s, geom, kp)
+    return u, t * kp.gamma
+  end
+  th(s) = at(s)[2]
   h = (b - a) / n
   sm = s0 = a
   tm = t0 = th(a)
   for j in 1:n
     s1 = j == n ? b : a + j * h
     t1 = th(s1)
-    if sign(t0) != sign(t1)
-      lo, hi, tl = s0, s1, t0
-      while hi - lo > tol
-        m = (lo + hi) / 2
-        t = th(m)
-        sign(t) == sign(tl) ? (lo = m; tl = t) : (hi = m)
-      end
-      u, t = csr_lag_theta(k, ix, (lo + hi) / 2, geom, kp)
-      abs(t) < lim && push!(br, u)
-    end
+    csr_level_breaks!(br, at, s0, t0, s1, t1, kp.gamma)
     # minimum of |theta_sl| at the sample s0 (interior)
-    if j >= 2 && abs(t0) < lim && abs(t0) <= abs(tm) &&
-       abs(t0) <= abs(t1) && sign(tm) == sign(t0) == sign(t1)
+    if j >= 2 && abs(t0) <= abs(tm) && abs(t0) <= abs(t1) &&
+       sign(tm) == sign(t0) == sign(t1)
       lo, hi = sm, s1
       g = (sqrt(5) - 1) / 2
       x1, x2 = hi - g * (hi - lo), lo + g * (hi - lo)
@@ -232,10 +269,55 @@ function csr_peak_breaks!(br, k, ix, geom, kp)
           f2 = abs(th(x2))
         end
       end
-      push!(br, csr_lag_theta(k, ix, (lo + hi) / 2, geom, kp)[1])
+      x = (lo + hi) / 2
+      u, t = at(x)
+      push!(br, u)
+      # levels crossed twice between two samples
+      if x < s0
+        csr_level_breaks!(br, at, sm, tm, x, t, kp.gamma)
+        csr_level_breaks!(br, at, x, t, s0, t0, kp.gamma)
+      else
+        csr_level_breaks!(br, at, s0, t0, x, t, kp.gamma)
+        csr_level_breaks!(br, at, x, t, s1, t1, kp.gamma)
+      end
     end
     sm, tm = s0, t0
     s0, t0 = s1, t1
+  end
+  return br
+end
+
+"""
+    csr_upstream_breaks!(br, k, geom, kp) -> br
+
+Appends to `br` the breakpoint lags of the forward-cone peak from
+sources on the infinite drift upstream of the lattice: where `gamma *
+abs(theta_sl)` crosses the levels of `csr_level_breaks!`. On the
+straight line the source at level `c` is `across / tan(c / gamma)`
+upstream of the kick point's projection on it, `across` the kick
+point's distance from the line.
+
+# Arguments
+- `br`: vector of lags [m] (appended to).
+- `k`: work struct (`csr_kick1`), a template.
+- `geom`: centroid geometry, from `CSRGeometry`.
+- `kp`: kick point, from `csr_kick_point`.
+"""
+function csr_upstream_breaks!(br, k, geom::CSRGeometry, kp::NamedTuple)
+  f0 = geom.start
+  d = kp.floor_k.r - f0.r
+  sn, cs = sincos(f0.theta)
+  along = d[1] * sn + d[3] * cs
+  across = abs(d[1] * cs - d[3] * sn)
+  across > 0 || return br
+  Lsz0 = path_start_to_kick(geom, kp)
+  c = CSR_BREAK_LEVEL
+  while c < kp.gamma
+    s = along - across / tan(c / kp.gamma)
+    s < 0 || break
+    ku = upstream_drift_at(k, s, Lsz0, geom, kp)
+    push!(br, ku.dL + ku.L / (kp.gamma2 * (1 + kp.beta)))
+    c *= CSR_BREAK_RATIO
   end
   return br
 end
@@ -245,9 +327,10 @@ end
 
 Sorted breakpoint lags [m] for the integral of `I_csr` from `z0` to
 `z1`: the forward-cone peaks of every lattice element in the source
-range (`csr_peak_breaks!`, whole elements) and their entrances.
+range (`csr_peak_breaks!`, whole elements) and their entrances, and
+the peak of the infinite upstream drift (`csr_upstream_breaks!`).
 `I_csr` is smooth between them. Contains lags outside `(z0, z1)`
-(`I_csr_gl` skips them). No breakpoints in the infinite drifts.
+(`I_csr_gl` skips them).
 
 # Arguments
 - `k`: work struct (`csr_kick1`) whose `ix_ele_source` starts the
@@ -268,6 +351,7 @@ function csr_wake_breaks(k::NamedTuple, z0, z1, geom::CSRGeometry,
     push!(br, csr_lag_theta(k, ix, zero(k.L), geom, kp)[1])
     csr_peak_breaks!(br, k, ix, geom, kp)
   end
+  k1.ix_ele_source < 1 && csr_upstream_breaks!(br, k, geom, kp)
   return unique!(sort!(br))
 end
 
@@ -451,8 +535,9 @@ Bins i ≥ 2 by quadrature: block `b` of `n_lag` consecutive bins (the
 blocks run in parallel, `csr_wake_table`; bin i is block element
 i - 1). The breakpoints of the block's lag range are found once
 (`csr_wake_breaks`); each bin is integrated by `I_csr_gl`, with
-`GL8` for bins `2:CSR_GL8_LAST` and `GL4` after, the source search
-warm-started from node to node and bin to bin.
+`GL8` for bins `2:CSR_GL8_LAST` and bins with a breakpoint inside and
+`GL4` for the others, the source search warm-started from node to node
+and bin to bin.
 
 # Arguments
 - `I_int`: bin integrals (modified for `i ≥ 2`).
@@ -469,7 +554,8 @@ function csr_bin_quadrature_kernel!(b, I_int, geom, kp, dz, n_lag)
   br = csr_wake_breaks(k, (i0 - 1) * dz, i1 * dz, geom, kp)
   for i in i0:i1
     z0, z1 = (i - 1) * dz, i * dz
-    if i <= CSR_GL8_LAST
+    j = searchsortedlast(br, z0) + 1   # first breakpoint above z0
+    if i <= CSR_GL8_LAST || (j <= length(br) && br[j] < z1)
       k, v = I_csr_gl(k, z0, z1, br, geom, kp, GL8)
     else
       k, v = I_csr_gl(k, z0, z1, br, geom, kp, GL4)
