@@ -185,7 +185,13 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   Unrelated finding: `use_cpu_multithreading=true` costs ~42 ms per ESR turn below ~256 particles 
   (the `Threads.@threads` overhead per element, ~8 µs; one particle single-threaded takes 0.5 ms).
   Prepared `track!` now threads over particle chunks once per call instead (`kernels.md`, "Kernel
-  chains and prepared tracking"; ESR 100 particles 2.85 ms per turn vs 7.41 serial).
+  chains and prepared tracking"; ESR 100 particles in chunks of 16: 2.85 ms per turn vs 7.41
+  serial). Chunks of 128 particles (128 B of the `UInt8` state) were slower on 10 threads up to
+  1000 particles (100: 8.03 vs 3.04 ms per turn, serial; 1000: 11.2 vs 10.0) and equal at 10^4
+  (80.4 vs 79.3), so chunks stay multiples of 16 Float64 rows. On a 64-thread AMD EPYC chunks of
+  16 rows gain 1.08x at 100 particles, 6.3x at 1000, 36x at 10^5; open there: false sharing on
+  the state (8 chunks per cache line, 56 unconditional stores in the kernels), to be measured by
+  varying `n_chunks`.
   Portability: AVX-512 and SVE-512 are unchanged by construction (native = 64 bytes); not 
   measured: SVE-256 (Graviton 3, like AVX2), SSE-only x86 and the generic 16-byte targets (half the 
   register budget of NEON/AVX2 for these vectors).

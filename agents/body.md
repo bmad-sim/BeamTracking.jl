@@ -79,8 +79,7 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   misses λ-independent angle terms (up to 0.5 k). Symplectic to 7e-16 (planted error 1e-3 to 0.1).
   With face angles true is less accurate (against one harmonic with that face: R43 off by
   k tan³e/4, 1.3% at 0.2, breaking R43 = −R21; orders 2 and 3 by about 0.75 k tan²e and
-  0.75 k tan e), false is exact against the x-independent field. The straight dipole edge with
-  false equals Xsuite 0.118.0 `'full'` to 5e-14 (test).
+  0.75 k tan e), false is exact against the x-independent field.
   The overhaul's composite (Forest's edge plus a paraxial α term, `moment`; Ks0 as Forest's edge
   in the frame rotated by 90 degrees) was removed: against the oracle it equals the paraxial edge
   through map order 3, is not better at order 4 (12 wrong coefficients, sum 3.75, vs 9, sum 2.5;
@@ -125,11 +124,10 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   `sad_mult`, i.e. twice the sextupole edge, fixed in #395). The field coefficients of
   (x + i y)ⁿ are Kn/n! (Kn2/2 for sextupoles), in orbit and spin (Bz = jump of
   Im[(Kn + iKs) zⁿ⁺¹]/(n+1)!). Equal to the old hand-written n = 1, 2 terms to round-off (7e-16),
-  which match Xsuite and MAD-NG (orbit, to 1e-18) and the zero-edge-length limit of a
-  Maxwell-consistent soft-edge sextupole with Thomas-BMT (orbit, dominant spin rotation; tested in
-  `BeamlinesExt_symplectic_test.jl`); n = 1, 2, 3 against the soft-edge limit of ψ = Im[K
-  zⁿ⁺¹]/(n+1)! (g − g'' r²/(4(n+2))) at map order n + 2 (and n + 3 for n = 1, 2): converged (∝ λ²;
-  without the edge 0.5, 1.9, 5).
+  which match the zero-edge-length limit of a Maxwell-consistent soft-edge sextupole with
+  Thomas-BMT (orbit, dominant spin rotation; tested in `BeamlinesExt_symplectic_test.jl`);
+  n = 1, 2, 3 against the soft-edge limit of ψ = Im[K zⁿ⁺¹]/(n+1)! (g − g'' r²/(4(n+2))) at map
+  order n + 2 (and n + 3 for n = 1, 2): converged (∝ λ²; without the edge 0.5, 1.9, 5).
   Now also in bends (in the face frame; Bmad has the k1 edge there). Exactly symplectic (tested
   to order 5 with extreme geometries); the multipole edges roll with the magnet (alignment tilt vs
   rotated strengths, n up to 10, test).

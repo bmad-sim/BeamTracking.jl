@@ -44,8 +44,9 @@ Compute ``1 - \\operatorname{sincu}(x) = 1 - \\sin(x) / x`` with accuracy near t
 """
 function one_sincu(x)
   # Taylor series through x^24 for |x| < 2: its error x^26/27! is below 2e-20 relative to the
-  # result, where 1 - sin(x)/x cancels (by a factor 6 at 1, 1.8 at 2; BigFloat: 1.6 eps). When
-  # every |x| < 1/4 (bends, particle angles) through x^12 (error below 1e-18 relative)
+  # result, where 1 - sin(x)/x cancels (by a factor 6 at 1, 1.8 at 2). Against BigFloat (Float64
+  # and Float32): at most 1.7 eps in the series, 0.9 above 2. When every |x| < 1/4 (bends,
+  # particle angles) through x^12 (error below 1e-18 relative)
   x2 = x*x
   all(abs(x) < one(x)/4) && return x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*
     (1 - x2*(one(x)/72)*(1 - x2*(one(x)/110)*(1 - x2*(one(x)/156))))))
@@ -81,7 +82,8 @@ end
 Compute ``1 - \\operatorname{sinhcu}(x) = 1 - \\sinh(x) / x`` with accuracy near the origin.
 """
 function one_sinhcu(x)
-  # As one_sincu, with the signs of sinh (cancels by a factor 6.7 at 1, 2.2 at 2; BigFloat: 2.2 eps)
+  # As one_sincu, with the signs of sinh (cancels by a factor 6.7 at 1, 2.2 at 2; against BigFloat
+  # at most 1.9 eps in the series, 2.6 above 2)
   x2 = x*x
   all(abs(x) < one(x)/4) && return -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*
     (1 + x2*(one(x)/72)*(1 + x2*(one(x)/110)*(1 + x2*(one(x)/156))))))

@@ -44,19 +44,19 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
 - Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
-  (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z
-  subtracted rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn);
-  now Lp − L and b0E² − pt² in closed form (also strong bends, L = 0), the same in `elsep`, in
-  the exact bend's x/px, in misaligned bends (`quat_rotate_diff`), and at the faces (px − sgn
-  sin(e), `body.md`). Helpers in `math_simd.jl`: `one_sincu`, `one_sinhcu` (1 − sin(x)/x,
-  1 − sinh(x)/x: Taylor series through x^24 for |x| < 2, returning early when every lane is in
-  it; ≤ 1.4 and 1.5 eps against BigFloat), `log1p_s` (float, `Vec`, TPS, Dual; Metal-safe), each
+  (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z subtracted
+  rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn); now Lp − L and
+  b0E² − pt² in closed form (also strong bends, L = 0), the same in `elsep`, in the exact bend's
+  x/px, in misaligned bends (`quat_rotate_diff`), and at the faces (px − sgn sin(e), `body.md`).
+  Helpers in `math_simd.jl`: `one_sincu`, `one_sinhcu` (1 − sin(x)/x, 1 − sinh(x)/x: Taylor series
+  through x^24 for |x| < 2, returning early when every lane is in it; against BigFloat ≤ 1.7 and 1.9
+  eps in the series, 0.9 and 2.6 eps above 2), `log1p_s` (float, `Vec`, TPS, Dual; Metal-safe), each
   with an accurate scalar part of a TPS (GTPSA's 1 − sincu(x) cancelled: at 1e-8 all of it). The
   closed forms assume `beta_0` and `tilde_m` of the same reference (1/γ0² = tilde_m² β0²). Float64
   is not bitwise: z moves ≤ 9e-13 after 10 ESR turns, towards BigFloat. ESR numbers: core,
-  "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and
-  sextupoles, ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared
-  machine: exact bend +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+  "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
+  ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
+  +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
@@ -203,31 +203,58 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   each tracked through all turns by one task with its own `Bunch` (sharing the coordinates) and
   serial launches over its rows (`launch!(coords, kc, opts, particles::UnitRange)`, `run!(bunch,
   pc, opts, particles)`); `before_turn` gets the chunk's Bunch and rows.
-  - Chunks: multiples of M = max(SIMD lane width of `launch!`, 128 B / sizeof(T)) rows, about
-    cld(N, n_chunks), the last takes the rest. The lane width makes every particle take the path
-    it takes without chunks (SIMD lanes, native lanes, single); 128 B is a multiple of every common
-    cache line (64 B on x86 and most ARM, 128 B on Apple M and POWER), so no two threads write one
-    line. Nothing is detected at load or precompile time (portable, not tuned to one machine).
-  - `Threads.@threads :dynamic` over the chunks; `:static` only for TPS, whose `@FastGTPSA`
-    temporaries are per thread id (a task must not migrate). `:static` errors when called inside
-    another threaded region (a threaded TPS `track!` cannot be nested).
+  - Chunks: multiples of M = max(SIMD lane width of `launch!`, 128 B / sizeof(T)) rows (16
+    Float64, 32 Float32), about cld(N, n_chunks), the last takes the rest. The lane width makes
+    every particle take the path it takes without chunks (SIMD lanes, native lanes, single); 128 B
+    is a multiple of every common cache line (64 B on x86 and most ARM, 128 B on Apple M and
+    POWER), so no two threads write one line of a coordinate. Nothing is detected at load or
+    precompile time (portable, not tuned to one machine). The `UInt8` state is not aligned: 8
+    chunks share one of its lines, and the kernels store to it unconditionally (56
+    `coords.state[i] = vifelse(...)` in `src/`). Chunks of 128 B in every per-particle array
+    (128 particles) were measured and not kept (below).
+  - `Threads.@threads :dynamic` over the chunks (it can be nested in another threaded region,
+    `:static` cannot). TPS coordinates are tracked serially, neither in chunks nor per launch
+    (`launch!` threads only isbits coordinates): GTPSA before v2 is not thread-safe (TPS in chunks
+    on 4 threads aborted the process, in `mad_tpsa_impl.h`; so did plain `track!` with
+    `use_cpu_multithreading`). The isbits guard in `launch!` is a compile-time constant: the 96
+    `launch!`/`run!` instances compiled by ESR tracking (Float64, Float32) have the same
+    instruction mix with and without it (lts; 1.13 up to one `orr` of an address, noise).
   - IBS is the only dependence between particles across chains (statistics of the whole Bunch):
     with an IBS chain (`PreKernelChain.ibs`, set by its inner constructor; a chain built at the
-    call is assumed to have one) each launch is threaded instead, as before. One chunk
-    (`n_chunks = 1`, or N ≤ M): serial launches.
+    call is assumed to have one) and several chunks each launch is threaded instead, as before.
+    One chunk (`n_chunks = 1`, or N ≤ M, also with IBS): serial launches.
   - Bitwise equal to one serial call per turn: the kernels see global particle indices
     (callbacks, `BatchParam` lanes), chunks are lane aligned, and each chunk's Bunch replays the
     serial `t_ref` recurrence (`t_ref += dt` per chain from the same start; never t0 + n·T, which
     rounds differently). The first chunk writes back `t_ref` and `p_over_q_ref`.
-  - Tests (`beamlines_prepared_test.jl`): 45 particles in chunks through `n_chunks = 3` (so also
-    with one thread on CI): static, ramps, `ramp_update_each_particle`, spin, Float32, muons, IBS,
-    the `before_turn` calls; negative control: chunks of one shared Bunch differ.
+  - Tests (`beamlines_prepared_test.jl`): 45, 301 and 1001 particles in three chunks through
+    `n_chunks = 3` (so also with one thread on CI; the last chunk of 45 and 301 Float64, 301 and
+    1001 Float32, has SIMD lanes, native lanes and a single particle): static, ramps,
+    `ramp_update_each_particle`, spin (`q` bitwise), Float32 (also with spin), muons, IBS, TPS
+    (serial), the chunk ranges and `before_turn` calls; negative controls: chunks of one shared
+    Bunch differ; chunks of 128 particles fail 10 range checks (all but Float32 301, whose chunks
+    are the same); TPS forced into chunks aborts on 4 threads. The test of `launch!`'s isbits
+    guard (TPS through a Beamline with threads) only fails with two or more threads, not on CI's
+    single thread.
   - Measured with a prototype of the same design (ESR Float64, Apple M4, ms per turn, best of 4,
-    10, 14 threads; serial / threads per launch / chunks): 100 particles 7.41 / 28.5 / 2.85, 1000
-    68.9 / 61.4 / 9.3, 10^4 699 / 147 / 73, 10^5 7161 / 989 / 776. Threads started once per call
-    vs once per turn on a 32-cell FODO ring (13 µs per turn): 0.48-0.99, never slower (with
-    efficiency cores a per-turn start waits for the slowest core every turn): once per call
-    (maintainer). The implementation: to be measured.
+    10, 14 threads; serial / threads per launch / chunks of 16 rows): 100 particles
+    7.41 / 28.5 / 2.85, 1000 68.9 / 61.4 / 9.3, 10^4 699 / 147 / 73, 10^5 7161 / 989 / 776.
+    Threads started once per call vs once per turn on a 32-cell FODO ring (13 µs per turn):
+    0.48-0.99, never slower (with efficiency cores a per-turn start waits for the slowest core
+    every turn): once per call (maintainer).
+  - Chunk size, the implementation (Dec 14 2026; ESR Float64, ms per turn; chunks of 16 rows vs
+    of 128 particles). Apple M4 Pro, quiet, 10 threads: 100 particles 3.04 vs 8.03 (one chunk of
+    128 is serial), 300 4.45 vs 10.0, 1000 10.0 vs 11.2, 10^4 79.3 vs 80.4; 14 threads, 1000:
+    9.28 vs 11.3; spin the same ratios (100: 8.4 vs 29.2); a short ring with 64 and 256
+    particles 2.8x slower in chunks of 128. So 16 rows are kept: chunks of 128 leave threads idle
+    below ~10^4 particles and gain nothing at 10^4. AMD EPYC 7763 (NERSC), 64 threads, 16 rows,
+    serial vs threaded: 100 particles (7 chunks) 10.93 vs 10.12 (1.08x), 1000 (63 chunks) 103 vs
+    16.4 (6.3x), 10^4 (chunks of 160) 1029 vs 39.9 (26x), 10^5 10370 vs 288 (36x); FODO 64
+    particles (4 chunks) 0.359 vs 0.333. Open: whether the small chunks on many-core x86 lose to
+    false sharing on the state (8 chunks per line), to be measured there by varying `n_chunks`
+    (the same code, chunks of 16, 64 and 128 particles). Serial cost of the Dec 14 work: +2.2% at
+    1000 particles vs 153b86b, from the Float32 and edge kernels, not the threading (with vs
+    without it 0.999); one particle +0.5% (noise).
 - Two prepared bugs (Dec 14 2026):
   - A Bunch prepared off the reference of a static Beamline: the first chain baked its
     `reference_momentum_shift!`, which every later turn applied again (pz 0.0051 instead of 0.0011

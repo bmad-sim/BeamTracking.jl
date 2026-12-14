@@ -72,9 +72,10 @@ import BeamTracking as BT
               range(1, 3, length=101))
     xs = vcat(xs, -xs)
     t = @vars(Descriptor(1, 3))[1]
-    # (measured at most 1.4 and 1.5 eps, in the series; above 2, where 1 - sin(x)/x and
-    # 1 - sinh(x)/x cancel by a factor 1.8 and 2.2, 0.8 and 1.3 eps). Vecs: all lanes in the
-    # series, or not
+    # (measured at these points, 10^5 in [1, 1.01] and 3*10^5 random ones in each of [1e-12, 2]
+    # (log-uniform), [0.25, 2] and [2, 10]: at most 1.7 and 1.9 eps in the series; above 2, where
+    # 1 - sin(x)/x and 1 - sinh(x)/x cancel by a factor 1.8 and 2.2, 0.9 and 2.6 eps, 1.3 at these
+    # points). Vecs: all lanes in the series, or not
     for (f, s, c, n) in ((BT.one_sincu, sin, cos, 2), (BT.one_sinhcu, sinh, cosh, 2.5))
       ref(x) = 1 - s(big(x))/big(x)
       for T in (Float64, Float32)

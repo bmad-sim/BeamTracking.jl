@@ -106,7 +106,8 @@ struct PreKernelChain{K,D,P,S}
   s_exit::S
   step_exit::Int
   ibs::Bool
-  PreKernelChain(kc::K, dt::D, p_over_q_ref_exit::P, s_exit::S, step_exit::Integer) where {K,D,P,S} =
+  PreKernelChain(kc::K, dt::D, p_over_q_ref_exit::P, s_exit::S,
+                 step_exit::Integer) where {K,D,P,S} =
     new{K,D,P,S}(kc, dt, p_over_q_ref_exit, s_exit, step_exit, _has_ibs(kc))
 end
 # (a chain built at the call: not known, so assumed)
@@ -207,8 +208,9 @@ end
 # (without KernelAbstractions), the threads are started once per call: the particles are split into
 # n_chunks chunks (by default one per thread), each tracked through all turns by one task with its
 # own copy of the Bunch (sharing the coordinates) and serial launches; a single chunk is tracked
-# serially. With IBS (the statistics of the whole Bunch before each kick) each launch is threaded
-# instead
+# serially. With IBS (the statistics of the whole Bunch before each kick) and several chunks each
+# launch is threaded instead. TPS coordinates are tracked serially (only isbits coordinates are
+# chunked): GTPSA before v2 is not thread-safe
 function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1,
                 before_turn=nothing, n_chunks::Integer=Threads.nthreads(), kwargs...)
   n_chunks >= 1 || throw(ArgumentError("n_chunks must be at least 1"))
@@ -220,15 +222,18 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   #   results are bitwise the same. The max with the native width covers wide SVE (e.g. 2048 bits);
   # - of 128 bytes per coordinate, a multiple of every common cache line (64 B on x86 and most ARM,
   #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate.
+  #   (128 B of the byte-sized state too, chunks of 128 particles, ran slower: agents/kernels.md)
   # Nothing is detected at load or precompile time
   T = eltype(bunch.coords.v)
   M = max(T <: BeamTracking.SIMD.ScalarTypes ? Int(BeamTracking.pick_vector_width(T)) : 1,
           isbitstype(T) ? 128 ÷ sizeof(T) : 1)
   len = M*cld(cld(N, n_chunks), M)
   multithreaded = o isa BeamTracking.LaunchOptions{false,<:Any,true}
-  # In chunks if there are several and no IBS (the flags are only read then)
-  chunked = multithreaded && len < N && !any(pc -> pc.ibs, chains)
-  # (see run!; multithreaded, the launches are serial, also with one chunk, unless with IBS)
+  # In chunks if there are several, the coordinates are isbits and there is no IBS (the flags are
+  # only read then)
+  chunked = multithreaded && isbitstype(T) && len < N && !any(pc -> pc.ibs, chains)
+  # (see run!) Multithreaded, the launches are serial in chunks and with one chunk; they are
+  # threaded only with IBS and several chunks (TPS serially, in launch!)
   opts = Ref(multithreaded && (chunked || len >= N) ?
              BeamTracking.LaunchOptions(bunch.coords; kwargs..., use_cpu_multithreading=false) : o)
   if chunked
@@ -248,16 +253,9 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
         bunch.p_over_q_ref = b.p_over_q_ref
       end
     end
-    # TPS chunks stay on their thread (GTPSA's temporaries of FastGTPSA are per thread id); the
-    # others are scheduled dynamically (:static can't be nested in another threaded region)
-    if T <: TPS
-      Threads.@threads :static for c in 1:cld(N, len)
-        track_chunk(c)
-      end
-    else
-      Threads.@threads :dynamic for c in 1:cld(N, len)
-        track_chunk(c)
-      end
+    # (:dynamic: it can be nested in another threaded region, unlike :static)
+    Threads.@threads :dynamic for c in 1:cld(N, len)
+      track_chunk(c)
     end
   else
     for turn in 1:n_turns

@@ -406,7 +406,8 @@ end
         _generic_kernel!(i, coords, kc)
       end
     else
-      if use_cpu_multithreading
+      # (TPS serially: GTPSA before v2 is not thread-safe)
+      if use_cpu_multithreading && isbitstype(eltype(V))
         Threads.@threads for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(i, coords, kc)
