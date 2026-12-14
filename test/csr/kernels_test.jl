@@ -31,9 +31,14 @@ maxrel(a, b) = maximum(abs, a .- b) / maximum(abs, b)
 
   @testset "Wake table independent of the lag blocking" begin
     # One block = one warm-started walk over all lags (as Bmad); one
-    # lag per block = every search starts in the kick element.
+    # lag per block = every search starts in the kick element. The
+    # drift after a reverse bend has forward-cone peaks in its bins:
+    # with the peak search sampling only the part of an element inside
+    # a block's lag range, its tables differed by 5e-5.
     for (L, g, cen, ix, s_kick) in ((circle_lattice(rho, L_ele,
-        n_ele)..., n_ele, 0.05), (L3, g3, c3, 3, 0.0))
+        n_ele)..., n_ele, 0.05), (L3, g3, c3, 3, 0.0),
+        ([0.1, 0.3, 0.2, 0.2, 0.2], [0.0, 1.0, 0.0, -0.5, 0.0],
+         zeros(6, 6), 5, 0.1))
       geom = CSRGeometry(L, g, cen)
       kp = CSR.csr_kick_point(geom, ix, s_kick, 200.0)
       dz = 12sigma / 100
@@ -45,6 +50,10 @@ maxrel(a, b) = maximum(abs, a .- b) / maximum(abs, b)
           all_bin_quadrature = true) for n_block in (1, 7, 120)]
       @test tables[2] == tables[1]
       @test tables[3] == tables[1]
+      # a table of lag 1 only
+      one = CSR.csr_wake_table(geom, kp, dz, 1;
+                               all_bin_quadrature = true)
+      @test only.(one) == first.(tables[1])
     end
   end
 

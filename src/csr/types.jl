@@ -62,6 +62,38 @@ function CSRElementInfo(L, g, ref_floor0::NamedTuple,
 end
 
 """
+    CSRSegments{S}
+
+Sums for the path-length excess of runs of whole elements between a
+source and a kick point (`middle_excess`). The elements are grouped
+into segments of consecutive elements whose chord angles stay within
+`CSR_SEGMENT_PHI` of the segment's reference angle (the chord angle of
+its first element); elements with a zero-length chord contribute
+nothing and do not start a segment. Per element, with `φ` its chord
+angle from the reference, `C = 1 - cos φ` and `Δx` the spline offset
+between its ends, the cumulative sums within its segment of `(dL,
+L, L C, L sin φ, Δx cos φ, Δx sin φ)` (`dL` the slope integral of
+`path_excess`, `L` the chord length). Built by `csr_segments`.
+
+# Fields
+- `seg`: segment of each element.
+- `start`: first element of each segment.
+- `theta_ref`: reference angle [rad] of each segment.
+- `phi_max`: largest `|φ|` [rad] in each segment.
+- `sums`: the cumulative sums above, per element.
+- `n_back`: number of elements with a negative chord (a backstep of
+  the centroid) before each element (`n_back[i]`, `i = 1:n+1`).
+"""
+struct CSRSegments{S<:Number}
+  seg::Vector{Int}
+  start::Vector{Int}
+  theta_ref::Vector{S}
+  phi_max::Vector{S}
+  sums::Vector{NTuple{6,S}}
+  n_back::Vector{Int}
+end
+
+"""
     CSRGeometry
 
 Centroid geometry for a beamline: `start` is the centroid floor
@@ -75,11 +107,14 @@ position at the start of the lattice (Bmad `eleinfo(0)%floor1`), and
 - `ele`: `Vector{CSRElementInfo{T}}`, one entry per element.
 - `bmad_compat`: the constructor's `bmad_compat`; must equal
   `CSRSettings` `bmad_compat` in `csr_binned_kick`.
+- `seg`: `CSRSegments{S}` of `ele` (`S` is `T` promoted with
+  `Float64`), from `csr_segments`.
 """
-struct CSRGeometry{T<:Number}
+struct CSRGeometry{T<:Number,S<:Number}
   start::NamedTuple{(:r, :theta, :s),Tuple{SVector{3,T},T,T}}
   ele::Vector{CSRElementInfo{T}}
   bmad_compat::Bool
+  seg::CSRSegments{S}
 end
 
 """
@@ -108,14 +143,6 @@ struct CSRBins{T,V<:AbstractVector,W<:AbstractVector}
   n_particle::V
   edge_dcharge_density_dz::W
 end
-
-"""
-    N_BIN_QUAD
-
-Simpson intervals per bin in `u^(1/3)` for `all_bin_quadrature` (9
-nodes per bin).
-"""
-const N_BIN_QUAD = 8
 
 """
     CSRSettings(; n_bin = 40, particle_bin_span = 2,

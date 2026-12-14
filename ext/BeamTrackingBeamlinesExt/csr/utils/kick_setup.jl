@@ -1,4 +1,4 @@
-# Per-step constants: kick coefficient and reference-energy ramp.
+# Kick coefficient (prefactor of the CSR kick of a step).
 
 """
     csr_kick_coef(species, gamma, ds; bmad_compat = false)

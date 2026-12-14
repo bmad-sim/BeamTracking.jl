@@ -135,7 +135,94 @@ function CSRGeometry(L::AbstractVector, g::AbstractVector,
                                floor0, floor1, theta_chord, L_chord,
                                spline, dL_s)
   end
-  return CSRGeometry{T}(start, ele, bmad_compat)
+  return CSRGeometry(start, ele, bmad_compat)
+end
+
+"""
+    CSRGeometry(start, ele, bmad_compat)
+
+`CSRGeometry` from its centroid start, element information and mode,
+with the segment sums `csr_segments(ele)`.
+
+# Arguments
+- `start`: centroid floor position `(; r, theta, s)` at the start of
+  the lattice.
+- `ele`: `Vector{CSRElementInfo{T}}`, one entry per element.
+- `bmad_compat`: as in the `CSRGeometry(L, g, ...)` constructors.
+
+# Returns
+- `CSRGeometry{T,S}`.
+"""
+function CSRGeometry(start::NamedTuple, ele::Vector{CSRElementInfo{T}},
+                     bmad_compat::Bool) where {T}
+  seg = csr_segments(ele)
+  return CSRGeometry{T,eltype(seg.theta_ref)}(start, ele, bmad_compat,
+                                              seg)
+end
+
+"""
+    CSR_SEGMENT_PHI
+
+Largest chord angle [rad] from a segment's reference angle within a
+`CSRSegments` segment (0.05). It sets only the rounding error of
+`middle_excess`'s sums (~eps (α² + φ²) L, α and φ the angles of the
+source-kick line and of the chords from the reference) and the number
+of segments: ESR, 4891 elements, 117 segments.
+"""
+const CSR_SEGMENT_PHI = 0.05
+
+"""
+    csr_segments(ele; phi = CSR_SEGMENT_PHI) -> CSRSegments
+
+Segment sums of the elements `ele` (see `CSRSegments`). The slope
+integral `dL` is `path_excess(0.0, L_chord, spline)`, as in
+`chord_excess` (equal to `dL_s` for a `Float64` geometry).
+
+# Arguments
+- `ele`: `Vector{CSRElementInfo{T}}` (`geom.ele`).
+- `phi`: largest chord angle [rad] from a segment's reference angle.
+
+# Returns
+- `CSRSegments{S}`, `S = float(promote_type(Float64, T))`.
+"""
+function csr_segments(ele::Vector{CSRElementInfo{T}};
+                      phi = CSR_SEGMENT_PHI) where {T}
+  S = float(promote_type(Float64, T))
+  n = length(ele)
+  seg = Vector{Int}(undef, n)
+  start = Int[]
+  theta_ref = S[]
+  phi_max = S[]
+  sums = Vector{NTuple{6,S}}(undef, n)
+  n_back = zeros(Int, n + 1)
+  acc = ntuple(_ -> zero(S), 6)
+  for i in 1:n
+    e = ele[i]
+    L = e.L_chord
+    # A zero-length chord (a marker) adds nothing; its angle
+    # (atan(0, 0)) is arbitrary, so it does not start a segment.
+    if isempty(start) || (!iszero(L) &&
+        abs(modulo2(e.theta_chord - theta_ref[end], pi / 2)) > phi)
+      push!(start, i)
+      push!(theta_ref, iszero(L) ? zero(S) : e.theta_chord)
+      push!(phi_max, zero(S))
+      acc = ntuple(_ -> zero(S), 6)
+    end
+    seg[i] = length(start)
+    if !iszero(L)
+      p = modulo2(e.theta_chord - theta_ref[end], pi / 2)
+      phi_max[end] = max(phi_max[end], abs(p))
+      sh, ch = sincos(p / 2)
+      C = 2sh^2
+      sp = 2sh * ch
+      dx = spline_val(e.spline, L) - spline_val(e.spline, 0.0)
+      acc = acc .+ (path_excess(0.0, L, e.spline), L, L * C, L * sp,
+                    dx * (1 - C), dx * sp)
+    end
+    sums[i] = acc
+    n_back[i+1] = n_back[i] + (L < 0)
+  end
+  return CSRSegments{S}(seg, start, theta_ref, phi_max, sums, n_back)
 end
 
 """

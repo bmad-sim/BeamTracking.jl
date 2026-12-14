@@ -8,8 +8,10 @@ using BeamTracking: beta_gamma_to_v, make_kernel_call, KernelChain, push, TimeDe
 import BeamTracking: track!
 # CSR (copied from CSR.jl 6c73ad8): the types are in BeamTracking (src/csr/types.jl), the
 # computation here, so that it can use Beamlines.scalarize
-import BeamTracking: CSRElementInfo, CSRGeometry, CSRBins, CSRSettings, N_BIN_QUAD
+import BeamTracking: CSRElementInfo, CSRGeometry, CSRSegments, CSRBins,
+                     CSRSettings
 import Atomix
+using QuadGK: quadgk, gauss
 
 function track!( 
   bunch::Bunch, 

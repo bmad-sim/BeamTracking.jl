@@ -20,4 +20,5 @@ include("csr/utils.jl")
   include("csr/track_test.jl")
   include("csr/track_cases_test.jl")
   include("csr/track_edge_cases_test.jl")
+  include("csr/wiggler_test.jl")
 end

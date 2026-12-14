@@ -96,6 +96,145 @@ using .CSR: csr_kick_point, csr_kick1, s_source_calc, ddz_calc_csr,
                         3 rtol = 1e-2
   end
 
+  @testset "First bin outside the kick element: adaptive quadrature" begin
+    # Rest of bin 1 (I_csr_integral, from the lag of the kick element's
+    # entrance) on a short line (drift, bend, straight, reverse bend,
+    # drift), γ = 100, kick 0.1 m into the reverse bend, bin 0.3 mm,
+    # against quadgk (rtol 1e-12), relative to ∫|I_csr|. Measured
+    # 1.1e-13. Control: 16 Simpson intervals in t (the previous rule):
+    # 2.6e-2.
+    g5 = CSRGeometry([0.1, 0.3, 0.2, 0.2, 0.2],
+                     [0.0, 1.0, 0.0, -0.5, 0.0], zeros(6, 6))
+    kp5 = csr_kick_point(g5, 4, 0.1, 100.0)
+    k5 = csr_kick1(g5, kp5)
+    ke = convert(typeof(k5), merge(k5, (; ix_ele_source = 4,
+                                        dz_particles = 0.0)))
+    ke, zz = CSR.ddz_calc_csr(ke, 0.0, g5, kp5)
+    k0 = convert(typeof(ke), merge(ke, (; dz_particles = zz)))
+    z1 = 3e-4
+    function f5(t)
+      k = convert(typeof(k0), merge(k0, (; dz_particles = t^3)))
+      k, _ = s_source_calc(k, g5, kp5)
+      return CSR.I_csr_value(k, kp5) * 3t^2
+    end
+    t0, t1 = cbrt(zz), cbrt(z1)
+    ref = first(quadgk(f5, t0, t1; rtol = 1e-12, maxevals = 10^7))
+    absint = first(quadgk(t -> abs(f5(t)), t0, t1; rtol = 1e-8))
+    v = CSR.I_csr_integral(zz, z1, g5, kp5; k0)
+    @test abs(v - ref) / absint < 1e-10
+    h = (t1 - t0) / 16
+    s16 = h / 3 * sum((j == 0 || j == 16 ? 1 : isodd(j) ? 4 : 2) *
+                      f5(t0 + j * h) for j in 0:16)
+    @test abs(s16 - ref) / absint > 1e-3
+  end
+
+  @testset "First bin at round-off level: evaluation cap" begin
+    # Entrance of the first bend (drift, bend, drift, reverse bend,
+    # drift, γ = 300), centroid 0.1 mm off axis at -10 µrad: bin 1 is
+    # round-off (4e-14 of the bins at real kicks), so its relative
+    # tolerance cannot be met. The work (measured by the allocations
+    # of quadgk) stays within 5x that of real kicks (measured 2.0x),
+    # and the integral equals the one with 1e5 evaluations to 1e-12 of
+    # the real bins (measured 6e-14). Control: with 1e5 evaluations
+    # (the previous cap) it allocates 97x as much.
+    c6 = zeros(6, 6)
+    c6[:, 1] = 1e-4 .- 1e-5 .* [0.0, 1.0, 1.5, 3.5, 4.0, 5.0]
+    c6[:, 2] .= -1e-5
+    g6 = CSRGeometry([1.0, 0.5, 2.0, 0.5, 1.0],
+                     [0.0, 0.1, 0.0, -0.1, 0.0], c6)
+    function bin1(ix, s)
+      kp = csr_kick_point(g6, ix, s, 300.0)
+      f() = CSR.csr_wake_table(g6, kp, 8.3e-5, 1; n_block = 1)[2][1]
+      v = f()
+      return v, @allocated(f())
+    end
+    real_kicks = [bin1(ix, s) for (ix, s) in ((3, 0.2), (4, 0.2),
+                                              (5, 0.1))]
+    top = maximum(abs ∘ first, real_kicks)
+    v, bytes = bin1(2, 0.0)
+    @test abs(v) < 1e-12 * top
+    @test bytes < 5 * maximum(last, real_kicks)
+
+    kp6 = csr_kick_point(g6, 2, 0.0, 300.0)
+    k6 = csr_kick1(g6, kp6)
+    z6 = 8.3e-5
+    ke = convert(typeof(k6), merge(k6, (; ix_ele_source = 1,
+                                        dz_particles = 0.0)))
+    ke, zz = CSR.ddz_calc_csr(ke, 0.0, g6, kp6)
+    k0 = convert(typeof(ke), merge(ke, (; dz_particles = zz)))
+    function f6(t)
+      k = convert(typeof(k0), merge(k0, (; dz_particles = t^3)))
+      k, _ = s_source_calc(k, g6, kp6)
+      return CSR.I_csr_value(k, kp6) * 3t^2
+    end
+    t0, t1 = cbrt(zz), cbrt(z6)
+    absint = first(quadgk(t -> abs(f6(t)), t0, t1; maxevals = 1000))
+    full() = first(quadgk(f6, t0, t1; atol = 1e-8absint, rtol = 0,
+                          maxevals = 10^5))
+    ref = full()
+    I = CSR.I_csr_integral(zz, z6, g6, kp6; k0)
+    @test abs(I - ref) < 1e-12 * top
+    @test @allocated(full()) > 20 * bytes
+  end
+
+  @testset "Wake bins with a narrow forward-cone peak" begin
+    # One bin of these tables holds a peak narrower than 1% of it:
+    # bend: source on the infinite drift upstream of the lattice,
+    #   θ_sl falls to 0 without reaching it;
+    # chicane: source in the previous bend, peak on both sides of
+    #   θ_sl = 0;
+    # short line: as the chicane, γθ_sl from -4 through 0 to 9 within
+    #   a third of the element.
+    # Bins 2:nb against quadgk on 400 pieces per bin (no breakpoints),
+    # relative to the largest. Measured: 9.6e-8, 1.0e-5, 4.8e-6.
+    # Control (the previous rule): the same bin with breakpoints only
+    # at the element entrances and the zeros of θ_sl: 4.7e-2, 1.1e-2, 1.1e-3.
+    cases = (
+      ([2.0; fill(0.15 / 16, 16)], [0.0; fill(1 / 1.5, 16)], 10,
+       1e-9, 2e4, 2.5e-6, 20, 13, 1e-6, 1e-2),
+      ([1.0, 0.5, 2.0, 0.5, 1.0, 0.5, 2.0, 0.5, 1.0],
+       [0.0, 0.1, 0.0, -0.1, 0.0, -0.1, 0.0, 0.1, 0.0], 9, 0.5,
+       3000.0, 1e-5, 65, 61, 2e-5, 5e-3),
+      ([0.1, 0.3, 0.2, 0.2, 0.2], [0.0, 1.0, 0.0, -0.5, 0.0], 5, 0.1,
+       100.0, 3e-4, 10, 2, 1e-5, 5e-4))
+    for (L, g, ix, s, gam, dz, nb, ib, tol, ctl) in cases
+      gc = CSRGeometry(L, g, zeros(length(L) + 1, 6))
+      kc = csr_kick_point(gc, ix, s, gam)
+      tabs = [CSR.csr_wake_table(gc, kc, dz, nb; n_block,
+                                 all_bin_quadrature = true)[2]
+              for n_block in (1, 3, nb)]
+      @test tabs[1] == tabs[2] == tabs[3]
+      k0 = csr_kick1(gc, kc)
+      function fc(t)
+        k = convert(typeof(k0), merge(k0, (; dz_particles = t^3)))
+        k, _ = s_source_calc(k, gc, kc)
+        return CSR.I_csr_value(k, kc) * 3t^2
+      end
+      function ref(i)
+        t = range(cbrt((i - 1) * dz), cbrt(i * dz); length = 401)
+        return sum(first(quadgk(fc, t[j], t[j+1]; rtol = 1e-8,
+                                atol = 1e-16)) for j in 1:400)
+      end
+      r = ref.(2:nb)
+      top = maximum(abs, r)
+      @test maximum(abs, tabs[1][2:end] - r) / top < tol
+
+      old = Float64[]
+      for e in 1:ix
+        at(x) = CSR.csr_lag_theta(k0, e, x, gc, kc)
+        push!(old, at(0.0)[1])
+        Le = gc.ele[e].L_chord
+        at(0.0)[2] * at(Le)[2] < 0 || continue
+        x, _ = zbrent(x -> at(x)[2], 0.0, Le, 1e-12, 1e-12)
+        push!(old, at(x)[1])
+      end
+      z0, z1 = (ib - 1) * dz, ib * dz
+      rule = ib <= 4 ? CSR.GL8 : CSR.GL4
+      _, v = CSR.I_csr_gl(k0, z0, z1, sort(old), gc, kc, rule)
+      @test abs(v - r[ib-1]) / top > ctl
+    end
+  end
+
   @testset "First-bin integral vanishes on a straight line" begin
     # Closed form with exact retardation; with 2γ² in the log it was
     # 1/(4γ⁴) (diagnostics/first_bin_straight.jl)
