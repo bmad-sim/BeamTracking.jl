@@ -10,7 +10,7 @@ using Random
   # fringes only at the element ends, so the element must track exactly like k such elements
   # (including the ramping and the collective effects recomputed at the start of each slice)
   function test_slices_vs_elements(kw, k; tm=MatrixKick(), ramp=false, species=e, q=nothing, weight=nothing, v=v0, trackkw=(;))
-    f = haskey(kw, :g) ? HardEdge(moment=0) : HardEdge()
+    f = haskey(kw, :g) ? HardEdge(cylindrical_dipole=false) : HardEdge()
     sliced = LatElement(; tracking_method=tm, n_slices=k, n_steps=3, fringe_in=f, fringe_out=f, kw...)
     vkw = haskey(kw, :voltage) ? (; voltage=kw.voltage/k) : (;)
     pieces = [LatElement(; tracking_method=tm, n_steps=3, kw..., L=kw.L/k, vkw...,
@@ -90,7 +90,7 @@ using Random
       (; x_offset=dh[1], y_offset=dh[2], z_offset=dh[3], x_rot, y_rot, tilt=atan(M[2,1], M[1,1]))
     end
     kw = (; g=g, Kn0=g, tilt_ref=tilt_ref, e1=0.05, e2=0.03, Kn2=0.5, ibs_model=IBSModel.GaussianDampingOnly)
-    f = HardEdge(moment=0)
+    f = HardEdge(cylindrical_dipole=false)
     sliced = LatElement(; L=L, tracking_method=BendKick(), n_steps=3, n_slices=2, fringe_in=f, fringe_out=f, kw..., al...)
     halves = [LatElement(; L=L/2, tracking_method=BendKick(), n_steps=3, kw..., halves_al[j]..., fringe_in=(j == 1 ? f : nothing), fringe_out=(j == 2 ? f : nothing)) for j in 1:2]
     v = 1e-5 .* randn(200, 6)
@@ -108,7 +108,7 @@ using Random
   # the steps: fringes are only at the element ends, apertures are only checked at the element
   # ends, and misalignments transform out and back in at each slice end
   function track_ele(kw, k, n_steps; tm=MatrixKick(), ramp=false, trackkw=(;), callbacks=())
-    f = haskey(kw, :g) ? HardEdge(moment=0) : HardEdge()
+    f = haskey(kw, :g) ? HardEdge(cylindrical_dipole=false) : HardEdge()
     ele = LatElement(; tracking_method=tm, n_slices=k, n_steps=n_steps, fringe_in=f, fringe_out=f, kw...)
     b = Bunch(copy(v0); p_over_q_ref=R0, species=e, callbacks=callbacks)
     track!(b, Beamline([ele]; p_over_q_ref=(ramp ? R0*(1 + 1e4*Time()) : R0), species_ref=e); notify=false, trackkw...)

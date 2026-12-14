@@ -15,9 +15,9 @@ function default_tracking_method(ele)
 end
 
 # The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
-# both ends, the bend edge (moment = 0) with BendParams
+# both ends, the bend edge (cylindrical_dipole = false) with BendParams
 function set_default_fringe!(ele)
-  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(moment=0)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(cylindrical_dipole=false)
   ele.fringe_in = f
   ele.fringe_out = f
 end
@@ -132,9 +132,11 @@ end
   # SKS without a solenoid (a zero solenoid component is prepended):
   test_batch((;Kn1=0.36, Ks2=-1.2), (;tracking_method=SolenoidKick(), L=3.4))
 
-  # BKB not working at the moment because bend multipoles not 
-  # implemented and Ks0 (also stored) becomes a TimeDependentParam
-  # test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4))
+  # BKB with batched face angles (a SIMD Vec in the kernel: always a face; a lane with e = 0
+  # through the face and wedge equals the element without a face)
+  test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4);
+             paths=((; use_explicit_SIMD=true), (; use_KA=true, use_explicit_SIMD=false)))
+  test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4); factors=(-1, 0, 0.5, 1))
   
   Kn1 = 0.36
   Ks2 = -1.2

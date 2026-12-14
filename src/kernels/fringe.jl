@@ -1,69 +1,68 @@
 # Magnetic hard edge (Beamlines' HardEdge) at the entrance (sgn = 1) or the exit (sgn = -1) of a
-# magnet, in its body frame, with the face angle e of that end (nothing without BendParams). At the
-# entrance, in this order (reversed at the exit): the face (polar_Y!), half of the spin rotation,
-# Forest's exact edge of the normal dipole Kn0 (horizontal poles), the same edge of the skew dipole
-# Ks0 (vertical poles: in the frame rotated by 90 degrees), one point transformation with the term
-# of the shape of the dipole fringe field (alpha) and the multipole edges of orders 1 to nmax
-# (Forest-Milutinovic, to leading order), the other half of the spin rotation, the wedge of field
-# between the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if the
-# magnet has none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). alpha
-# and nmax are those of the model of that end; nmax = -1 leaves out the dipole edges (Forest's, the
-# alpha term and their spin rotation), not the face and its wedge.
+# magnet, in its body frame, with the face angle e of that end and sc = (sin(e), cos(e)) (nothing
+# without BendParams; sc computed once per element when the chain is built, before lowering). At
+# the entrance, in this order (reversed at the exit): the face (polar_Y!), half of the spin
+# rotation, Forest's exact edge of the normal dipole Kn0 unless cyl, one point transformation with
+# PTC's paraxial edges of the skew dipole Ks0, of Kn0 if cyl and of the multipoles of orders 1 to
+# nmax (Forest-Milutinovic, to leading order), the other half of the spin rotation, the wedge of
+# field between the face and the plane of the end (exact_wedge!). Kn0, Ks0 and Ksol are nothing if
+# the magnet has none; mm, kn, ks are its multipoles (solenoid and dipole entries are skipped). cyl
+# (cylindrical_dipole) and nmax are those of the model of that end; nmax = -1 leaves out the dipole
+# edges (and their spin rotation), not the face and its wedge.
+# Between the face and the wedge, v[i,PXI] holds px - p0, p0 = sgn*sin(e) the px of the reference
+# particle in the frame of the face: px itself, about p0, lost eps*p0 at every face (1.2e-9 in
+# Float32 at e = 0.01).
 # The end is end_: Val{1}, Val{-1}, or, where both ends have the same parts (no face, no dipole:
 # the quadrupoles, sextupoles, ... on CPUs; see edge), the value 1, -1, so that both ends run one
 # compiled kernel (two, one per end, were most of the compiled code of such a magnet). For the
 # other magnets the end stays a type: their two ends are different code, and one kernel holding
 # both compiled 14-28% slower (and both orders in one GPU kernel cost registers)
-function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, alpha, nmax,
-                 end_)
+function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, sc, Ksol, Kn0, Ks0, mm, kn, ks, cyl,
+                 nmax, end_)
   @inbounds begin @FastGTPSA begin
     v = coords.v
     sgn = end_sign(end_)
     # The field in the wedge (only with face angles, i.e. BendParams)
     Kn0_wedge = isnothing(Kn0) ? 0 : Kn0
 
+    p0 = isnothing(e) ? nothing : sgn*sc[1]
+
     if has_face(e)
       if sgn == 1
-        polar_Y!(i, coords, e, tilde_m, beta_0, a)
+        polar_Y!(i, coords, e, sc, tilde_m, beta_0, a, true)
       else
-        exact_wedge!(i, coords, -e, Kn0_wedge, tilde_m, beta_0, a)
+        exact_wedge!(i, coords, -e, (-sc[1], sc[2]), Kn0_wedge, tilde_m, beta_0, a, true)
       end
     end
 
     if !isnothing(coords.q)
-      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn, true)
+      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn, true, p0)
     end
 
     # The dipole edges before the multipole edges at the entrance, after them at the exit (the
     # multipole edges written once: one copy for both ends with a value end)
     rel_p = 1 + v[i,PZI]
     if sgn == 1
-      if !isnothing(Kn0) && nmax >= 0
-        dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
-      end
-      if !isnothing(Ks0) && nmax >= 0
-        dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
+      if !isnothing(Kn0) && nmax >= 0 && !cyl
+        dipole_edge!(i, coords, rel_p, sgn, Kn0, p0)
       end
     end
-    multipole_edge!(i, coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
+    multipole_edge!(i, coords, rel_p, sgn, cyl, Kn0, Ks0, mm, kn, ks, nmax, p0)
     if sgn != 1
-      if !isnothing(Ks0) && nmax >= 0
-        dipole_edge!(i, coords, rel_p, sgn, Ks0, Val{true}())
-      end
-      if !isnothing(Kn0) && nmax >= 0
-        dipole_edge!(i, coords, rel_p, sgn, Kn0, Val{false}())
+      if !isnothing(Kn0) && nmax >= 0 && !cyl
+        dipole_edge!(i, coords, rel_p, sgn, Kn0, p0)
       end
     end
 
     if !isnothing(coords.q)
-      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn, false)
+      edge_spin!(i, coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn, false, p0)
     end
 
     if has_face(e)
       if sgn == 1
-        exact_wedge!(i, coords, -e, Kn0_wedge, tilde_m, beta_0, a)
+        exact_wedge!(i, coords, -e, (-sc[1], sc[2]), Kn0_wedge, tilde_m, beta_0, a, false)
       else
-        polar_Y!(i, coords, e, tilde_m, beta_0, a)
+        polar_Y!(i, coords, e, sc, tilde_m, beta_0, a, false)
       end
     end
   end end
@@ -76,28 +75,26 @@ end_sign(sgn) = sgn
 # Whether there is a face angle: not without BendParams (nothing, known to the compiler: the face
 # code with an Int angle would compute in Float64, which GPUs may not support), not for an exactly
 # zero one, but for a Taylor series knob at zero (which compares equal to 0: with !(e == 0) its
-# derivative was lost)
+# derivative was lost), and always for a SIMD Vec (a time dependent or batched angle, which may be
+# zero in some lanes: at e = 0 the face and the wedge only check for losses, and may turn a px of
+# -0.0 into 0.0)
 has_face(::Nothing) = false
 has_face(e) = !(e == 0)
 has_face(e::TPS) = !isequal(e, 0)
+has_face(e::SIMD.Vec) = true
 
-# Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit). With
-# skew, of a skew dipole: the same edge in the frame rotated by 90 degrees (x' = -y, px' = -py,
-# y' = x, py' = px), in which the skew dipole is a normal one of strength K
-@inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, ::Val{skew}) where {skew}
+# Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit); p0: see
+# fringe!
+@inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, p0)
   @inbounds begin @FastGTPSA begin
     v = coords.v
-    if skew
-      x  = -v[i,YI]
-      px = -v[i,PYI]
-      y  =  v[i,XI]
-      py =  v[i,PXI]
-    else
-      x  = v[i,XI]
-      px = v[i,PXI]
-      y  = v[i,YI]
-      py = v[i,PYI]
+    x  = v[i,XI]
+    px = v[i,PXI]
+    if !isnothing(p0)
+      px += p0
     end
+    y  = v[i,YI]
+    py = v[i,PYI]
     alive = (coords.state[i] == STATE_ALIVE)
 
     ps2 = rel_p*rel_p - px*px - py*py
@@ -125,27 +122,23 @@ has_face(e::TPS) = !isequal(e, 0)
     new_x  = x  + sgn*K/(2*ps)*new_y2/yp_factor*((1 + xp*xp) - 2*xp*xp*yp_2/yp_factor)
     new_z  = v[i,ZI]  - sgn*K*rel_p*xp/(2*ps2)*(1 - yp_2)/(yp_factor*yp_factor)*new_y2
 
-    if skew
-      v[i,XI]  = vifelse(alive, new_y,  v[i,XI])
-      v[i,YI]  = vifelse(alive, -new_x, v[i,YI])
-      v[i,PXI] = vifelse(alive, new_py, v[i,PXI])
-    else
-      v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
-      v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
-      v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
-    end
+    v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
+    v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
+    v[i,PYI] = vifelse(alive, new_py, v[i,PYI])
     v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
   end end
   return nothing
 end
 
 # The point transformation x -> x - f(x), p -> (1 - ∂f/∂x)^(-T) p (and z), with f the sum of the
-# alpha term of the dipoles and the multipole edges of orders 1 to nmax (PTC's hard edge, paraxial;
-# its terms of orders 1 and 2 are those checked against Xsuite and MAD-NG, see the tests)
-@inline function multipole_edge!(i, coords::Coords, rel_p, sgn, alpha, Kn0, Ks0, mm, kn, ks, nmax)
+# edges of the dipoles (order 0: Ks0, and Kn0 if cyl) and of the multipoles of orders 1 to nmax
+# (PTC's hard edge, paraxial; its terms of orders 0 to 2 are those checked against Xsuite and
+# MAD-NG, see the tests); p0: see fringe!
+@inline function multipole_edge!(i, coords::Coords, rel_p, sgn, cyl, Kn0, Ks0, mm, kn, ks, nmax,
+                                 p0)
   @inbounds begin @FastGTPSA begin
     v = coords.v
-    dipole_term = (!isnothing(Kn0) | !isnothing(Ks0)) && !(alpha == 0) && nmax >= 0
+    dipole_term = ((!isnothing(Kn0) && cyl) | !isnothing(Ks0)) && nmax >= 0
     apply = dipole_term
     for j in 1:length(mm)
       apply = apply | ((mm[j] >= 2) & (mm[j] - 1 <= nmax))
@@ -161,24 +154,23 @@ end
       y2 = v[i,YI]*v[i,YI]
       xy = v[i,XI]*v[i,YI]
 
-      # The dipole fringe field of shape alpha, relative to Forest's edge (alpha = 0): the edge
-      # of the field Re[c (x + i*y)^3]/3 that exists only in the fringe, c = alpha*(Kn0 - i*Ks0)
+      # The dipoles: order n = 0 below, written out
       if dipole_term
-        if !isnothing(Kn0)
+        if !isnothing(Kn0) && cyl
           Kn0_over_rel_p = sgn*Kn0/rel_p
-          fx_over_rel_p += -alpha*Kn0_over_rel_p*(x2 - y2)
-          fy_over_rel_p += 2*alpha*Kn0_over_rel_p*xy
-          alphax += -2*alpha*Kn0_over_rel_p*v[i,XI]
-          alphay += 2*alpha*Kn0_over_rel_p*v[i,YI]
-          betax += 2*alpha*Kn0_over_rel_p*v[i,YI]
+          fx_over_rel_p += -Kn0_over_rel_p/8*(x2 + 3*y2)
+          fy_over_rel_p += Kn0_over_rel_p/4*xy
+          alphax += -(Kn0_over_rel_p*v[i,XI])/4
+          alphay += -(3*Kn0_over_rel_p*v[i,YI])/4
+          betax += (Kn0_over_rel_p*v[i,YI])/4
         end
         if !isnothing(Ks0)
           Ks0_over_rel_p = sgn*Ks0/rel_p
-          fx_over_rel_p += -2*alpha*Ks0_over_rel_p*xy
-          fy_over_rel_p += -alpha*Ks0_over_rel_p*(x2 - y2)
-          alphax += -2*alpha*Ks0_over_rel_p*v[i,YI]
-          alphay += -2*alpha*Ks0_over_rel_p*v[i,XI]
-          betax += -2*alpha*Ks0_over_rel_p*v[i,XI]
+          fx_over_rel_p += -Ks0_over_rel_p/4*xy
+          fy_over_rel_p += Ks0_over_rel_p/8*(3*x2 + y2)
+          alphax += -(Ks0_over_rel_p*v[i,YI])/4
+          alphay += -(Ks0_over_rel_p*v[i,XI])/4
+          betax += (3*Ks0_over_rel_p*v[i,XI])/4
         end
       end
       # Order n = mm[j] - 1: f = -Re[u*(x - i*(n+3)/(n+1)*y), u*(y + i*(n+3)/(n+1)*x)] with
@@ -219,7 +211,13 @@ end
       new_y  = v[i,YI] - fy_over_rel_p
       new_px = (1 + alphax)*px_over_delta + betax*py_over_delta
       new_py = alphay*px_over_delta + (1 - alphax)*py_over_delta
-      new_z  = v[i,ZI] + new_px/rel_p*fx_over_rel_p + new_py/rel_p*fy_over_rel_p
+      px_z = new_px
+      if !isnothing(p0) # px - p0 in and out: the terms of p0, (1 + alphax)/delta - 1 written out
+        new_px += p0*(alphax*(1 + alphax) + alphay*betax)/delta
+        new_py += p0*alphay/delta
+        px_z = new_px + p0
+      end
+      new_z  = v[i,ZI] + px_z/rel_p*fx_over_rel_p + new_py/rel_p*fy_over_rel_p
 
       v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
       v[i,PXI] = vifelse(alive, new_px, v[i,PXI])
@@ -233,9 +231,9 @@ end
 
 # Half of the spin rotation of the edge, before (before = true) or after the orbit: Bz is the jump
 # of the scalar potential of the multipoles (orders 0 to nmax), the solenoid edge has Bx, By and
-# the vector potential (ax, ay) only in the body
+# the vector potential (ax, ay) only in the body; p0: see fringe!
 @inline function edge_spin!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn,
-                            before)
+                            before, p0)
   @inbounds begin @FastGTPSA begin
     v = coords.v
     if isnothing(Ksol)
@@ -255,6 +253,9 @@ end
       by = zero(v[i,XI])
       bx += -sgn*v[i,XI]*Ksol/2
       by += -sgn*v[i,YI]*Ksol/2
+    end
+    if !isnothing(p0) # (rotate_spin_field! takes px = v[i,PXI] - ax)
+      ax = ax - p0
     end
     if !isnothing(Kn0) & !isnothing(Ks0)
       bz = sgn*v[i,YI]*Kn0 + sgn*v[i,XI]*Ks0
@@ -329,9 +330,17 @@ function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn})
 end
 
 
-@makekernel fastgtpsa=true function exact_wedge!(i, coords::Coords, theta, Kn0, tilde_m, beta_0, a)
+# The face (polar_Y!) and the wedge (exact_wedge!) turn the frame by theta about y, sc =
+# (sin(theta), cos(theta)); to_face (into the frame of the face): v[i,PXI] is px before and
+# px - sin(theta) after (see fringe!), else px + sin(theta) before and px after
+@makekernel fastgtpsa=true function exact_wedge!(i, coords::Coords, theta, sc, Kn0, tilde_m, beta_0,
+                                                 a, to_face)
   v = coords.v
-  px_0 = v[i,PXI]
+  sin_theta, cos_theta = sc
+  # px, ps of the reference particle before
+  px_ref = to_face ? zero(sin_theta) : -sin_theta
+  ps_ref = to_face ? one(cos_theta) : cos_theta
+  px_0 = v[i,PXI] + px_ref
   py_0 = v[i,PYI]
   rel_p = 1 + v[i,PZI]
   rel_p2 = rel_p*rel_p
@@ -352,8 +361,14 @@ end
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
-  sin_theta, cos_theta = sincos(theta)
-  new_px = v[i,PXI]*cos_theta + (ps - Kn0*v[i,XI])*sin_theta
+  # P, S the new px, ps without the field; dP = P - (sin_theta if to_face, else 0), with ps - ps_ref
+  # written out (px_ref^2 + ps_ref^2 = 1)
+  dps = (v[i,PZI]*(2 + v[i,PZI]) - v[i,PXI]*(v[i,PXI] + 2*px_ref) - py_0*py_0)/(ps + ps_ref)
+  dP = v[i,PXI]*cos_theta + dps*sin_theta
+  P = to_face ? dP + sin_theta : dP
+  S = ps*cos_theta - px_0*sin_theta
+  new_dpx = dP - Kn0*v[i,XI]*sin_theta
+  new_px = P - Kn0*v[i,XI]*sin_theta
   new_ps2 = pt2 - new_px*new_px
   good_momenta = (new_ps2 > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
@@ -377,8 +392,6 @@ end
   # without dividing by Kn0 (new_ps - S = Kn0*x*sin_theta*(2P - Kn0*x*sin_theta)/(new_ps + S)), so
   # that the wedge is analytic at Kn0 = 0 (and accurate at small Kn0, where theta + atan2(...)
   # cancels). Lp/pt = angle/Kn0
-  P = px_0*cos_theta + ps*sin_theta
-  S = ps*cos_theta - px_0*sin_theta
   C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)/xi_den + S)
   D = new_ps*S + new_px*P
   good_D = (D > 0)
@@ -395,7 +408,7 @@ end
   new_z  = v[i,ZI] - rel_p*Lp_over_pt
 
   v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
-  v[i,PXI] = vifelse(alive, new_px, v[i,PXI])
+  v[i,PXI] = vifelse(alive, new_dpx, v[i,PXI])
   v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
   v[i,ZI]  = vifelse(alive, new_z,  v[i,ZI])
 
@@ -425,11 +438,17 @@ end
 end
 
 
-@makekernel fastgtpsa=true function polar_Y!(i, coords::Coords, theta, tilde_m, beta_0, a)
+@makekernel fastgtpsa=true function polar_Y!(i, coords::Coords, theta, sc, tilde_m, beta_0, a,
+                                             to_face)
   v = coords.v
   rel_p = 1 + v[i,PZI]
+  s, c = sc
+  # px, ps of the reference particle before (see exact_wedge!)
+  px_ref = to_face ? zero(s) : -s
+  ps_ref = to_face ? one(c) : c
+  px = v[i,PXI] + px_ref
 
-  ps2 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
+  ps2 = rel_p*rel_p - px*px - v[i,PYI]*v[i,PYI]
   good_momenta = (ps2 > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
@@ -437,10 +456,9 @@ end
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
-  s, c = sincos(theta)
   t = s/c
 
-  denom = 1 - t*v[i,PXI]/ps
+  denom = 1 - t*px/ps
   abs_denom = abs(denom)
   denom_1 = one(denom)
   denom_0 = zero(denom)
@@ -449,9 +467,11 @@ end
   alive = (coords.state[i] == STATE_ALIVE)
   denom = vifelse(good_denom, denom, denom_1)
 
-  new_x = v[i,XI]/(c*denom) 
+  new_x = v[i,XI]/(c*denom)
   coeff = s*new_x/ps
-  new_px = v[i,PXI]*c + ps*s
+  # px*c + ps*s less that of the reference, with ps - ps_ref written out
+  dps = (v[i,PZI]*(2 + v[i,PZI]) - v[i,PXI]*(v[i,PXI] + 2*px_ref) - v[i,PYI]*v[i,PYI])/(ps + ps_ref)
+  new_px = v[i,PXI]*c + dps*s
   new_y = v[i,YI] + v[i,PYI]*coeff
   new_z = v[i,ZI] - rel_p*coeff
   v[i,XI]  = vifelse(alive, new_x,  v[i,XI])

@@ -55,10 +55,10 @@ end
 dipole_edges(::Val{S}) where {S} = S[2] || S[3]
 dipole_edges(::Nothing) = false
 
-# Arguments of fringe! (kernels/fringe.jl) for the HardEdge model of one end: the face angle of
-# that end (nothing without BendParams), the strengths in the body frame (rolled by tilt_ref: see
-# alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none, and the model's moment
-# (alpha in fringe!) and max_bmultipole
+# Arguments of fringe! (kernels/fringe.jl) for the HardEdge model of one end: the face angle e of
+# that end and (sin(e), cos(e)) (nothing without BendParams), the strengths in the body frame
+# (rolled by tilt_ref: see alignment), Ksol, Kn0, Ks0 nothing where edge_case says there is none,
+# and the model's cylindrical_dipole and max_bmultipole
 @inline function hard_edge_params(model::HardEdge, ele, bunch, ::Val{S}, ::Val{sgn}) where {S, sgn}
   tilde_m, _, beta_0 = drift_params(ele)
   a = gyromagnetic_anomaly(bunch.species)
@@ -76,11 +76,14 @@ dipole_edges(::Nothing) = false
   bp = ele.bendparams
   if isnothing(bp)
     e = nothing
+    sc = nothing
   else
     edge_int = sgn == 1 ? bp.edge1_int : bp.edge2_int
     edge_int == 0 || error("Fringe fields with edge integrals (edge1_int, edge2_int) are not " *
       "implemented yet. Set them to 0, or leave that end out of fringe_at")
     e = sgn == 1 ? bp.e1 : bp.e2
+    sc = (sin(e), cos(e))
   end
-  return (a, tilde_m, beta_0, e, Ksol, Kn0, Ks0, mm, kn, ks, model.moment, model.max_bmultipole)
+  return (a, tilde_m, beta_0, e, sc, Ksol, Kn0, Ks0, mm, kn, ks, model.cylindrical_dipole,
+          model.max_bmultipole)
 end

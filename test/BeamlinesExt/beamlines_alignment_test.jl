@@ -62,9 +62,10 @@ end
     b = run([SBend(; kw..., n_slices=3)])
     @test maximum(maximum(abs.(x - y)) for (x, y) in zip(a, b)) < 1e-15
     # Sliced (every slice rolled in and out) as in pieces, each rolled by tilt_ref, and as unsliced
+    f = HardEdge(cylindrical_dipole=false)
     pieces = [SBend(; kw..., L=2/3, e1=(j == 1 ? 0.05 : 0.0), e2=(j == 3 ? -0.03 : 0.0),
-                    fringe_in=(j == 1 ? HardEdge(moment=0) : nothing),
-                    fringe_out=(j == 3 ? HardEdge(moment=0) : nothing)) for j in 1:3]
+                    fringe_in=(j == 1 ? f : nothing), fringe_out=(j == 3 ? f : nothing))
+              for j in 1:3]
     c = run(pieces)
     @test maximum(maximum(abs.(x - y)) for (x, y) in zip(b, c)) < 1e-15
     d = run([SBend(; kw...)])
@@ -94,7 +95,8 @@ end
   run([SBend(; kw..., L=2.0, n_steps=2, n_slices=3)]; callbacks=(save!,))
   @test length(branch) == 6
   for k in 1:6
-    truth = run([SBend(; kw..., L=k/3, fringe_out=(k == 6 ? HardEdge(moment=0) : nothing))])
+    truth = run([SBend(; kw..., L=k/3,
+                       fringe_out=(k == 6 ? HardEdge(cylindrical_dipole=false) : nothing))])
     @test maximum(maximum(abs.(x - y)) for (x, y) in zip(branch[k], truth)) < 1e-15
     if isodd(k)
       @test isapprox(body[k][:, 1], cos(t)*branch[k][1][:, 1] + sin(t)*branch[k][1][:, 3]; atol=1e-17)
