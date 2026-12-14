@@ -64,6 +64,61 @@ import BeamTracking as BT
     @test ForwardDiff.derivative(y -> ForwardDiff.derivative(BT.sincu, y), 0.0) ≈ -1/3
   end
 
+  # one_sincu = 1 - sincu, one_sinhcu = 1 - sinhcu without the cancellation near 0 (BigFloat
+  # reference): the series for |x| < 2, the functions above, and derivatives; for a TPS the scalar
+  # part of 1 - sincu(x) of GTPSA had the cancellation (at 1e-8 all of it)
+  @testset "one_sincu, one_sinhcu" begin
+    xs = vcat(10 .^ range(-12, 0, length=1001)[1:end-1], 1 - 1e-12, range(1, 1.01, length=101),
+              range(1, 3, length=101))
+    xs = vcat(xs, -xs)
+    t = @vars(Descriptor(1, 3))[1]
+    # (measured at most 1.4 and 1.5 eps, in the series; above 2, where 1 - sin(x)/x and
+    # 1 - sinh(x)/x cancel by a factor 1.8 and 2.2, 0.8 and 1.3 eps). Vecs: all lanes in the
+    # series, or not
+    for (f, s, c, n) in ((BT.one_sincu, sin, cos, 2), (BT.one_sinhcu, sinh, cosh, 2.5))
+      ref(x) = 1 - s(big(x))/big(x)
+      for T in (Float64, Float32)
+        @test maximum(x -> abs(f(T(x)) - ref(T(x)))/abs(ref(T(x))), xs) < n*eps(T)
+        for x4 in ((1e-3, -0.5, 1.5, 1e-8), (1e-3, -0.5, 2.5, 1e-8))
+          @test all(abs.(Tuple(f(BT.SIMD.Vec(T.(x4)...))) .- ref.(T.(x4))) .<
+                    n*eps(T) .* abs.(ref.(T.(x4))))
+        end
+      end
+      dref(x) = (s(big(x)) - big(x)*c(big(x)))/big(x)^2
+      @test maximum(x -> abs(ForwardDiff.derivative(f, x) - dref(x))/abs(dref(x)), xs) < 1e-15
+      @test f(0.0) == 0 && ForwardDiff.derivative(f, 0.0) == 0
+      for x0 in (1e-8, 1e-3, 0.5, 2.0)
+        y = f(x0 + t)
+        @test abs(y[0] - ref(x0)) < 2*eps(Float64)*abs(ref(x0))
+        @test abs(y[1] - dref(x0)) < 1e-14*abs(dref(x0))
+      end
+    end
+  end
+
+  # log1p_s = log(1 + x) without the cancellation of 1 + x (BigFloat reference): floats and Vecs
+  # (all lanes in the series |x| < 0.1, or log1p lane by lane), Duals, and the scalar part of a TPS
+  @testset "log1p_s" begin
+    xs = vcat(10 .^ range(-12, 0, length=1001), range(0.09, 0.11, length=101), 3.0, 100.0)
+    xs = vcat(xs, -xs[xs .< 1], -1 + 1e-6)
+    ref(x) = log1p(big(x))
+    for T in (Float64, Float32)
+      @test maximum(x -> abs(BT.log1p_s(T(x)) - ref(T(x)))/abs(ref(T(x))), xs) < 2*eps(T)
+      for x4 in ((1e-3, -0.05, 0.09, 1e-8), (1e-3, -0.05, 0.2, 1e-8))
+        v = BT.log1p_s(BT.SIMD.Vec(T.(x4)...))
+        @test all(abs.(Tuple(v) .- ref.(T.(x4))) .< 2*eps(T) .* abs.(ref.(T.(x4))))
+      end
+    end
+    @test maximum(x -> abs(ForwardDiff.derivative(BT.log1p_s, x) - 1/(1 + big(x)))*(1 + x), xs) <
+          2*eps(Float64)
+    t = @vars(Descriptor(1, 3))[1]
+    for x0 in (1e-10, 1e-3, -0.5, 2.0)
+      y = BT.log1p_s(x0 + t)
+      @test abs(y[0] - ref(x0)) < eps(Float64)*abs(ref(x0))
+      @test all(abs(y[k] - (-1)^(k + 1)/(k*(1 + big(x0))^k)) < 4*eps(Float64)/(1 + x0)^k
+                for k in 1:3)
+    end
+  end
+
   # sincos_quaternion: sin(sqrt(x))/sqrt(x) and cos(sqrt(x)) (sinh, cosh for x < 0) to within eps
   # (BigFloat reference), with the series for |x| < 1 and the functions outside, and derivatives
   # (the previous small-x branch had them 1e-8 off)

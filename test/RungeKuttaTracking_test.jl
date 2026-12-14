@@ -611,6 +611,21 @@ end
     end
   end
 
+  @testset "Float32 z" begin
+    # dz/ds = beta/beta_0 - path_factor (+ acceleration) subtracted two terms of size 1 (Float32:
+    # eps per meter, 400 eps of z here), now it adds their differences
+    species, R, = setup_particle()
+    line = Beamline([Quadrupole(L=2.0, Kn1=0.25, tracking_method=RK4(), n_steps=10)];
+                    p_over_q_ref=R, species_ref=species)
+    v = Float64.(Float32.(1e-4 .* sin.(reshape(1:60, 10, 6))))
+    b64 = Bunch(copy(v); species, p_over_q_ref=R)
+    b32 = Bunch(Float32.(v); species, p_over_q_ref=R)
+    track!(b64, line)
+    track!(b32, line)
+    z64 = b64.coords.v[:, 5]
+    @test maximum(abs.(b32.coords.v[:, 5] - z64)) < 8*eps(Float32)*maximum(abs.(z64))
+  end
+
   @testset "Batch field function tracking" begin
     using Beamlines
 

@@ -405,20 +405,24 @@
 
     # 32-bit coordinates to a few eps with face angles: in the frame of the face the edges carry
     # px - sin(e) (px itself, about sin(e), lost eps*sin(e) at each face: 26-55 eps at e = 0.0114,
-    # 680-950 eps at 0.3 here)
+    # 680-950 eps at 0.3 here), straight and curved (the exact bend body: up to 4 eps; before its
+    # Float32 fix 70-140 eps in x, px and 2900 in z)
     vs = Float64.(Float32.(0.1 .* vm))
     for cyl in (true, false), (e1, e2) in ((0.3, -0.2), (0.0114, -0.02))
-      el = SBend(L=0.5, g_ref=0.0, Kn0=1e-3, Ks0=5e-4, Kn1=0.3, Ks2=-2.0, Kn3=40.0, e1=e1, e2=e2,
-                 tracking_method=DriftKick(order=4);
-                 ends(HardEdge(cylindrical_dipole=cyl, max_bmultipole=3))...)
-      b64 = run([el]; v=vs)
-      b32 = Bunch(Float32.(vs), Float32.(repeat([1.0 0 0 0], 18)); p_over_q_ref=R, species=e)
-      track!(b32, line([el]))
-      for j in 1:5
-        @test maximum(abs, b32.coords.v[:, j] - b64.coords.v[:, j]) <
-              8*eps(Float32)*maximum(abs, b64.coords.v[:, j])
+      f = ends(HardEdge(cylindrical_dipole=cyl, max_bmultipole=3))
+      straight = SBend(L=0.5, g_ref=0.0, Kn0=1e-3, Ks0=5e-4, Kn1=0.3, Ks2=-2.0, Kn3=40.0, e1=e1,
+                       e2=e2, tracking_method=DriftKick(order=4); f...)
+      curved = SBend(L=0.5, g_ref=0.1, Kn0=0.1, e1=e1, e2=e2, tracking_method=BendKick(); f...)
+      for el in (straight, curved)
+        b64 = run([el]; v=vs)
+        b32 = Bunch(Float32.(vs), Float32.(repeat([1.0 0 0 0], 18)); p_over_q_ref=R, species=e)
+        track!(b32, line([el]))
+        for j in 1:5
+          @test maximum(abs, b32.coords.v[:, j] - b64.coords.v[:, j]) <
+                8*eps(Float32)*maximum(abs, b64.coords.v[:, j])
+        end
+        @test maximum(abs, b32.coords.q - b64.coords.q) < 8*eps(Float32)
       end
-      @test maximum(abs, b32.coords.q - b64.coords.q) < 8*eps(Float32)
     end
 
     # A thin dipole whose strength is a Taylor series (a corrector as a knob): no edges for zero

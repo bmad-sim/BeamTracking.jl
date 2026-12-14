@@ -119,18 +119,24 @@ end
 
   if !isnothing(bendparams) # && (bendparams.g_ref != 0 || bendparams.tilt_ref != 0)
     if entering
-      mid_r, mid_q, st, ct = BeamTracking.coord_alignment_bend_mid(x_off, y_off, z_off, x_rot, y_rot, tilt, bendparams.g_ref, bendparams.tilt_ref, L)
-      kc = push(kc, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, bendparams.g_ref, L, s, Val{true}())))
+      mid_r, q_mis, q_roll, st, ct = BeamTracking.coord_alignment_bend_mid(x_off, y_off, z_off,
+        x_rot, y_rot, tilt, bendparams.g_ref, bendparams.tilt_ref, L)
+      kc = push(kc, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+        (mid_r, q_mis, q_roll, st, ct, bendparams.g_ref, L, s, Val{true}())))
       kc = push_transforms_in(kc, make_kernel_call(
-          BeamTracking.callback_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct,  bendparams.g_ref, L, Val{true}())
+          BeamTracking.callback_coord_bend_transform_at_s!,
+          (mid_r, q_mis, q_roll, st, ct, bendparams.g_ref, L, Val{true}())
         )
       )
       return kc
     else
-      mid_r, mid_q, st, ct = BeamTracking.coord_alignment_bend_mid(x_off, y_off, z_off, x_rot, y_rot, tilt, bendparams.g_ref, bendparams.tilt_ref, L)
-      kc = push(kc, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, bendparams.g_ref, L, s, Val{false}())))
+      mid_r, q_mis, q_roll, st, ct = BeamTracking.coord_alignment_bend_mid(x_off, y_off, z_off,
+        x_rot, y_rot, tilt, bendparams.g_ref, bendparams.tilt_ref, L)
+      kc = push(kc, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+        (mid_r, q_mis, q_roll, st, ct, bendparams.g_ref, L, s, Val{false}())))
       kc = push_transforms_out(kc, make_kernel_call(
-          BeamTracking.callback_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct,  bendparams.g_ref, L, Val{false}())
+          BeamTracking.callback_coord_bend_transform_at_s!,
+          (mid_r, q_mis, q_roll, st, ct, bendparams.g_ref, L, Val{false}())
         )
       )
       return kc

@@ -844,6 +844,64 @@ zf_mn4  = [ 0., 3.140908277834687e-8, -3.1503450227072763e-8, 3.140908186274627e
     L = 0.5
     theta = g * L
     test_matrix(exact_bend_6, make_kernel_call(BeamTracking.exact_bend_with_rotation!, (0, 0, theta, 0, g, k0, I, I, tilde_m, beta_0, L)))
+
+    # Float32 as accurate as Float64 relative to the size of each coordinate (the same Float32
+    # parameters in both): the kernels subtracted terms of size L or theta (bend x, px and z,
+    # separator z and spin, rotated patch and misaligned element z), 100-50000 eps here, now they
+    # add their differences (BigFloat: Float64 as accurate or more). Spin: q from the identity, its
+    # y and z components (the x one stays 0)
+    v32 = Float32.(1e-4 .* sin.(reshape(1:600, 100, 6)))
+    function f32_err(f, args; spin = false)
+      vs = map((Float64, Float32)) do T
+        v = T.(v32)
+        q = spin ? repeat(T[1 0 0 0], size(v, 1)) : nothing
+        BeamTracking.launch!(Bunch(v, q).coords, make_kernel_call(f, args(x -> T(Float32(x)))))
+        spin ? q : v
+      end
+      return [maximum(abs.(vs[2][:, j] - vs[1][:, j]))/(eps(Float32)*maximum(abs.(vs[1][:, j])))
+              for j in (spin ? (3:4) : (1:6))]
+    end
+    m = tilde_m
+    # theta = 2 takes xi2 (cos(phi1) < 0). z of strong bends: theta = 0.5 230 eps, 2 12000 eps with
+    # sincu(theta/2) - sincu(thetap/2) as a difference; the reversed field (thetap ~ -theta) takes
+    # the difference itself
+    for (g, k0, L) in ((2.0^-8, 2.0^-8, 4.0), (-2.0^-8, -2.0^-8*(1 + 2.0^-10), 4.0),
+                       (0.0, 2.0^-8, -4.0), (0.25, 0.25, 2.0), (1.0, 1.0, 2.0), (-0.5, -0.5, -1.0),
+                       (0.25, -0.25, 2.0))
+      e = f32_err(BeamTracking.exact_bend!,
+                  T -> (T(g*L), T(g), T(k0), T(m), T(beta_0), nothing, T(L)))
+      @test all(e[1:5] .< 8)
+    end
+    # Spin: I1 = log(arg1)/tilde_m with arg1 ~ 1 lost ~eps/(kE*L) relative (130 eps at 1e-4)
+    for (kE, L) in ((1e-4, 2.0), (1e-2, 2.0), (-1e-3, -1.0))
+      @test f32_err(BeamTracking.exact_elsep!, T -> (T(kE), T(beta_0), T(m), nothing, T(L)))[5] < 8
+      @test all(f32_err(BeamTracking.exact_elsep!,
+                        T -> (T(kE), T(beta_0), T(m), T(0.00115965218), T(L)); spin = true) .< 8)
+    end
+    # L = w33*dz + w31*dx, the length of the reference path (dx = 1e-3)
+    for (rot, dz) in (((1e-3, 1e-3, 0.0), 1.0), ((0.0, -2e-3, 0.25), 2.0))
+      w = T -> BeamTracking.inv_rot_quaternion(T.(rot)...)
+      q = w(Float32)
+      L = 2*(q[QX]*q[QZ] - q[QY]*q[Q0])*1e-3 + (1 - 2*(q[QX]^2 + q[QY]^2))*dz
+      e = f32_err(BeamTracking.patch!,
+                  T -> (T(beta_0), T(1 + 1/m^2), T(m), T(0), T(1e-3), T(0), T(dz), w(T), T(L)))
+      @test e[5] < 8
+    end
+    for s in (0, 2)
+      e = f32_err(BeamTracking.track_alignment_straight_at_s!,
+                  T -> (T(1e-3), T(0), T(0), T(1e-3), T(-1e-3), T(0.125), 1, T(2), T(s),
+                        Val(s == 0)))
+      @test e[5] < 8
+    end
+
+    # L = 0: unchanged (z was NaN: chord + chord0 = 0; px was -px: atan2(0, 0) = 0)
+    v0 = [1e-3 2e-3 3e-4 4e-4 5e-4 6e-4]
+    for (g, k0) in ((0.0, 0.0), (0.0, 1e-3), (1e-3, 1e-3))
+      v = copy(v0)
+      BeamTracking.launch!(Bunch(v).coords, make_kernel_call(BeamTracking.exact_bend!,
+                           (0.0, g, k0, m, beta_0, nothing, 0.0)))
+      @test v == v0
+    end
   end
 
 

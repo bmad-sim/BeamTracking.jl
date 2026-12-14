@@ -156,6 +156,24 @@ end
 
 
 """
+    function quat_rotate_diff(r, q) -> rotated_r - r
+
+Returns `quat_rotate(r, q) .- r` for a unit quaternion `q = (q0, u)` as
+`2*q0*(u × r) + 2*u × (u × r)`, without the cancellation of the difference when the rotation
+is small (an error ~eps*|u|*|r| instead of ~eps*|r|).
+"""
+@inline function quat_rotate_diff(r, q)
+  ux, uy, uz = q[QX], q[QY], q[QZ]
+  cx = uy*r[3] - uz*r[2]
+  cy = uz*r[1] - ux*r[3]
+  cz = ux*r[2] - uy*r[1]
+  return (2*(q[Q0]*cx + uy*cz - uz*cy),
+          2*(q[Q0]*cy + uz*cx - ux*cz),
+          2*(q[Q0]*cz + ux*cy - uy*cx))
+end
+
+
+"""
     rot_quat(axis, angle) -> q
 
 Calculates rotation quaternion from axis and angle.

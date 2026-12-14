@@ -108,7 +108,9 @@ Tracks a particle through a sector bend via exact tracking.
   coords.state[i] = vifelse(!good_arg & alive, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
 
-  phi1 = theta + asin_s(vifelse(good_arg, arg, arg_0))
+  arg_s = vifelse(good_arg, arg, arg_0)
+  asin_arg = asin_s(arg_s)
+  phi1 = theta + asin_arg
   gp = Kn0 / pt
   h = 1 + g*v[i,XI] 
   splus, cplus = sincos_s(phi1)
@@ -137,14 +139,68 @@ Tracks a particle through a sector bend via exact tracking.
   xi2 = (nasty_sqrt - cplus)/gp_safe
   xi = vifelse(!good_gp | pos_cplus, xi1, xi2)
 
-  negative_Lcv = sgn*(L*sinc_theta + v[i,XI]*sin_theta) 
-  thetap = 2*(phi1 - sgn*atan2_s(xi, negative_Lcv)) 
-  Lp = sgn*sqrt(negative_Lcv*negative_Lcv + xi*xi)/sincu(thetap/2) 
+  # x = x*cos_theta - xi0 + xi and px = pt*sin(phi1 - thetap) without the cancellations of size
+  # L*theta and theta, with the reference particle's xi0 = L^2*g*cosc_theta, alpha0 and cond0 = 1:
+  # sin(phi1) - sin_theta and cos(phi1) - cos_theta from sin(asin_arg) = arg and 1 - cos(asin_arg)
+  # = arg^2/(1 + sqrt(1 - arg^2)), gp - g = (Kn0 - g + g*(1 - pt))/pt, and with these alpha -
+  # alpha0, cond - 1, xi1 - xi0 and xi2 - xi0 (1 - cos_theta = g*xi0)
+  one_cos_asin = arg_s*arg_s/(1 + sqrt(1 - arg_s*arg_s))
+  dsplus = cos_theta*arg_s - sin_theta*one_cos_asin
+  dcplus = -sin_theta*arg_s - cos_theta*one_cos_asin
+  dgp = (Kn0 - g + g*(py_0*py_0 - v[i,PZI]*(2 + v[i,PZI]))/(1 + pt))/pt
+  Ls = L*sinc_theta
+  alpha0 = Ls*(2*sin_theta - g*Ls)
+  dalpha = 2*Ls*(dsplus + g*v[i,XI]*splus) - Ls*Ls*(dgp*h*h + g*g*v[i,XI]*(1 + h))
+  dcond = dcplus*(cplus + cos_theta) + dgp*alpha + g*dalpha
+  xi0 = L*L*g*cosc_theta
+  dsqrt = dcond/(nasty_sqrt + 1)
+  dxi1 = (dalpha*(1 + cos_theta) - alpha0*(dsqrt + dcplus))/((nasty_sqrt + cplus)*(1 + cos_theta))
+  dxi2 = (dsqrt - dcplus - dgp*xi0)/gp_safe
+  dxi = vifelse(!good_gp | pos_cplus, dxi1, dxi2)
 
-  new_x = v[i,XI]*cos_theta - L*L*g*cosc_theta + xi
-  new_px = pt*sin_s(phi1 - thetap)
+  # phi1 - thetap = 2*sgn*(atan2(xi, negative_Lcv) - atan2(xi0, sgn*Ls)) - asin_arg, where
+  # sgn*atan2(xi0, sgn*Ls) = theta/2, with the difference of the two angles as one atan2
+  negative_Lcv = sgn*(Ls + v[i,XI]*sin_theta)
+  dphi = 2*atan2_s(Ls*dxi - v[i,XI]*sin_theta*xi0, Ls*(Ls + v[i,XI]*sin_theta) + xi*xi0) -
+         asin_arg
+  thetap = phi1 - dphi
+  chord = sqrt(negative_Lcv*negative_Lcv + xi*xi)
+  one_sinc_thetap = one_sincu(thetap/2)
+  sinc_thetap = 1 - one_sinc_thetap
+  Lp = sgn*chord/sinc_thetap
+
+  # z = z - rel_p*Lp/pt + L*rel_p/b0E (b0E = beta_0*E/P0c, beta/beta_0 = rel_p/b0E) without the
+  # cancellation of its two terms of size L, which loses ~eps*L (ESR: 2e-6 m per bend in Float32):
+  # with the chord |L|*sincu(theta/2) and xi0 = L^2*g*cosc_theta of the reference curve,
+  # Lp - L = (sgn*(chord - chord0) + L*(sincu(theta/2) - sincu(thetap/2)))/sincu(thetap/2), and
+  # b0E^2 - pt^2 = py^2 - pz*(2 + pz)/gamma_0^2, 1/gamma_0^2 = tilde_m^2*beta_0^2.
+  # At L = 0 chord, chord0 and the numerator of dchord are 0, and 1 - sgn*sgn = 1
+  one_sinc_half_theta = one_sincu(theta/2)
+  chord0 = sgn*L*(1 - one_sinc_half_theta)
+  dchord = (v[i,XI]*sin_theta*(2*Ls + v[i,XI]*sin_theta) + dxi*(xi + xi0))/
+           (chord + chord0 + (1 - sgn*sgn))
+  # sincu(a) - sincu(b), a = theta/2, b = thetap/2 = a + d, without the cancellation of its terms
+  # of size a^2 (strong bends): d/b*(sincu(a) - cos(c)*sincu(d/2)), c = a + d/2, with sincu =
+  # 1 - one_sincu, cos(c) = 1 - 2*sin(c/2)^2 and sin(c/2) = sin(theta/4 + d/4). For |d| >= |b|
+  # (d/b large, |a| <= 2|d|) the difference itself
+  d = (asin_arg - dphi)/2
+  b = thetap/2
+  good_b = (abs(d) < abs(b))
+  sin_d4, cos_d4 = sincos_s(d/4)
+  sin_t4, cos_t4 = sincos_s(theta/4)
+  sin_c2 = sin_t4*cos_d4 + cos_t4*sin_d4
+  one_sinc_d2 = one_sincu(d/2)
+  dsinc = d/vifelse(good_b, b, one(b))*(one_sinc_d2 - one_sinc_half_theta +
+          2*(1 - one_sinc_d2)*sin_c2*sin_c2)
+  dsinc = vifelse(good_b, dsinc, one_sinc_thetap - one_sinc_half_theta)
+  dLp = (sgn*dchord + L*dsinc)/sinc_thetap
+  b0E = beta_0*sqrt(rel_p2 + tilde_m*tilde_m)
+  b0E2_pt2 = py_0*py_0 - v[i,PZI]*(2 + v[i,PZI])*tilde_m*tilde_m*beta_0*beta_0
+
+  new_x = v[i,XI]*cos_theta + dxi
+  new_px = vifelse(sgn == 0, px_0, pt*sin_s(dphi))  # (L = 0: dphi = -asin_arg from atan2(0, 0))
   new_y = v[i,YI] + v[i,PYI]*Lp/pt
-  new_z = v[i,ZI] - rel_p*Lp/pt + L*rel_p/sqrt(tilde_m*tilde_m + rel_p*rel_p)/beta_0
+  new_z = v[i,ZI] - rel_p*(dLp + L*b0E2_pt2/(b0E*(b0E + pt)))/pt
   v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
   v[i,PXI] = vifelse(alive, new_px, v[i,PXI])
   v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
