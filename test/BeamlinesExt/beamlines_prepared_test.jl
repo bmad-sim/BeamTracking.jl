@@ -41,10 +41,14 @@ using Random
   test_prepared(bl, () -> Bunch(copy(v0); p_over_q_ref=R, species=e); rf_on=false)
   # Another species than the reference (z is re-referenced to the reference species' time)
   test_prepared(bl, () -> Bunch(copy(v0); p_over_q_ref=R, species=Species("muon")))
+  # A Bunch off the reference: shifted to it by the first turn only
+  test_prepared(bl, () -> Bunch(copy(v0); p_over_q_ref=R*(1 + 1e-3), species=e))
+  test_prepared(bl, () -> Bunch(Float32.(v0); p_over_q_ref=R*(1 + 1e-3), species=e))
   # SaganCavity (without a reference energy change, so that it can be tracked repeatedly)
   bl6 = lat2.beamlines[4]
   R6 = bl6.p_over_q_ref
   test_prepared(bl6, () -> Bunch(copy(v0), copy(q0); species=species, p_over_q_ref=R6))
+  test_prepared(bl6, () -> Bunch(Float32.(v0), Float32.(q0); species=species, p_over_q_ref=R6))
   # A time dependent reference energy: its value at each element is evaluated at the call, and
   # everything computed from it (every strength without the per-particle ramp)
   ramp = ring(R*(1 + 1e3*Time()))

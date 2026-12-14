@@ -108,11 +108,21 @@ function universal!(
   else
     beta_gamma_exit = R_to_beta_gamma(bunch.species, p_over_q_ref)
   end
-  refstate = RefState{eltype(coords.v)}(; t_enter=PreParameter(b -> b.t_ref, ()), beta_gamma_enter,
-                                          t_exit=PreParameter((b, dt) -> b.t_ref + dt, (dt,)),
-                                          beta_gamma_exit, L, g, ds_step,
-                                          s_enter=BeamTracking.num_lower(eltype(coords.v), bunch.s),
-                                          step0=bunch.step, n_steps=universalparams.n_steps)
+  # Lowered to the coordinates' number type as in the general universal!
+  T = eltype(coords.v)
+  refstate = RefState{T}(;
+    t_enter = PreParameter(b -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref), ()),
+    beta_gamma_enter = BeamTracking.num_lower(T, beta_gamma_enter),
+    t_exit = PreParameter((b, dt) -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref + dt),
+                          (dt,)),
+    beta_gamma_exit = BeamTracking.num_lower(T, beta_gamma_exit),
+    L = BeamTracking.num_lower(T, L),
+    g = BeamTracking.num_lower(T, g),
+    ds_step = BeamTracking.num_lower(T, ds_step),
+    s_enter = BeamTracking.num_lower(T, bunch.s),
+    step0 = bunch.step,
+    n_steps = universalparams.n_steps,
+  )
   # As in the general universal!
   bunch.s = oftype(bunch.s, bunch.s + L)
   bunch.step = bunch.step + universalparams.n_steps

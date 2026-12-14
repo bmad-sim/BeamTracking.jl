@@ -353,9 +353,10 @@ function universal!(
     kc = @inline(ibs_kick(kc, bunch, ibsparams, bendparams, L_slice, preparing))
   end
 
-  # With a time dependent reference energy, the reference momentum of the Bunch at the element is
-  # only known at the call (it is that after the previous element)
-  if preparing && p_over_q_ref isa TimeDependentParam
+  # When preparing, the reference momentum of the Bunch at the element is only known at the call:
+  # with a time dependent reference energy it is that after the previous element, and a Bunch
+  # prepared off the reference of a static Beamline is shifted to it only by the first call
+  if preparing
     bunch_beta_gamma = PreParameter(b -> R_to_beta_gamma(b.species, b.p_over_q_ref), ())
   else
     bunch_beta_gamma = R_to_beta_gamma(bunch.species, bunch.p_over_q_ref)
