@@ -1,0 +1,200 @@
+# Kernels and kernel chains
+
+Part of the BeamTracking agent guide: `AGENTS.md` at the top of the repository is the core that
+every session loads (with `../SciBmad/AGENTS.md`); this file is read when working on the kernels in `src/` and on kernel chains, `prepare` and prepared tracking.
+Sections quoted by name are in the core, in another file of `agents/`, or in SciBmad's guide.
+
+### Kernels (BeamTracking `src/`)
+
+- `KernelChain` holds a tuple of `KernelCall`s and a `RefState` (`t_enter, beta_gamma_enter, t_exit, beta_gamma_exit, L, g, ds_step, s0`). 
+  `push` returns a new chain type. `make_kernel_call` time- and batch-lowers arguments; `_push` 
+  `num_lower`s them to the coordinate type.
+- The `order_*_integrator!`s only build the tuple of substep lengths of their scheme; 
+  `integrate_steps!` (fringes, steps, radiation, callbacks) calls `ker(i, coords, s, params..., w)` 
+  for each substep `w`, with `s` from the launch entrance. 
+  Callbacks get `s_enter + s` and `step0 + step` (`construct_main_callback`), i.e. from the 
+  Beamline entrance: `RefState` has the chain's entrance `s_enter`, `step0` (steps before it) and 
+  `n_steps`, set in `universal!` from the position of the Bunch (`bunch.s`, `bunch.step`, of the 
+  types of `t_ref` and `Int`), which it advances past the slice like `t_ref` (prepared: the 
+  `PreKernelChain` stores `s_exit`/`step_exit`, set by `track!` after the last chain). 
+  `track!(bunch, bl)` and `prepare` start them at 0, `track!(bunch, ele)` continues from them. 
+  (Passed as numbers through the dynamic `_track!`/`universal!` calls they were allocated: +17000 
+  allocations and 0.4 ms in `prepare` on ESR.) The callbacks get them in a `TrackPoint` `p`; 
+  `transforms_out!(i, coords, p)`/`transforms_in!(i, coords, p)` use `s0 + s` (from the element 
+  entrance) and the time.
+- `compute_dt_ref` uses `find_tilde_m(ker)`, the position of the argument named `tilde_m`.
+- Field kernels that depend on `s` take the element-relative offset: `rk4_kernel!(…, s0=0)` and 
+  `implicit_integrator!(…, s0, L)`; their field time (`t = (s/beta_0 - z…)/c`) is computed from 
+  that `s`, so it is element-local.
+- `compute_time`: `t = -z/v + t_ref`. `cavity_kick!` takes the phase relative to the reference 
+  particle at the kick (`t = t_ref - τ/c` after `bmad_to_mad!`).
+- `reference_momentum_shift!`/`reference_time_shift!` use `muladd` (never a local `fma` that 
+  shadows `Base.fma`).
+- `sincu`/`sinhcu` (`src/utils/math_simd.jl`): Taylor series through `x^8` for `|x| < 0.1`, 
+  `sin(x)/x` above, for every float type; within 1 eps (Float64, Float32) and ForwardDiff 
+  derivatives to ~1e-14 (those of `sin(x)/x` cancel near 0). TPS arguments use GTPSA's own 
+  `sincu`. A series to `x^2` below 0.004 had been off by up to 2e-12 (bends and coordinate 
+  transforms with small angles; it made exact bends depend on `n_steps` at 1e-12).
+- `TimeDependentParam{F<:TimeFunction}` is parametric, so operations on it build closures of known 
+  types and evaluation is type stable (see "Performance rules").
+- Float32/Float16 tracking: `num_lower(T, ::TimeFunction)` rebuilds the closure tree with the 
+  captured Float64 numbers (lattice values, species constants) converted to `T` (`lower_captured`; 
+  a closure's type parameters are its captured values' types, plus static parameters such as 
+  `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
+  called for Float64, and converting at evaluation instead (in the closures) would still put 
+  Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+- **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
+  at the entrance of the element (of each slice: each slice is its own chain), once for every
+  kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
+  `TrackPoint.t_particle`): from its coordinates before any kernel, in the reference it arrives
+  with (a reference momentum change at the entrance keeps the momentum, so its old reference energy
+  is used); with the per-particle ramp `t_initial`, computed the same way. So a time dependent
+  element tracks each particle bitwise like the element with the constant values at its entrance
+  time, edges, misalignments, callbacks inside and the per-particle ramp included (test "Time
+  dependent parameters at the entrance time"; with each kernel's own time 9 of 12 fail). Before,
+  each kernel computed the time from its own coordinates with the entrance reference time: the
+  kernels after the body (exit alignment and aperture; the exit edge once it became a kernel of its
+  own) and the callbacks saw it shifted by the particle's slip (time dependent bend 6.6e-13,
+  misaligned bend with a time dependent tilt 3e-10 in the orbit and 3e-8 in spin, per-particle ramp
+  2e-12; the field held at the entrance time through the body is a much larger approximation,
+  L/(beta c) against the slip time). Nothing changes without time dependent parameters (bitwise).
+- A `BatchParam` inside a time-dependent parameter (`A*sin(2pi*BatchParam(f)*Time())`, e.g. an AC 
+  kicker with a frequency per particle) is captured by the closure like a number. `map_batches` 
+  (batch.jl) rebuilds the closure tree with a function applied to each captured batch, as 
+  `lower_captured` does for numbers: `time_lower` lowers them to `_LoweredBatchParam`s, Float32 
+  `num_lower` converts them, and `beval` replaces them by the particle's value before `teval`. 
+  Each particle sees its element as for any other `BatchParam` (`beval`, wrapping around). No new 
+  type: an earlier version had its own lowered type and Adapt adaptors, which were not needed. 
+  Tested in time_test.jl ("BatchParam in a time-dependent parameter"): bitwise equal to tracking 
+  each particle alone with its scalar frequency (scalar loop), a shorter batch wrapping around, 
+  reversed frequencies as control.
+- **Batched lengths** (`L = BatchParam(...)`, since 57c48c3, 0.8.3): the whole `RefState` is
+  `beval`ed per particle, so `L`, `ds_step` and the reference times are per-lane `SIMD.Vec`s with
+  explicit SIMD, and the `RefState` holds batch arrays. Until Nov 22 2026 this never worked by
+  default (checked on 0.8.3, 0.8.7, 0.9.2): (1) explicit SIMD, every element with multipoles:
+  `kn .* L ./ 2` broadcasts a tuple with a `Vec`, which is not iterable (`MethodError: iterate(::
+  SIMD.Vec)`; drifts and one particle escaped); (2) KernelAbstractions/GPUs, every element:
+  `RefState` had no Adapt rule, so its batch arrays reached the kernel unconverted ("passing
+  non-bitstype argument"; also batched energies). Only `use_explicit_SIMD=false` worked, and no test
+  batched `L` (`batch_test.jl` batched strengths only). Fixed: products of strength tuples with a
+  length are `map(k -> k*L/2, kn)` (same operations and order; `@generated` bodies, e.g.
+  `quadrupole_magnus6!`, can't have closures: tuples written out), and `RefState` has an
+  `Adapt.adapt_structure`. Plain lengths: the explicit-SIMD LLVM IR of every kind (with and
+  without spin, including the non-inlined `integrate_steps!`) is identical (the quadrupole spin
+  kernel's instructions are reordered, same 5821), the bitwise suite unchanged (47 cases), ESR first
+  `track!` 7.84/8.05 -> 7.79/7.72 s and prepared 1/100 particles equal within noise; batched
+  lengths: no `extractelement`, all products on `<8 x double>`; SIMD, KA and the scalar loop
+  bitwise equal; Metal Float32 equal to the CPU to a few ulps for every kind. Tests:
+  `batch_test.jl` batched `L` for every integrator, with explicit SIMD and `use_KA=true` (KA 0.10
+  compiles CPU kernels like GPU ones); all 11 error before the fix.
+- `BatchParam` comparisons with a float (`<`, `<=`, `isless`, `==`) convert it to the batch's
+  element type first (Nov 22 2026): a Float64 constant can't be used with a Float32 GPU batch
+  (Beamlines' `E_to_R` checks `E < massof(species)`: every batched `E_ref` on Metal failed). For a
+  Float32 batch the comparison is in Float32 (`BatchParam(Float32[0.1]) == 0.1` is now true), as
+  the kernels use lattice numbers in the coordinate type; Float64 batches are unchanged. Metal:
+  a batched `E_ref`, 2 turns, bitwise equal to the CPU in Float32. Tested in `batch_test.jl`.
+- `SolenoidKick` on an element without a solenoid prepends a zero component to the strengths. With
+  time dependent strengths of one closure type (e.g. a single `Kn1(t)`), the per-particle ramp, or
+  prepared unnormalized strengths under a ramp (`PreParameter`s, which have no `zero`), the zero
+  is another type: `SVector` conversion failed. Those strengths now become a tuple with a literal
+  0 (what `zero(::TimeDependentParam)` evaluates to); numbers and `BatchParam`s take the old code.
+  Tested against the same element with an explicit zero solenoid (bitwise) and a small one
+  (control) in `time_test.jl`; the bitwise suite is unchanged (59 cases).
+- **Prepared tracking with a ramped reference and unnormalized strengths** (fixed fields; Nov 22
+  2026). Without the per-particle ramp the reference momentum at an element is only known at the
+  call, so unnormalized strengths (`Kn = Bn/p`) are `PreParameter`s when preparing, while
+  normalized ones stay numbers. The lowering failed for them: MatrixKick (`zero(::PreParameter)`;
+  `atan2` of two was ambiguous), bends with an unnormalized dipole (comparing a `PreParameter`
+  errored), and every element mixing normalized and unnormalized strengths (the strength array
+  has a non-concrete element type, so `has_preparameter`, which looks at the element type, did not
+  find its `PreParameter`s: `normalized_field`'s assertion). `track!` and the per-particle ramp
+  (strengths are `TimeDependentParam`s, which the lowering handles) worked. SciBmad's `track`
+  prepares since 0.8, so ramped lattices with `Bn` magnets failed there. Fix: `PreParameter`s
+  follow the `TimeDependentParam` conventions: `zero` (of the value's type), two-argument
+  `atan`/`atan2`, MatrixKick's locals of the abstract type, and `==`/`isapprox` with anything are
+  `false` (the lowering then takes its general branch: every such comparison on strengths only
+  skips work, e.g. no rotation kernels for a zero tilt, and `no_skew_dipole` decides from the
+  stored values; audited); `<`, `<=`, `isless` still error, so no ordering decision is guessed.
+  `push_chain!` stores a chain with a static array of non-concrete element type with that array as
+  a tuple (`_concrete_args`, checked at compile time: other chains are stored unchanged; none on
+  the ramped ESR). Tested in `beamlines_prepared_test.jl` (a ramped line with unnormalized and
+  mixed MatrixKick, DriftKick, BendKick, SolenoidKick, RF and thin elements, both ramp modes,
+  Float64 with spin and Float32: bitwise equal to `track!` over 20 turns; errors without the fix,
+  and without only the tuple conversion 10 of 12 mixed cases fail). Bitwise suite unchanged (63);
+  ESR prepared without ramp unchanged; ramped ESR 0.751 ± 0.004 -> 0.765 ± 0.002 ms (8 pairs) with
+  the compiled `run!` identical for all chain types (code placement).
+- Wrap-around of `BatchParam`s (`mod1(i+batch_start-1, B)`) costs nothing measurable (Nov 2026, 
+  ESR with all 494 quadrupole strengths batched, alternating A/B against direct indexing): CPU 
+  1-10,000 particles within 1% (75.5 vs 75.6 ms at 1,000), Metal 1,000,000 particles 2737 vs 
+  2694 ms (run-to-run spread 6%), results bitwise equal. B is a type parameter, so `mod1` is by 
+  a constant (multiply and shift); on GPUs consecutive threads still read consecutive elements 
+  (coalesced); the CPU kernels are compute bound, so the SIMD gather does not show. Kept: 
+  batches shorter than the bunch stay usable.
+
+
+### Kernel chains and prepared tracking
+
+- `universal!` builds the chain of an element (slice) and passes it to `sink`: the Bunch tracked 
+  (`track!`: launched at once with `run_chain!`, then the Bunch's `t_ref` and `p_over_q_ref` are 
+  set) or a `Vector` (`prepare`: stored as `PreKernelChain(kc, dt, p_over_q_ref_exit)`; the copy of 
+  the Bunch used for building gets `p_over_q_ref_exit` unless it is only known at the call). 
+  `track!(bunch, chains)` runs the stored chains: `run!` evaluates the `PreParameter`s, launches, 
+  then `t_ref += dt` and sets `p_over_q_ref`. `universal!` is never part of a chain: every element 
+  is lowered once, also with a time dependent reference energy and IBS. 
+- `track!(bunch, bl)` deliberately does not go through `prepare` (the maintainer's decision): 
+  storing the chains boxes each one and adds a dynamic call per element (+0.6 ms per ESR turn for 
+  one particle). Code that tracks the same Beamline many times calls `prepare` itself (SciBmad's 
+  `track` and `dynamic_aperture`; not `find_closed_orbit`, which tracks each coordinate type 
+  about once).
+- What depends on the Bunch at the call is a `PreParameter` in the chain (only when preparing; 
+  `track!` computes everything at once): `bunch.t_ref` (`RefState` `t_enter`/`t_exit`, the 
+  `reference_time_shift!` argument); with a time dependent reference energy the reference momentum 
+  at the element, `PreParameter(b -> p(b.t_ref))`, and everything computed from it (the `RefState` 
+  energies, `dt`, the exit reference, and without the per-particle ramp every strength computed in 
+  the lowering); the Bunch's reference momentum (the ramp shifts); the IBS statistics 
+  (`ibs_stats`, one `PreParameter`, so they are computed once per call: the IBS kernel takes them 
+  as one tuple argument).
+- `PreParameter` has arithmetic like `TimeDependentParam` (`+ - * / ^`, `literal_pow`, `sqrt`, 
+  `sin`, …, `atan2`), so the lowering code is unchanged; `==`/`isapprox` are false and orderings
+  error (see "Prepared tracking with a ramped reference and unnormalized strengths"). `get_strengths`/`get_integrated_strengths` 
+  keep a `PreParameter` reference momentum out of the strengths' type (they stay numbers; only 
+  those divided by it are `PreParameter`s) and use the uniform branches as for 
+  `TimeDependentParam`. `num_lower` of a `PreParameter` lowers its value at the call to the 
+  coordinates' type; `process_preparameters` also looks inside tuples, named tuples and static 
+  arrays of kernel arguments (only if the type contains a `PreParameter`: `has_preparameter` is a 
+  `@generated` compile-time constant, else static prepared tracking was 12x slower).
+- A `PreParameter` is one closure `bunch -> value` that calls the closures of the `PreParameter`s it 
+  is computed from directly (like `TimeFunction`s). Evaluating nested `PreParameter`s through one 
+  recursive method defeated type inference: a prepared ramp took 23.6 ms per ESR turn for one 
+  particle (vs 2.2 ms rebuilding the chains) instead of 0.98 ms. Captured values must be concrete 
+  (a captured type is stored as a `DataType`: runtime dispatch, caught by the JET test of 
+  `universal!`).
+- With a time dependent reference energy (without the per-particle ramp) the 
+  `reference_momentum_shift!` is always in a prepared chain (whether the reference changes is only 
+  known at the call); the kernel skips a zero shift (`(bg*pz - 0)/bg` rounded pz: 1 ulp in one of 
+  the 38 bitwise cases, positrons through a SaganCavity, confirmed by removing the skip). 
+  SaganCavity with a time dependent reference is not supported (also not unprepared) and errors 
+  when preparing.
+- Results (ESR, Julia 1.10, Apple M4, one particle, per turn): prepared static 0.50 ms, ramp 
+  0.92-1.11 ms (2.17-2.21 rebuilding the chains at every call), per-particle ramp 1.63-1.70 ms 
+  (5.87-6.10); 1000 particles unchanged (kernel bound). Prepared tracking is bitwise equal to 
+  `track!` per turn for static lines, both ramp modes (Float64 and Float32), other species, 
+  SaganCavity, IBS (also with a ramp), slices, spin. Negative controls: the reference energy 
+  evaluated at preparation fails 10 checks, stale IBS statistics 1. Compile: first prepare + 
+  prepared track! of a ramped ESR 6.3 s, as before.
+- Decided against: the per-particle ramp's shift kernels reading the bunch reference and 
+  `beta_gamma_exit` from the `RefState` (a new field); the `PreParameter` arguments already prepare 
+  it fully. `ramp_update_each_particle` stays `false` by default (prepared per-particle ramp 1.7 vs 
+  1.0 ms for one particle, 2.3x at 1000: the time function is evaluated per particle in the 
+  kernels; the transforms for callbacks are disabled with it since d7d2882).
+- Benchmarks: `SUITE["esr prepared"]` has both ramp modes (1 and 100 particles); 
+  `test/performance_test.jl` checks prepared ramps allocate independently of the particle count 
+  and take < 0.8x a static `track!` for one particle (0.25x and 0.42x on Apple M4).
+- Reference momentum changes: the particles are shifted by exactly the change of the value the 
+  Bunch stores (`convert(typeof(bunch.p_over_q_ref), …)`; shifted iff it changes; the per-particle 
+  ramp ends at the stored value; SaganCavity's ramp the same). An approximate comparison 
+  (`≈`, 1.5e-8 per element, 3.4e-4 for a Float32 reference) used to skip slow ramp steps while 
+  storing them: a 3.3e-6 ramp over 1000 drifts was lost, every Float32 ramp below 3.4e-4 per 
+  element was lost, and the Float32 per-particle ramp drifted (26% there). Test "Slow reference 
+  momentum ramp" (`time_test.jl`; 6 of 12 fail without the fix); a Float32 ramp now agrees with 
+  Float64 to 1.6e-8 (8.3e-6 before); everything else is bitwise unchanged (38 cases).
