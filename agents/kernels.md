@@ -43,6 +43,20 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+- Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
+  (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z
+  subtracted rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn);
+  now Lp − L and b0E² − pt² in closed form (also strong bends, L = 0), the same in `elsep`, in
+  the exact bend's x/px, in misaligned bends (`quat_rotate_diff`), and at the faces (px − sgn
+  sin(e), `body.md`). Helpers in `math_simd.jl`: `one_sincu`, `one_sinhcu` (1 − sin(x)/x,
+  1 − sinh(x)/x: Taylor series through x^24 for |x| < 2, returning early when every lane is in
+  it; ≤ 1.4 and 1.5 eps against BigFloat), `log1p_s` (float, `Vec`, TPS, Dual; Metal-safe), each
+  with an accurate scalar part of a TPS (GTPSA's 1 − sincu(x) cancelled: at 1e-8 all of it). The
+  closed forms assume `beta_0` and `tilde_m` of the same reference (1/γ0² = tilde_m² β0²). Float64
+  is not bitwise: z moves ≤ 9e-13 after 10 ESR turns, towards BigFloat. ESR numbers: core,
+  "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and
+  sextupoles, ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared
+  machine: exact bend +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
@@ -182,6 +196,51 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   SaganCavity, IBS (also with a ramp), slices, spin. Negative controls: the reference energy 
   evaluated at preparation fails 10 checks, stale IBS statistics 1. Compile: first prepare + 
   prepared track! of a ramped ESR 6.3 s, as before.
+- Several turns and threads (Dec 14 2026): `track!(bunch, chains; n_turns=1, before_turn=nothing,
+  n_chunks=Threads.nthreads(), <launch keywords>)` runs n_turns turns, calling
+  `before_turn(b, turn, particles)` before each. With `use_cpu_multithreading` on the CPU (without
+  KernelAbstractions) the threads are started once per call: the particles are split into chunks,
+  each tracked through all turns by one task with its own `Bunch` (sharing the coordinates) and
+  serial launches over its rows (`launch!(coords, kc, opts, particles::UnitRange)`, `run!(bunch,
+  pc, opts, particles)`); `before_turn` gets the chunk's Bunch and rows.
+  - Chunks: multiples of M = max(SIMD lane width of `launch!`, 128 B / sizeof(T)) rows, about
+    cld(N, n_chunks), the last takes the rest. The lane width makes every particle take the path
+    it takes without chunks (SIMD lanes, native lanes, single); 128 B is a multiple of every common
+    cache line (64 B on x86 and most ARM, 128 B on Apple M and POWER), so no two threads write one
+    line. Nothing is detected at load or precompile time (portable, not tuned to one machine).
+  - `Threads.@threads :dynamic` over the chunks; `:static` only for TPS, whose `@FastGTPSA`
+    temporaries are per thread id (a task must not migrate). `:static` errors when called inside
+    another threaded region (a threaded TPS `track!` cannot be nested).
+  - IBS is the only dependence between particles across chains (statistics of the whole Bunch):
+    with an IBS chain (`PreKernelChain.ibs`, set by its inner constructor; a chain built at the
+    call is assumed to have one) each launch is threaded instead, as before. One chunk
+    (`n_chunks = 1`, or N ≤ M): serial launches.
+  - Bitwise equal to one serial call per turn: the kernels see global particle indices
+    (callbacks, `BatchParam` lanes), chunks are lane aligned, and each chunk's Bunch replays the
+    serial `t_ref` recurrence (`t_ref += dt` per chain from the same start; never t0 + n·T, which
+    rounds differently). The first chunk writes back `t_ref` and `p_over_q_ref`.
+  - Tests (`beamlines_prepared_test.jl`): 45 particles in chunks through `n_chunks = 3` (so also
+    with one thread on CI): static, ramps, `ramp_update_each_particle`, spin, Float32, muons, IBS,
+    the `before_turn` calls; negative control: chunks of one shared Bunch differ.
+  - Measured with a prototype of the same design (ESR Float64, Apple M4, ms per turn, best of 4,
+    10, 14 threads; serial / threads per launch / chunks): 100 particles 7.41 / 28.5 / 2.85, 1000
+    68.9 / 61.4 / 9.3, 10^4 699 / 147 / 73, 10^5 7161 / 989 / 776. Threads started once per call
+    vs once per turn on a 32-cell FODO ring (13 µs per turn): 0.48-0.99, never slower (with
+    efficiency cores a per-turn start waits for the slowest core every turn): once per call
+    (maintainer). The implementation: to be measured.
+- Two prepared bugs (Dec 14 2026):
+  - A Bunch prepared off the reference of a static Beamline: the first chain baked its
+    `reference_momentum_shift!`, which every later turn applied again (pz 0.0051 instead of 0.0011
+    after several turns at a 1e-3 offset). When preparing, the Bunch's beta_gamma is now always
+    `PreParameter(b -> R_to_beta_gamma(b.species, b.p_over_q_ref))` (`unpack_bl.jl`; it was only
+    for a time dependent reference energy); the ESR chain types are unchanged (the zero shift is
+    skipped, see above).
+  - SaganCavity's `RefState` fields were not lowered to the coordinates' type
+    (`sagancavity_bl.jl`): Float64 in Float32 chains, "unsupported use of double value" on Metal,
+    also unprepared. Lowered as in the general `universal!`; Metal bitwise equal to CPU Float32.
+    Test: no `Float64` in the chain types of a Float32 Bunch. Open: a SaganCavity without
+    multipoles fails on Metal (an empty `SVector` becomes `SVector{0,Union{}}` through Adapt);
+    whether SaganCavity's own `universal!` shifts an off-reference Bunch is not checked.
 - Decided against: the per-particle ramp's shift kernels reading the bunch reference and 
   `beta_gamma_exit` from the `RefState` (a new field); the `PreParameter` arguments already prepare 
   it fully. `ramp_update_each_particle` stays `false` by default (prepared per-particle ramp 1.7 vs 

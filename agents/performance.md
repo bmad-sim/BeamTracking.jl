@@ -126,8 +126,26 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   evaluations, Float32): `sincos_quaternion` uniform small arguments 2x faster, uniform large +4%, 
   alternating per thread (worst case, every group split) +20%; bend series with uniform arguments 
   10-20% faster than the functions (asin 13.8 vs 15.2 ms, sincos 14.8 vs 17.5, sin 12.9 vs 16.4, 
-  atan2 13.7 vs 16.3). ESR on Metal is dominated by the ~4900 kernel launches per turn (10^4 and 
-  10^5 particles take about as long): fusing launches would be a separate project.
+  atan2 13.7 vs 16.3).
+- ESR on Metal (Apple M4, Metal.jl 1.13, Float32, Dec 14 2026) is compute bound, not launch
+  bound: a launch costs ~1.8 µs (the 4891 chains of a turn ~9 of ~50 ms per turn); 10^3 and 10^4
+  particles take the same ~48 ms per turn, the serial latency of one GPU thread through a turn
+  (one particle on the CPU, Float64: 0.47 ms); the fringed magnets are 85% of the GPU time. So the
+  lever on GPUs is the kernels' efficiency (registers, the non-inlined `integrate_steps!` as a
+  device call, spills), not fewer launches (not investigated yet). Fusing the launches was
+  measured with a prototype (the chains' arguments in one device array per chain type, ESR has
+  only 8 types, and an Int32 program of (type, index) run by a `@generated` dispatch in one
+  kernel): bitwise equal to the separate launches, compiles no slower, 2-3% faster up to 10^4
+  particles and 4-9% slower at 10^5-10^6 on Metal; the same interpreter on the CPU 13% slower.
+  Not adopted; CUDA not measured yet.
+- Metal facts for such designs: an argument passed by value is limited to 4 KB (Metal.jl ≥ 1.12
+  errors, older versions may abort; larger data goes into a device array), so a whole lattice
+  cannot be one tuple argument; Metal.jl batches 32 launches per command buffer
+  (`JULIA_METAL_COMMAND_BATCHING_OPS`); macOS may kill a GPU command that runs for about a second
+  or more while a display is active (keep one launch well below that: no fused multi-turn
+  kernels); whether Apple's compiler contracts a multiply and an add into an FMA is undocumented
+  (CUDA's does by default), so fused and separate kernels need not be bitwise equal on a GPU:
+  compare them on the same device.
 - Apply the series to all floats, not only to SIMD `Vec`s: they are faster on every path. Without 
   explicit SIMD (`use_explicit_SIMD=false`, plain loop) ESR prepared 1000 particles 272-286 -> 
   207 ms (-25%), one particle 0.61 -> 0.53 ms: the compiler did not vectorize these kernels before 
@@ -165,7 +183,9 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   261-271 -> 158-161 ms); both full test suites pass. SciBmad precompile workload: 153 -> 158 s, 
   peak memory 10.7 -> 12.9 GB, binary 391 -> 459 MB (each kernel chain compiled for 3 variants). 
   Unrelated finding: `use_cpu_multithreading=true` costs ~42 ms per ESR turn below ~256 particles 
-  (the `Threads.@threads` overhead per element; one particle single-threaded takes 0.5 ms).
+  (the `Threads.@threads` overhead per element, ~8 µs; one particle single-threaded takes 0.5 ms).
+  Prepared `track!` now threads over particle chunks once per call instead (`kernels.md`, "Kernel
+  chains and prepared tracking"; ESR 100 particles 2.85 ms per turn vs 7.41 serial).
   Portability: AVX-512 and SVE-512 are unchanged by construction (native = 64 bytes); not 
   measured: SVE-256 (Graviton 3, like AVX2), SSE-only x86 and the generic 16-byte targets (half the 
   register budget of NEON/AVX2 for these vectors).
