@@ -103,6 +103,21 @@ function num_lower(::Type{T}, b::BatchParam) where {S<:Union{Float32,Float16},T<
     return b
   end
 end
+# Nested Duals (e.g. second derivatives) of Float32/Float16: numbers as for the Dual they contain
+# (to Float32/Float16), Dual parameters converted to the nested type. Of Float64: unchanged
+const _NestedDual = ForwardDiff.Dual{<:Any,<:ForwardDiff.Dual}
+_single(::Type{T}) where {T} = base_type(T) <: Union{Float32,Float16}
+num_lower(::Type{T}, t) where {T<:_NestedDual} =
+  _single(T) ? num_lower(ForwardDiff.valtype(T), t) : t
+num_lower(::Type{T}, t::ForwardDiff.Dual{<:Any,Float64}) where {T<:_NestedDual} =
+  _single(T) ? T(t) : t
+num_lower(::Type{T}, t::SArray{SI,<:ForwardDiff.Dual{<:Any,Float64}}) where {SI,T<:_NestedDual} =
+  _single(T) ? T.(t) : t
+num_lower(::Type{T}, t::Tuple) where {T<:_NestedDual} =
+  _single(T) ? map(ti -> num_lower(T, ti), t) : t
+num_lower(::Type{T}, b::BatchParam) where {T<:_NestedDual} =
+  _single(T) && eltype(b) <: ForwardDiff.Dual{<:Any,Float64} ? BatchParam(T.(b.batch)) :
+  _single(T) ? num_lower(ForwardDiff.valtype(T), b) : b
 
 # In case KernelCall contains batch GPU array
 Adapt.@adapt_structure KernelCall

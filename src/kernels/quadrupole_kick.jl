@@ -261,7 +261,7 @@ end
 # k1, ks1 as in quadrupole_matrix!. The field enters as by = k1 x - ks1 y, bx = ks1 x + k1 y
 # (k1 x and k1 y for an upright quadrupole)
 @inline @generated function quadrupole_magnus6!(i, coords::Coords{<:Any,V}, k1, ks1, tilde_m, a, L) where {V}
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   coeff = sqrt(15)/10
   if T == Float16 || T == Float32
     coeff = T(coeff)

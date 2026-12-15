@@ -76,7 +76,7 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
     c = _weights_summing_to_one(T, c, use_optimized_schemes ? 4 : 2)
   end
@@ -118,7 +118,7 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
     c = _weights_summing_to_one(T, c, 2)
   end
@@ -175,7 +175,7 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
     c = _weights_summing_to_one(T, c, 2)
   end
@@ -230,7 +230,7 @@ end
     0.31309610341510852776481247192647  ,
     0.078795722521686419263907679337684 ,
   )
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
     c = _weights_summing_to_one(T, c, 2)
   end

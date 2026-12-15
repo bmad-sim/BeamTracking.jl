@@ -144,8 +144,9 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   spin q max 1.70e-4 -> 1.65e-4, RMS 3.16e-5 -> 3.07e-5); Metal Float32 against CPU Float64 with
   losses (27-44 of 100 lost, chaotic, 5 bunches) new/old RMS 0.29-1.92, CPU 0.03-1.34: no
   systematic change; TPS bitwise (`sincosq`).
-- Float32 and Float16 (also in `Vec`s and first-order Duals; `ForwardDiff.valtype(eltype(x))`,
-  folded at compile time; nested Duals keep the full series) take that series only through x^6
+- Float32 and Float16 (also in `Vec`s and Duals, nested ones since Dec 15 2026, whose second
+  derivatives stay within 2.0 eps32 of BigFloat; `base_type(eltype(x))`, folded at compile time)
+  take that series only through x^6
   (Dec 15 2026): 19 operations for both signs instead of 25 (`sincos_quaternion` 13 instead of
   19); the Float64, Dual{Float64} and TPS instances keep the same typed code. (Float16 ran only
   through x^3 in s and x^4 in c before and after: o/n! is 0 for n > 8.) Over every Float32 x in

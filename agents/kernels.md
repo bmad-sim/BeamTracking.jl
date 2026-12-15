@@ -64,32 +64,38 @@ Forms (file: function; why; how a change shows):
   ring of 100 identical bends with faces over 300 turns** (Float32 rms against Float64; ESR and
   per-kernel BigFloat checks do not show it).
 - **Series** (`performance.md`). `sincos_quaternion_pm`: even/odd parts in y = x² with `muladd`
-  through x⁹ (Float32/Float16/first-order Duals of them through x⁶, a compile-time branch on
-  `valtype(eltype(x))`), only the last two Horner steps per sign; `muladd`, not `*` and `+`
-  (unfused 0.81 → 1.09 ulp in c), and not split. `sincu`/`sinhcu` through x⁸ below 0.1;
+  through x⁹ (Float32/Float16 and their `Vec`s and Duals, nested ones too, through x⁶, a
+  compile-time branch on `base_type`), only the last two Horner steps per sign; `muladd`, not `*`
+  and `+` (unfused 0.81 → 1.09 ulp in c), and not split. `sincu`/`sinhcu` through x⁸ below 0.1;
   `one_sincu`/`one_sinhcu` through x²⁴ below 2; `asin_s`, `sincos_s`, `sin_s`, `atan2_s`; the
-  quadrupole series `cm1_e`, `s_e`, ... in `quadrupole_kick.jl`. Constants as `one(x)/n` or
-  `o/n!` (constants of x's type, folded at compile time; never a Float64 literal). Shows as: the
-  BigFloat testsets "sincos_quaternion", "one_sincu, one_sinhcu", "sincu, sinhcu", "Bend series".
+  quadrupole series `cm1_e`, `s_e`, ... in `quadrupole_kick.jl`. Constants as `one(x)/n` or `o/n!`
+  (constants of x's type, folded at compile time; never a Float64 literal). Shows as: the BigFloat
+  testsets "sincos_quaternion", "one_sincu, one_sinhcu", "sincu, sinhcu", "Bend series".
 - **Float32 structure** (each removes a coherent error; Float64 bitwise unless noted).
-  `integrators.jl: _weights_summing_to_one` (weights sum exactly to 1). `Bunch` `t_ref` Float64
-  for every coordinate type. 5-argument `quat_mul`: renormalized with `f = (3 − n)/2` in
-  Float32/Float16 (type test written as `a3 isa SIMD.Vec && eltype(a3) <: ...`); the 2-argument one
-  stays the plain product (orbit rotations). `rfcavity_kick.jl`: `sin_phi0`, `cos_phi0` from the
-  host in Float64 and the angle sum formulas in the kernel (never `sincos(phi0 + omega*t)` in the
-  coordinates' type). Constants of the number type through `c_light(T)`, `one_half(T)`,
-  `float_type(T)` with `ForwardDiff.valtype(eltype(T))` (the lane type of a `Vec`); no Float64
-  literal in a kernel (it promotes Float32 and breaks Metal). `exact_bend_constants`: computed on
-  the host and in the kernel by the same expression in the same type, so CPU tracking is bitwise
-  either way: a rewrite must treat both alike. Shows as: "Float32 and Float16 integrator weights",
-  "Float32 coordinates, Float64 reference time", "quat_mul renormalization", "RF phase in
+  `integrators.jl: _weights_summing_to_one` (weights sum exactly to 1). `Bunch` `t_ref` Float64 for
+  every coordinate type. 5-argument `quat_mul`: renormalized with `f = (3 − n)/2` in Float32/Float16
+  and their `Vec`s and Duals (`base_type(typeof(a3))`); the 2-argument one stays the plain product
+  (orbit rotations). `rfcavity_kick.jl`: `sin_phi0`, `cos_phi0` from the host in Float64 and the
+  angle sum formulas in the kernel (never `sincos(phi0 + omega*t)` in the coordinates' type).
+  Constants of the number type through `c_light(T)`, `one_half(T)`, `float_type(T)` with
+  `base_type(eltype(T))` (the lane type of a `Vec`, the value type of a Dual, recursively); no
+  Float64 literal in a kernel (it promotes Float32 and breaks Metal). `exact_bend_constants`:
+  computed on the host and in the kernel by the same expression in the same type, so CPU tracking is
+  bitwise either way: a rewrite must treat both alike. Shows as: "Float32 and Float16 integrator
+  weights", "Float32 coordinates, Float64 reference time", "quat_mul renormalization", "RF phase in
   Float32", "Exact bend: quantities of the step once per element".
-- **Bitwise equalities the tests rely on**: SIMD lanes = one particle at a time (same operations
-  per lane; `muladd` may fuse differently in lanes on 1.13, documented), threads = serial,
-  `n_slices = 2` = two halves, `Dual{Float32}` values = Float32, prepared = plain `track!`, TPS
+- **Bitwise equalities the tests rely on**: threads = serial, `n_slices = 2` = two halves,
+  prepared = plain `track!`; the values of a Dual of Float32 = Float32 and of a nested Dual = the
+  first-order Dual ("quat_mul renormalization" in `miscellaneous_test.jl`), except in bends (the
+  bend series are for numbers and `Vec`s; Duals and TPS take the functions, exact in derivatives
+  of every order), where Dual and number values differ by a few eps per pass, also in Float64; TPS
   scalar part = Float64 ("Differentiable element length", bitwise by chance: see "Fewer
-  divisions in the quadrupole kick"). A rewrite that treats `Vec` and scalar, or TPS and
-  numbers, differently breaks them.
+  divisions in the quadrupole kick"). **Not bitwise**: SIMD lanes and one particle at a time,
+  wherever a kernel calls `sin`, `cos`, `atan`, `asin`, `exp`, `sinh`, ... of a `Vec`
+  (SIMD.jl/SIMDMathFunctions and Base round differently: up to 1 ulp, Float32 `exp` 3, at 4-26%
+  of arguments; Dec 15 2026: solenoids and bends 0.5-10 eps after one pass, quadrupole spin
+  after many), and `muladd` may fuse differently in lanes. A rewrite that treats `Vec` and
+  scalar, or TPS, Duals and numbers, differently breaks the equalities.
 
 ### Kernels (BeamTracking `src/`)
 
@@ -152,26 +158,30 @@ Forms (file: function; why; how a change shows):
   the time (up to 6e-8 s at 1.28 s, 1e5 ESR turns: 0.04 rad at 100 kHz).
 - Constants and thresholds of the number type in helpers (`_sincos_quaternion`, `c_light`,
   `one_half`, `float_type`, `compute_time`, `beta_gamma_to_v`, `radiation_field`) take
-  `ForwardDiff.valtype(eltype(T))`, like the kernels' `valtype(eltype(V))`: `eltype` of a
-  `SIMD.Vec` is its lane type. Until Dec 15 2026 `valtype(T)` was the `Vec` itself, so Float32
-  lanes got Float64 constants. Two results changed. (1) `_sincos_quaternion` (the fallback of
-  `sincos_quaternion`, for a `Vec` with a lane ≥ 1): its lanes in (7.3e-8, sqrt(24 eps) = 1.7e-3]
-  took sin, cos instead of 1 - x/6, 1 - x/2. They are now bitwise the scalar result (before: 1953
-  of 4370 test points differed, by ≤ 1.5 eps); max error vs BigFloat there (200,000 floats below
-  the threshold and a log grid, both signs) s 0.97 -> 0.70 eps, c 0.82 -> 1.50 eps: the truncation
-  x^2/24 plus rounding, 1.50 for x < 0 where 1 - x/2 > 1 has ulp eps; Float64 below 7.3e-8: s 0.69,
-  c 1.47 eps. No ESR, ramp, line or Sagan case and no test (other than its own) reaches these
-  lanes (counted, 1001 particles, spin): only lanes on both sides of 1 in one `Vec` (batched k1 in
-  `quadrupole_matrix!`, spin rotations ≥ 2 rad next to tiny ones in `expq`); there the results
-  moved by ≤ 4.5 eps. (2) `c_light(typeof(v[XI]))` in Implicit's `dH_dx` (unnormalized
-  four-potential): Float32 derivatives divided by the Float64 c gave a Float64 rounded into the
-  lanes; now the Float32 c of a scalar particle. `dH_dx` on Float32 lanes is now bitwise the
-  per-lane scalar result (before 2569 of 8000 random lanes differed); 40 particles through a
-  uniform E field (8 field strengths) moved in 2 cases by ≤ 9.3e-6 relative, within the spread of
-  Implicit's Float32 lanes vs one particle at a time (≤ 1.3e-5 before and after; cause open).
-  No test tracks Implicit in Float32. In `compute_time`, `beta_gamma_to_v` and `radiation_field`
-  the Float64 constants met a `Vec`, which SIMD.jl rounds to the lane type, and RK4 and the
-  `one_half` calls pass scalar types: bitwise unchanged.
+  `base_type(eltype(T))`, like the kernels' `base_type(eltype(V))`: `eltype` of a `SIMD.Vec` is its
+  lane type, and `base_type` the value type of a Dual, recursively (Dec 15 2026;
+  `ForwardDiff.valtype` before, which left a nested Dual of Float32, e.g. for second derivatives, on
+  the Float64 paths). Nested Duals of Float32/Float16 are lowered like their first-order Dual
+  (`num_lower` in `kernel.jl`: their Float64 parameters stayed Float64). Before an earlier Dec 15
+  2026 fix (`eltype` added) `valtype(T)` was the `Vec` itself, so Float32 lanes got Float64
+  constants. Two results changed. (1) `_sincos_quaternion` (the fallback of `sincos_quaternion`, for
+  a `Vec` with a lane ≥ 1): its lanes in (7.3e-8, sqrt(24 eps) = 1.7e-3] took sin, cos instead of 1
+  - x/6, 1 - x/2. They are now bitwise the scalar result (before: 1953 of 4370 test points differed,
+  by ≤ 1.5 eps); max error vs BigFloat there (200,000 floats below the threshold and a log grid,
+  both signs) s 0.97 -> 0.70 eps, c 0.82 -> 1.50 eps: the truncation x^2/24 plus rounding, 1.50 for
+  x < 0 where 1 - x/2 > 1 has ulp eps; Float64 below 7.3e-8: s 0.69, c 1.47 eps. No ESR, ramp, line
+  or Sagan case and no test (other than its own) reaches these lanes (counted, 1001 particles,
+  spin): only lanes on both sides of 1 in one `Vec` (batched k1 in `quadrupole_matrix!`, spin
+  rotations ≥ 2 rad next to tiny ones in `expq`); there the results moved by ≤ 4.5 eps. (2)
+  `c_light(typeof(v[XI]))` in Implicit's `dH_dx` (unnormalized four-potential): Float32 derivatives
+  divided by the Float64 c gave a Float64 rounded into the lanes; now the Float32 c of a scalar
+  particle. `dH_dx` on Float32 lanes is now bitwise the per-lane scalar result (before 2569 of 8000
+  random lanes differed); 40 particles through a uniform E field (8 field strengths) moved in 2
+  cases by ≤ 9.3e-6 relative, within the spread of Implicit's Float32 lanes vs one particle at a
+  time (≤ 1.3e-5 before and after; cause open). No test tracks Implicit in Float32. In
+  `compute_time`, `beta_gamma_to_v` and `radiation_field` the Float64 constants met a `Vec`, which
+  SIMD.jl rounds to the lane type, and RK4 and the `one_half` calls pass scalar types: bitwise
+  unchanged.
 - Float16 particles are tracked one at a time on the CPU, never in SIMD lanes (Dec 15 2026,
   maintainer): SIMDMathFunctions and SIMD.jl have no sinh, atan, sincos, ... for Vecs of Float16, so
   34 of 52 element kinds x spin raised a MethodError with lanes. Methods of these Base functions
@@ -208,7 +218,9 @@ Forms (file: function; why; how a change shows):
 - Float32 spin norm (Dec 14 2026): rounding changes |q|² by a fraction of eps per rotation with
   the same sign every turn, so |q|² − 1 grew linearly (ESR, 101 particles: 3.1e-2 after 1000
   turns, mostly bends). The 5-argument `quat_mul`, which every kernel updating the spin `q` uses
-  (not map.jl's user `q_out`), renormalizes its product in Float32/Float16 and their `Vec`s with
+  (not map.jl's user `q_out`), renormalizes its product in Float32/Float16 and their `Vec`s and
+  Duals (Duals since Dec 15 2026: a `Dual{Float32}` spin drifted like the plain product, 5.3e-5
+  after 1000 turns of a FODO cell, and its values differed from Float32) with
   one Newton step of 1/√n about 1 (`f = (3 − n)/2`, 13 flops, Metal-safe): 1.6e-7 after 1000
   turns; rms |q32 − q64| 6.1e-3 -> 5.0e-3 (the rest is the spin tune of the Float32-rounded
   parameters: 4.1e-3 in Float64 with them). |q|² − 1 is not a bound of 1 eps: f is rounded, so

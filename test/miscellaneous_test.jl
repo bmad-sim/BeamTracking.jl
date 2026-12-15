@@ -194,6 +194,22 @@ import BeamTracking as BT
       end
       T == Float32 ? (@test abs(nrm(q)) < 4*eps(T)) : (@test q === qp)
     end
+    # Duals of Float32, also nested (second derivatives), are renormalized as Float32: their values
+    # are those of Float32 (before, they drifted like the plain product)
+    val(x) = x isa ForwardDiff.Dual ? val(ForwardDiff.value(x)) : x
+    D1 = ForwardDiff.Dual{:a,Float32,1}
+    D2 = ForwardDiff.Dual{:b,D1,1}
+    q132 = BT.expq(Float32.((0, 2e-3, 0)), true)
+    for D in (D1, D2)
+      q1d = map(D, q132)
+      qd = (one(D), zero(D), zero(D), zero(D))
+      q32 = (1f0, 0f0, 0f0, 0f0)
+      for _ in 1:10^4
+        qd = BT.quat_mul(q1d, qd...)
+        q32 = BT.quat_mul(q132, q32...)
+      end
+      @test map(val, qd) === q32
+    end
     ws = [Float32.((1e-3*i, -2e-3, 0.3*(i - 4))) for i in 1:8]
     q1s = [BT.expq(w, true) for w in ws]
     q2s = [BT.quat_mul(q, 0.6f0, 0, 0.8f0, 0) for q in reverse(q1s)]
@@ -216,6 +232,31 @@ import BeamTracking as BT
               species=e)
     for _ in 1:2000; track!(b, bl; notify=false); end
     @test maximum(i -> abs(nrm(b.coords.q[i, :])), 1:2) < 4*eps(Float32)
+    # Tracking with spin: a Dual of Float32 has the values of Float32 (where both run the same
+    # code: not in bends, whose series are for numbers only), a nested Dual those of the
+    # first-order Dual, also in bends, with the same first derivatives: the single precision paths
+    # and the lowering of the parameters to Float32 (not Float64) apply to nested Duals too
+    v0 = Float32[1e-3 2e-4 -1e-3 1e-4 1e-3 1e-4; -2e-3 0 5e-4 -1e-4 0 -2e-4]
+    q0 = Float32[0.6 0.8 0 0; 1 0 0 0]
+    function trk(T, eles)
+      v = T == Float32 ? copy(v0) :
+          [D1(v0[i, k], ForwardDiff.Partials((Float32(k == 1),))) for i in 1:2, k in 1:6]
+      T == D2 && (v = map(x -> D2(x, ForwardDiff.Partials((zero(D1),))), v))
+      bb = Bunch(v, T.(q0); species=e)
+      blb = Beamline(eles; E_ref=18e9, species_ref=e)
+      for _ in 1:50; track!(bb, blb; notify=false); end
+      return bb.coords
+    end
+    straight = [Quadrupole(L=0.5, Kn1=0.4, Ks1=0.05), Sextupole(L=0.2, Kn2=1.2),
+                Solenoid(L=1.0, Ksol=0.3), RFCavity(L=0.5, voltage=1e6, rf_frequency=5e8, phi0=0.3)]
+    c32, c1, c2 = trk(Float32, straight), trk(D1, straight), trk(D2, straight)
+    @test map(val, c1.v) == c32.v && map(val, c1.q) == c32.q
+    @test map(val, c2.v) == c32.v && map(val, c2.q) == c32.q
+    bent = [SBend(L=2.0, angle=pi/20, e1=0.05, e2=0.03), straight...]
+    c1, c2 = trk(D1, bent), trk(D2, bent)
+    @test map(val, c2.v) == map(val, c1.v) && map(val, c2.q) == map(val, c1.q)
+    @test map(x -> ForwardDiff.partials(ForwardDiff.value(x))[1], c2.v) ==
+          map(x -> ForwardDiff.partials(x)[1], c1.v)
   end
 
   # Series of the exact bend (asin_s, sincos_s, sin_s, atan2_s) to within eps over their ranges,

@@ -29,8 +29,8 @@ upright quadrupole): their series share the even and odd parts of their tails.
     # instead of divisions)
     o = one(x)
     y = x*x
-    if ForwardDiff.valtype(eltype(x)) <: Union{Float16,Float32}
-      # single precision (also in Vecs and first-order Duals; decided at compile time): through
+    if base_type(eltype(x)) <: Union{Float16,Float32}
+      # single precision (also in Vecs and Duals of it; decided at compile time): through
       # x^6, the first omitted terms are below 1.2e-11 (2e-4 ulp), of the first derivatives
       # 8.1e-11; the same maximum errors as through x^9 (every Float32 2^-12 <= |x| < 1, and
       # derivatives). Float16 runs through x^3 in s and x^4 in c: o/n! is 0 for n > 8 (n!
@@ -56,7 +56,7 @@ upright quadrupole): their series share the even and odd parts of their tails.
 end
 
 @generated function _sincos_quaternion(x::T) where {T}
-  TS = ForwardDiff.valtype(eltype(T)) # (eltype: the lane type of a SIMD.Vec)
+  TS = base_type(eltype(T)) # (eltype: the lane type of a SIMD.Vec)
   if TS == Float16 || TS == Float32
     threshold = sqrt(24*eps(TS))
   else
@@ -145,9 +145,11 @@ function quat_mul(q1, q20, q2x, q2y, q2z)
   a3, b3, c3, d3 = quat_mul(q1, (q20, q2x, q2y, q2z))
   # Float32/Float16: rounding changes |q|^2 by a fraction of eps per rotation, with the same sign
   # turn after turn (the same rotations), so |q| of a spin would drift linearly with the number of
-  # turns. Renormalize with one Newton step of 1/sqrt(n) about 1 (no sqrt or division). Float64,
-  # TPS and Duals unchanged (the condition is resolved at compile time)
-  if a3 isa Union{Float32,Float16} || (a3 isa SIMD.Vec && eltype(a3) <: Union{Float32,Float16})
+  # turns. Renormalize with one Newton step of 1/sqrt(n) about 1 (no sqrt or division), also for
+  # Vecs and Duals of Float32/Float16 (the values as for Float32; a derivative loses its component
+  # along q, which is zero for a unit quaternion). Float64, its Vecs and Duals, and TPS unchanged
+  # (the condition is resolved at compile time)
+  if base_type(typeof(a3)) <: Union{Float32,Float16}
     f = (3 - (a3*a3 + b3*b3 + c3*c3 + d3*d3))/2
     return (a3*f, b3*f, c3*f, d3*f)
   end
