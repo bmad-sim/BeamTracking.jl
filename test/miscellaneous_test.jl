@@ -133,11 +133,27 @@ import BeamTracking as BT
       @test maximum(x -> maximum(rel.(BT.sincos_quaternion(T(x)), sq(T(x)))), xs) < 2*eps(T)
       # outside the series: the functions
       @test all(x -> BT.sincos_quaternion(T(x)) === BT._sincos_quaternion(T(x)), (1.0, -1.0, 2.5, -30.0))
+      # of x and -x together (0.55 and 0.50 eps; controls: 1/15! as 1/14! fails Float64 by 6e4 eps,
+      # s(-x) with R_e - x*R_o by 2e12 and 4e3 eps)
+      @test maximum(x -> maximum(rel.(BT.sincos_quaternion_pm(T(x)), (sq(T(x))..., sq(-T(x))...))),
+                    filter(x -> abs(T(x)) < 1, xs)) < eps(T)
+      @test all(x -> BT.sincos_quaternion_pm(T(x)) ===
+                     (BT._sincos_quaternion(T(x))..., BT._sincos_quaternion(-T(x))...),
+                (1.0, -2.5, 30.0))
+      # in the lanes of a SIMD vector, as in the tracking kernels (0.44 and 0.22 eps; control: the
+      # sign of x*R_o, 2e13 and 4e4 eps)
+      xv = T.((0.3, -0.999, 1e-5, -0.7))
+      pv = BT.sincos_quaternion_pm(BT.SIMD.Vec(xv))
+      @test all(j -> maximum(rel.(getindex.(pv, j), (sq(xv[j])..., sq(-xv[j])...))) < eps(T), 1:4)
     end
     dsq(x, k) = (h = big(1e-30); (sq(x + h)[k] - sq(x - h)[k])/(2h))
     for k in 1:2
       @test maximum(x -> rel(ForwardDiff.derivative(y -> BT.sincos_quaternion(y)[k], x), dsq(x, k)),
                     filter(x -> abs(x) > 1e-300, xs)) < 1e-14
+      # of -x from sincos_quaternion_pm: -sq'(-x), 2.2e-16 (controls: without the minus the error
+      # is 2; s(-x), c(-x) with R_e - x*R_o 8e-3, 2e-2)
+      @test maximum(x -> rel(ForwardDiff.derivative(y -> BT.sincos_quaternion_pm(y)[k + 2], x),
+                             -dsq(-x, k)), filter(x -> abs(x) > 1e-300, xs)) < 1e-14
     end
   end
 

@@ -95,10 +95,9 @@ s: element length
 
     # From half angles, so that cos - 1 and cosh - 1 stay accurate for short steps (a cosine
     # rounded near 1 is a systematic error in the focusing, the same in every turn).
-    # sincos_quaternion(x) is (sin(√x)/√x, cos(√x)) for either sign of x, so the same formulas
-    # give the x plane (argument arg) and the y plane (-arg) of a focusing or defocusing magnet
-    sinecu4,  cosine4  = sincos_quaternion( arg/4)
-    shinecu4, coshine4 = sincos_quaternion(-arg/4)
+    # sincos_quaternion_pm(x) gives (sin(√x)/√x, cos(√x)) of x and -x: the x plane (argument
+    # arg) and the y plane (-arg) of a focusing or defocusing magnet
+    sinecu4, cosine4, shinecu4, coshine4 = sincos_quaternion_pm(arg/4)
     sx  = sinecu4*cosine4
     sy  = shinecu4*coshine4
     cxm1 = -arg*sinecu4*sinecu4/2
