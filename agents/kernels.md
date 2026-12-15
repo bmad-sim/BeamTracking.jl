@@ -43,6 +43,28 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+- Constants and thresholds of the number type in helpers (`_sincos_quaternion`, `c_light`,
+  `one_half`, `float_type`, `compute_time`, `beta_gamma_to_v`, `radiation_field`) take
+  `ForwardDiff.valtype(eltype(T))`, like the kernels' `valtype(eltype(V))`: `eltype` of a
+  `SIMD.Vec` is its lane type. Until Dec 15 2026 `valtype(T)` was the `Vec` itself, so Float32
+  lanes got Float64 constants. Two results changed. (1) `_sincos_quaternion` (the fallback of
+  `sincos_quaternion`, for a `Vec` with a lane ≥ 1): its lanes in (7.3e-8, sqrt(24 eps) = 1.7e-3]
+  took sin, cos instead of 1 - x/6, 1 - x/2. They are now bitwise the scalar result (before: 1953
+  of 4370 test points differed, by ≤ 1.5 eps); max error vs BigFloat there (200,000 floats below
+  the threshold and a log grid, both signs) s 0.97 -> 0.70 eps, c 0.82 -> 1.50 eps: the truncation
+  x^2/24 plus rounding, 1.50 for x < 0 where 1 - x/2 > 1 has ulp eps; Float64 below 7.3e-8: s 0.69,
+  c 1.47 eps. No ESR, ramp, line or Sagan case and no test (other than its own) reaches these
+  lanes (counted, 1001 particles, spin): only lanes on both sides of 1 in one `Vec` (batched k1 in
+  `quadrupole_matrix!`, spin rotations ≥ 2 rad next to tiny ones in `expq`); there the results
+  moved by ≤ 4.5 eps. (2) `c_light(typeof(v[XI]))` in Implicit's `dH_dx` (unnormalized
+  four-potential): Float32 derivatives divided by the Float64 c gave a Float64 rounded into the
+  lanes; now the Float32 c of a scalar particle. `dH_dx` on Float32 lanes is now bitwise the
+  per-lane scalar result (before 2569 of 8000 random lanes differed); 40 particles through a
+  uniform E field (8 field strengths) moved in 2 cases by ≤ 9.3e-6 relative, within the spread of
+  Implicit's Float32 lanes vs one particle at a time (≤ 1.3e-5 before and after; cause open).
+  No test tracks Implicit in Float32. In `compute_time`, `beta_gamma_to_v` and `radiation_field`
+  the Float64 constants met a `Vec`, which SIMD.jl rounds to the lane type, and RK4 and the
+  `one_half` calls pass scalar types: bitwise unchanged.
 - Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
   (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z subtracted
   rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn); now Lp − L and
