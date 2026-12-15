@@ -38,12 +38,20 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   transforms with small angles; it made exact bends depend on `n_steps` at 1e-12).
 - `TimeDependentParam{F<:TimeFunction}` is parametric, so operations on it build closures of known 
   types and evaluation is type stable (see "Performance rules").
-- Float32/Float16 tracking: `num_lower(T, ::TimeFunction)` rebuilds the closure tree with the 
+- Float32 tracking: `num_lower(T, ::TimeFunction)` rebuilds the closure tree with the 
   captured Float64 numbers (lattice values, species constants) converted to `T` (`lower_captured`; 
   a closure's type parameters are its captured values' types, plus static parameters such as 
   `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+  `Dual{Float32}` lowers like Float32 (values bitwise those of Float32; before Dec 15 2026 it was
+  not lowered and errored). Float16 errors for any time function: c is above floatmax(Float16),
+  1 m of flight (3e-9 s) below its smallest subnormal (before, strengths errored about ramping
+  because Beamlines' Float32 defaults stayed Float32, and the per-particle ramp gave NaN; with
+  them lowered, Kn1 = -0.2 + 1e5*Time() evaluated to Inf and the quadrupole did nothing). Not
+  caught: a ramp without `ramp_update_each_particle` is evaluated in the ext at the Bunch's
+  `t_ref`: a Float16 `t_ref` given by the user is wrong (from 0, an element shorter than ~9 m
+  adds nothing to it); the default Float64 `t_ref` is right.
 - Reference time of Float32/Float16 coordinates (Dec 14 2026): the `Bunch` default is `t_ref = 0.0`
   for every coordinate type (it was `Float32`), so `t_ref` and `s` (its type) are summed in Float64,
   bitwise those of a Float64 Bunch, and only the kernels get them lowered (no Float64 in the
