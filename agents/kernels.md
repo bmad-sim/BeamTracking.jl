@@ -57,6 +57,27 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
   ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
   +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- Divisions in the bend and its edges (Dec 15 2026; on GPUs Float64 arithmetic bounds these
+  kernels, ~2.2 us per division per 1e6 particles per element on an A100): one reciprocal per
+  denominator used several times (`inv(x)`: for Duals one division less than `1/x`, otherwise the
+  same code). Per particle (Float64): `exact_bend!` 17 -> 13 (1/pt for gp, dgp, y, z; 1/gp_safe),
+  a bend edge with a face 34 -> 16 (1/ps in `polar_Y!`, the wedge, Forest's edge), a quadrupole
+  edge 11 -> 5 (1/delta, one 1/rel_p in z, the integer ratios of `multipole_edge!` as scalars).
+  Not every division: a reciprocal that is about the same in every bend (1/pt of a particle;
+  1/((nasty_sqrt + cplus)*(1 + cos_theta)), about 1/4; 1/sinc_thetap) rounds the same way each
+  time and its error adds up, so px/pt, xi1, dxi1 and the divisions by sinc_thetap stay (shared:
+  Float32 ESR 2 turns rms px +23%, x +35%; a ring of 100 identical bends with faces, 300 turns:
+  y, py +5-8%); so does x in `polar_Y!` (as x*ps/(c*ps - s*px): that ring x +7-16%, px +14-34%).
+  **Check such changes on a ring of identical bends with faces over hundreds of turns**: ESR has
+  faces on few bends, and per kernel against BigFloat they do not show. Not bitwise: Float64 ESR
+  at 0.1x amplitude <= 5e-16 after 2 turns, 1.1e-14 after 100; per kernel against BigFloat medians
+  -0.04 to +0.10 eps, 90th percentiles -0.17 to +0.21 eps, the maxima (cancellation outliers)
+  change both ways; the Float32 error per particle (against Float64; ESR, 10 turns, 4 seeds)
+  median -9 to +3%, 90th percentile -9 to +5% (a single changed rounding moves them by ~10%
+  either way); the ring above (3 variants): x, px within 0.4%, y, py 1-5% smaller. Instructions
+  (aarch64): `exact_bend!` +0.5 to +1.7% (4-5 `fdiv` for 6-7 `fmul`), whole edges +0.1 to +1%;
+  inferred code of the SciBmad workload -72 kB. TPS: one inversion instead of several divisions
+  (+3% allocations).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,

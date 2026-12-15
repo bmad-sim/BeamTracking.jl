@@ -273,6 +273,31 @@
           1e-7 # (control: false)
   end
 
+  @testset "Face and wedge without field" begin
+    # Without field the face (polar_Y!) and its wedge (exact_wedge!) take the particle to the
+    # plane of the face and back: the identity to rounding, orbit and spin, at both ends, in
+    # Float64 and Float32 (control: a field of 0.1 in the wedge)
+    vf = 1e-2 .* sin.(reshape(1:600, 100, 6))
+    vf[:, 6] .*= 10
+    for T in (Float64, Float32), e1 in (0.05, -0.4), sgn in (1, -1), k in (nothing, 0.1)
+      v = T.(vf)
+      q = repeat(T[1 0 0 0], size(v, 1))
+      c = Bunch(v, q).coords
+      for i in 1:size(v, 1)
+        BeamTracking.fringe!(i, c, T(a), T(tilde_m), 1/sqrt(1 + T(tilde_m)^2), T(e1),
+                             (sin(T(e1)), cos(T(e1))), nothing, isnothing(k) ? k : T(k), nothing,
+                             SA[1], SA[zero(T)], SA[zero(T)], false, -1, Val(sgn))
+      end
+      err = maximum(abs.(v - T.(vf)) ./ maximum(abs.(T.(vf)); dims=1))/eps(T)
+      errq = maximum(abs.(q - repeat(T[1 0 0 0], size(v, 1))))/eps(T)
+      if isnothing(k)
+        @test err < 16 && errq < 4
+      else
+        @test err > 1000
+      end
+    end
+  end
+
   @testset "Symplectic edges in extreme geometries" begin
     # Every edge map is exactly symplectic: a magnet with strong multipoles of every order, both
     # dipoles (with both models), large and different face angles, a rolled body frame and a
