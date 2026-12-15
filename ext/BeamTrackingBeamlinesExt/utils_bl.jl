@@ -385,3 +385,28 @@ function drift_params(species::Species, p_over_q_ref)
   return tilde_m, gamsqr_0, beta_0
 end
 
+# The order 2 integrator takes steps of ds_step: the quantities of the exact bend that depend only
+# on its step (BeamTracking.exact_bend_constants, the last of bkb_multipole!'s params) are computed
+# once here for every particle, in the coordinates' type as the kernel would. Other integrators
+# (substeps of other lengths), and parameters evaluated per particle or at the call (BatchParam,
+# TimeDependentParam, PreParameter), keep nothing: the kernel computes them per particle. Not
+# inlined: its code would be stored again in universal! of every bend. Its result is not inferred
+# (push is called dynamically anyway): inferring push for these calls in universal! stored ~2000
+# more code instances in the SciBmad image on Julia 1.13 (+2.0-2.9 MB)
+with_bend_constants(kcall, bunch) = kcall
+@noinline function with_bend_constants(
+  kcall::BeamTracking.KernelCall{typeof(BeamTracking.order_two_integrator!),
+                                 <:Tuple{typeof(BeamTracking.bkb_multipole!),Vararg}},
+  bunch
+)
+  ker, params, photon_params, ds_step, n_steps, opt_scheme, L = kcall.args
+  radiation_params, tilde_m, beta_0, a, g, w, w_inv, k0, mm, kn, ks = params  # (the last: nothing)
+  g isa Number && ds_step isa Number || return kcall
+  T = eltype(bunch.coords.v)
+  gT = BeamTracking.num_lower(T, g)
+  ds_stepT = BeamTracking.num_lower(T, ds_step)
+  bc = BeamTracking.exact_bend_constants(gT*ds_stepT, gT, ds_stepT)
+  args = (ker, (radiation_params, tilde_m, beta_0, a, g, w, w_inv, k0, mm, kn, ks, bc),
+          photon_params, ds_step, n_steps, opt_scheme, L)
+  return Base.inferencebarrier(BeamTracking.KernelCall(kcall.kernel, args))
+end

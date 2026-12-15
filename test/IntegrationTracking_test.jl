@@ -60,7 +60,7 @@
       mc2 = T(massof(Species("electron")))
       tilde_m = mc2/p0c
       beta_0 = 1/sqrt(1 + tilde_m^2)
-      params = (nothing, tilde_m, beta_0, a, T(0), w, w_inv, Kn0, mm, kn, ks)
+      params = (nothing, tilde_m, beta_0, a, T(0), w, w_inv, Kn0, mm, kn, ks, nothing)
       ker = BeamTracking.bkb_multipole!
       n_steps = 10
       ds_step = T(0.2)

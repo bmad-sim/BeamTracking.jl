@@ -87,6 +87,12 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
     +35%. Rebuilding only the calls that hold a `PreParameter` in `process_preparameters`
     (another -5.3 MB): `prepare` -8%, plain `track!` -3%, but `find_closed_orbit` +2-3%, and in
     9 of 72 `run!` signatures the chain is then copied by a `memcpy` call: left out.
+  - New kernel argument types reach inference through the dynamic `push(kc::Any, kcall)` calls of
+    `universal!` (Dec 15 2026, the exact bend's constants, `kernels.md`): on Julia 1.13 that stored
+    ~2000 more code instances (+2.0-2.9 MB: `push` inferred with an unknown chain, `num_lower` and
+    `map` over abstract types, GPUCompiler/LLVM), on 1.10 nothing; behind `Base.inferencebarrier`
+    (the call was dynamic already) neither image changed. Check new types on both versions, with
+    instance counts per method (PkgCacheInspector; v1.3 for 1.13), not only stored bytes.
 - `run!` reads the coordinates with `getfield(bunch, :coords)`: through `Bunch`'s `getproperty` 
   (not constant-folded there) the `Coords`, with the callbacks in it, were boxed for every chain, 
   one allocation per element (6,276 per ESR turn; removing it made the prepared `track!` of one 

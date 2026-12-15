@@ -19,9 +19,11 @@ Arguments
 - 'mm'       -- order of multipoles
 - 'kn'       -- normal multipole strengths 
 - 'ks'       -- skew multipole strengths 
+- 'bc'       -- `exact_bend_constants(g*L, g, L)` computed once per element, or nothing
 - 'L'        -- length
 """
-@makekernel fastgtpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m, beta_0, a, g, w, w_inv, k0, mm, kn, ks, L)
+@makekernel fastgtpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m,
+                                                   beta_0, a, g, w, w_inv, k0, mm, kn, ks, bc, L)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
   knl = map(k -> k*L/2, kn)
@@ -52,7 +54,9 @@ Arguments
     multipole_kick!(i, coords, mm, knl, ksl, 1)
   end
 
-  exact_bend!(i, coords, g*L, g, k0, tilde_m, beta_0, a, L)
+  theta = g*L
+  exact_bend!(i, coords, theta, g, k0, tilde_m, beta_0, a, L,
+              isnothing(bc) ? @inline(exact_bend_constants(theta, g, L)) : bc)
 
   if other_multipoles
     multipole_kick!(i, coords, mm, knl, ksl, 1)
@@ -72,7 +76,34 @@ Arguments
 end 
 
 """
-    exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0, a, L)
+    exact_bend_constants(theta, g, L)
+
+The quantities of `exact_bend!` that depend only on the step (`theta = g*L`), the same for every
+particle: computed once per element by the Beamlines extension (with the order 2 integrator and
+parameters that are numbers), in the coordinates' type, so that they are the same as those
+computed by each particle. Where each particle computes them it is inlined at the call (out of
+line, the call returning them through memory made an order 4 bend ~10% slower on the CPU).
+"""
+function exact_bend_constants(theta, g, L)
+  @FastGTPSA begin
+    sinc_theta = sincu(theta)
+    cosc_theta = one_cos_norm(theta)
+    sin_theta = theta*sinc_theta
+    cos_theta = 1 - theta*theta*cosc_theta
+    sgn = sign(L)
+    Ls = L*sinc_theta
+    alpha0 = Ls*(2*sin_theta - g*Ls)
+    xi0 = L*L*g*cosc_theta
+    one_sinc_half_theta = one_sincu(theta/2)
+    chord0 = sgn*L*(1 - one_sinc_half_theta)
+    sin_t4, cos_t4 = sincos_s(theta/4)
+  end
+  return sinc_theta, sin_theta, cos_theta, sgn, Ls, alpha0, xi0, one_sinc_half_theta, chord0,
+         sin_t4, cos_t4
+end
+
+"""
+    exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0, a, L[, bc])
 
 Tracks a particle through a sector bend via exact tracking.
 
@@ -84,8 +115,10 @@ Tracks a particle through a sector bend via exact tracking.
 - 'beta_0'   -- p0c/E0
 - 'a'        -- anomalous gyromagnetic ratio
 - 'L'        -- length
+- 'bc'       -- `exact_bend_constants(theta, g, L)`
 """
-@makekernel fastgtpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0, a, L)
+@makekernel fastgtpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0,
+                                                a, L, bc=@inline(exact_bend_constants(theta, g, L)))
   v = coords.v
   px_0 = v[i,PXI]
   py_0 = v[i,PYI]
@@ -114,11 +147,8 @@ Tracks a particle through a sector bend via exact tracking.
   gp = Kn0 / pt
   h = 1 + g*v[i,XI] 
   splus, cplus = sincos_s(phi1)
-  sinc_theta = sincu(theta)
-  cosc_theta = one_cos_norm(theta)
-  sin_theta = theta*sinc_theta
-  cos_theta = 1 - theta*theta*cosc_theta
-  sgn = sign(L)
+  sinc_theta, sin_theta, cos_theta, sgn, Ls, alpha0, xi0, one_sinc_half_theta, chord0, sin_t4,
+    cos_t4 = bc
   alpha_helper = h*L*sinc_theta
   alpha = alpha_helper*(2*splus - gp*alpha_helper)
 
@@ -148,11 +178,8 @@ Tracks a particle through a sector bend via exact tracking.
   dsplus = cos_theta*arg_s - sin_theta*one_cos_asin
   dcplus = -sin_theta*arg_s - cos_theta*one_cos_asin
   dgp = (Kn0 - g + g*(py_0*py_0 - v[i,PZI]*(2 + v[i,PZI]))/(1 + pt))/pt
-  Ls = L*sinc_theta
-  alpha0 = Ls*(2*sin_theta - g*Ls)
   dalpha = 2*Ls*(dsplus + g*v[i,XI]*splus) - Ls*Ls*(dgp*h*h + g*g*v[i,XI]*(1 + h))
   dcond = dcplus*(cplus + cos_theta) + dgp*alpha + g*dalpha
-  xi0 = L*L*g*cosc_theta
   dsqrt = dcond/(nasty_sqrt + 1)
   dxi1 = (dalpha*(1 + cos_theta) - alpha0*(dsqrt + dcplus))/((nasty_sqrt + cplus)*(1 + cos_theta))
   dxi2 = (dsqrt - dcplus - dgp*xi0)/gp_safe
@@ -175,8 +202,6 @@ Tracks a particle through a sector bend via exact tracking.
   # Lp - L = (sgn*(chord - chord0) + L*(sincu(theta/2) - sincu(thetap/2)))/sincu(thetap/2), and
   # b0E^2 - pt^2 = py^2 - pz*(2 + pz)/gamma_0^2, 1/gamma_0^2 = tilde_m^2*beta_0^2.
   # At L = 0 chord, chord0 and the numerator of dchord are 0, and 1 - sgn*sgn = 1
-  one_sinc_half_theta = one_sincu(theta/2)
-  chord0 = sgn*L*(1 - one_sinc_half_theta)
   dchord = (v[i,XI]*sin_theta*(2*Ls + v[i,XI]*sin_theta) + dxi*(xi + xi0))/
            (chord + chord0 + (1 - sgn*sgn))
   # sincu(a) - sincu(b), a = theta/2, b = thetap/2 = a + d, without the cancellation of its terms
@@ -187,7 +212,6 @@ Tracks a particle through a sector bend via exact tracking.
   b = thetap/2
   good_b = (abs(d) < abs(b))
   sin_d4, cos_d4 = sincos_s(d/4)
-  sin_t4, cos_t4 = sincos_s(theta/4)
   sin_c2 = sin_t4*cos_d4 + cos_t4*sin_d4
   one_sinc_d2 = one_sincu(d/2)
   dsinc = d/vifelse(good_b, b, one(b))*(one_sinc_d2 - one_sinc_half_theta +

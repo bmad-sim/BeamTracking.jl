@@ -902,6 +902,24 @@ zf_mn4  = [ 0., 3.140908277834687e-8, -3.1503450227072763e-8, 3.140908186274627e
                            (0.0, g, k0, m, beta_0, nothing, 0.0)))
       @test v == v0
     end
+
+    # The quantities of the step passed as bc (computed once per element by the Beamlines
+    # extension) track bitwise like those of each particle, with SIMD lanes and the remainder;
+    # those of a step one ulp longer, or of another step (an order 4 substep), do not
+    vb = 1e-3 .* sin.(reshape(1:300, 50, 6))
+    bends = ((0.05, 0.051, 2.0), (1.2, 1.25, 1.0), (0.0, 0.02, 1.0), (-2.0, -1.9, 0.5),
+             (0.02, 0.02, -0.7))
+    for T in (Float64, Float32), (g, k0, L) in bends
+      g, k0, L = T(g), T(k0), T(L)
+      track_bc(bc...) = (w = T.(vb); BeamTracking.launch!(Bunch(w).coords, make_kernel_call(
+        BeamTracking.exact_bend!, (g*L, g, k0, T(m), T(beta_0), nothing, L, bc...))); w)
+      w0 = track_bc()  # (computed by each particle)
+      @test isequal(track_bc(BeamTracking.exact_bend_constants(g*L, g, L)), w0)
+      Ln = nextfloat(L)
+      @test !isequal(track_bc(BeamTracking.exact_bend_constants(g*Ln, g, Ln)), w0)
+      L4 = T(0.4144907717943757)*L
+      @test maximum(abs, track_bc(BeamTracking.exact_bend_constants(g*L4, g, L4)) - w0) > 1e-4
+    end
   end
 
 

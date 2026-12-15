@@ -88,8 +88,10 @@
     g = ele.bendparams.g_ref
     if isnothing(ele.bmultipoleparams)
       # Bend with no field
-      params = (nothing, tilde_m, beta_0, a, g, nothing, nothing, 0, SA[0], SA[0], SA[0])
-      return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, nothing, tm, ele.universalparams))
+      params = (nothing, tilde_m, beta_0, a, g, nothing, nothing, 0, SA[0], SA[0], SA[0], nothing)
+      kcall = integration_launcher(BeamTracking.bkb_multipole!, params, nothing, tm,
+                                   ele.universalparams)
+      return push(kc, with_bend_constants(kcall, bunch))
     end
     # Dipole + BendParams
     mm = ele.bmultipoleparams.order
@@ -97,9 +99,11 @@
     kn, ks = strengths(ele)
     no_skew_dipole(ele.bmultipoleparams, ks) || error("Exact is not currently compatible in an element with both BendParams and a skew dipole multipole")
     Kn0 = kn[1]
-    params = (radiation_params, tilde_m, beta_0, a, g, nothing, nothing, Kn0, mm, kn, ks)
+    params = (radiation_params, tilde_m, beta_0, a, g, nothing, nothing, Kn0, mm, kn, ks, nothing)
     photon_params = fluctuations ? (get_backend(bunch.coords.v), q, mc2, E_ref, g, nothing, nothing, mm, kn, ks) : nothing
-    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm, ele.universalparams))
+    kcall = integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm,
+                                 ele.universalparams)
+    return push(kc, with_bend_constants(kcall, bunch))
   end
 
   mm = ele.bmultipoleparams.order
@@ -117,8 +121,11 @@
     tilt0 = atan(ks[1], kn[1])
     w = exactly_zero(tilt0) ? nothing : rot_quaternion(0, 0, tilt0)
     w_inv = exactly_zero(tilt0) ? nothing : inv_rot_quaternion(0, 0, tilt0)
-    params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, SA[Kn0], SA[zero(Kn0)])
-    return push(kc, integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm, ele.universalparams))
+    params = (radiation_params, tilde_m, beta_0, a, 0, w, w_inv, Kn0, mm, SA[Kn0], SA[zero(Kn0)],
+              nothing)
+    kcall = integration_launcher(BeamTracking.bkb_multipole!, params, photon_params, tm,
+                                 ele.universalparams)
+    return push(kc, with_bend_constants(kcall, bunch))
   else
     error("Exact only supports a pure solenoid or pure dipole in a nonzero length element. Try DriftKick or MatrixKick instead")
   end

@@ -57,6 +57,41 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
   ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
   +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- **Exact bend: quantities of the step once per element** (Dec 15 2026). `exact_bend!` takes
+  `bc = exact_bend_constants(theta, g, L)` (sincu, sin, cos of theta, sign(L), Ls, alpha0, xi0,
+  one_sincu(theta/2), chord0, sincos_s(theta/4); default: computed by each particle); the last of
+  `bkb_multipole!`'s params is `bc` or `nothing` (then the kernel computes them). The
+  builders attach them only to the order 2 integrator's call (`with_bend_constants`, `utils_bl.jl`:
+  its step is `ds_step`; the substeps of order 4+ have other lengths), computed from the call's
+  lowered `g` and `ds_step` in the coordinates' type, only when both are `Number`s (`BatchParam`,
+  `TimeDependentParam`, `PreParameter`: `nothing`). The same expression in the same type gives the
+  same bits: CPU tracking is bitwise (suite of 235 cases: all but two; ESR 100 turns). The two:
+  KernelAbstractions (CPU backend) Float32 with |theta| ≥ 0.1, where the same expression compiled in
+  a KA kernel differs from the host's by 1 ulp (v 2.1e-7, spin 4.8e-7); on Metal ESR is bitwise,
+  strong bends agree better with the CPU (max 1.27e-7 -> 9.7e-8). Per bend kernel instance with bc
+  (aarch64): −19 scalar FP instructions (−10% of the scalar path's, i.e. per GPU thread) and −4
+  calls (sin/sincos branches); `integrate_steps!` of a bend V8 F64 −1.9%, V16 F32 −1.2%, V2/V4
+  −5.5%, scalar −4.4% instructions. Without bc (order 4+, radiation, multipoles, batched or time
+  dependent g) the helper is inlined at the call (`@inline` at the call site, not in
+  `with_bend_constants`). Out of line, each particle's call returned the 11 values through memory:
+  an order 4 bend with Kn1 ~10% slower (rough, 4096 particles). Inlined, instructions vs before
+  +0.4-1.4% (V8 F64 1619/1612, scalar 649/643; time within noise), batched or time dependent g
+  +5-12% (all 11 computed before the body, live across its calls; time +4-7%, rough). Computing
+  each where first needed, as before, is as fast as before, but compiles `exact_bend!` separately
+  for `nothing` and bc: +10 instances, +2 MB stored IR, SciBmad image +1 MB on 1.10. SciBmad image:
+  BeamTracking's stored IR −153 KB and the extension's +60 KB on 1.10, the files within the spread
+  of baseline builds (1.10: 409.94 MB, three baselines span 409.51-409.92; 1.13: 286.71 MB vs
+  286.69-286.75). Image size pitfalls found on the way (measured with PkgCacheInspector
+  per method): the constants in a second params tuple through `integration_launcher`, or as a
+  `Union` decided by the order (dynamic `make_kernel_call`): +1.6 MB on 1.10 (`exact_bend!` compiled
+  twice where an order 4 radiation bend and an order 2 bend had shared it; `integration_launcher`
+  once per coordinate type); a new kernel call type reaching the dynamic `push(kc::Any, kcall)` in
+  `universal!`: +2.0-2.9 MB on 1.13 only (~2000 more code instances: inference of the call with an
+  unknown chain, `num_lower` and `map` over abstract types, GPUCompiler/LLVM), so the helper's
+  result is behind `Base.inferencebarrier` (push was dynamic already: same allocations). Not
+  hoisted: tilde_m²·beta_0² (`pz*(2 + pz)*tilde_m*tilde_m*beta_0*beta_0` is evaluated left to right:
+  a hoisted product is not bitwise). Plain `track!` computes them per element and call (+6% bytes
+  allocated, same count; one ESR particle ~1-2% slower, rough); prepared tracking unchanged.
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
