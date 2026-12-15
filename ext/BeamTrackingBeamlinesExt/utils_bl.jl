@@ -336,7 +336,8 @@ end
 #---------------------------------------------------------------------------------------------------
 
 function rf_phi0_calc(rfparams, species)
-  dphi = chargeof(species) > 0 ? 0 : pi
+  # (a Float64: an Irrational can't be added to the SIMD.Vec times of a time dependent phi0)
+  dphi = chargeof(species) > 0 ? 0 : Float64(pi)
 
   if rfparams.zero_phase == PhaseRef.BelowTransition
     return rfparams.phi0 - pi/2 + dphi

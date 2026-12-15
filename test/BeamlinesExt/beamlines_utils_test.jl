@@ -133,3 +133,44 @@ end
     @test dpz[3][2] > 1e-5
   end
 end
+
+@testset "RF phase in Float32" begin
+  # The constant RF phase enters cavity_kick! by its sine and cosine, computed in Float64, so in
+  # Float32 the energy kick near a zero crossing is accurate to its rounding also with a phase
+  # offset (pi: the other zero crossing, 2pi: the same machine as 0). The errors below are
+  # 3.2 and 1.5 eps32*max|dpz| (1.5 with phi0 = 0); with sincos(omega*(phi0/omega + t)) in Float32
+  # (before Dec 2026) they were 62 and 112 (the error grew as eps32*phi0)
+  e = Species("electron")
+  zs = [1e-5, -3e-5, 1e-4, -2e-4, 5e-4, -1e-3, 2e-3, 3.3e-4, -7.7e-4]
+  for tm in (DriftKick(), SolenoidKick()), phi0 in (pi, 2pi)
+    bl = Beamline([RFCavity(L=4.0, voltage=3.3e6, rf_frequency=5.9e8, phi0=phi0,
+                            zero_phase=PhaseRef.AboveTransition, tracking_method=tm)];
+                  E_ref=18e9, species_ref=e)
+    pz64, pz32 = map((Float64, Float32)) do T
+      v = zeros(T, length(zs), 6)
+      v[:, 5] .= zs
+      b = Bunch(v; species=e, p_over_q_ref=bl.p_over_q_ref)
+      track!(b, bl)
+      b.coords.v[:, 6]
+    end
+    @test maximum(abs.(pz32 .- pz64)) < 8*eps(Float32)*maximum(abs.(pz64))
+  end
+end
+
+@testset "Time dependent RF phase" begin
+  # A time dependent phi0 = 0.3 + 0*t tracks as phi0 = 0.3, with SIMD and a negative species_ref
+  # (rf_phi0_calc added an Irrational pi, which the SIMD.Vec times could not take: MethodError
+  # before Dec 2026). Not bitwise: the sine and cosine of the phase are then those of SIMD.Vec,
+  # which can differ from Base's in the last bit
+  e = Species("electron")
+  v = [1e-3 0 -1e-3 0 1e-3 0; -1e-3 1e-4 0 0 -2e-3 1e-4; 0 0 0 0 5e-4 0; 2e-4 0 0 1e-5 1e-4 0]
+  for tm in (DriftKick(), SolenoidKick())
+    bl(phi0) = Beamline([RFCavity(L=0.5, voltage=2e6, rf_frequency=5e8, phi0=phi0,
+                                  tracking_method=tm)]; E_ref=1e9, species_ref=e)
+    b0 = Bunch(copy(v); species=e, p_over_q_ref=bl(0.3).p_over_q_ref)
+    track!(b0, bl(0.3); use_explicit_SIMD=true)
+    b = Bunch(copy(v); species=e, p_over_q_ref=bl(0.3).p_over_q_ref)
+    track!(b, bl(0.3 + 0*Time()); use_explicit_SIMD=true)
+    @test b.coords.v ≈ b0.coords.v rtol=4eps()
+  end
+end

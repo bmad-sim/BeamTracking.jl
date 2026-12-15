@@ -143,7 +143,8 @@ and prepared tracking: `agents/kernels.md`.
     measure z against the Bunch reference particle; at the end of each element (slice) 
     `reference_time_shift!` re-references z to the design clock.
   - **RF slip:** in a cavity the Bunch reference drifts from the design particle by `s*slip`, 
-    `slip = 1/v_bunch - 1/v_design` (0 for the same species); `cavity!` uses `t_ref + (s + L/2)*slip`.
+    `slip = 1/v_bunch - 1/v_design` (0 for the same species); `cavity!` adds 
+    `omega*(s + L/2)*slip` to the phase.
   - SaganCavity: the Bunch reference changes by the same rigidity `dp_over_q_ref` as the design 
     particle (its own `dE_ref`); the kernels add the slip per drift from the design momenta passed 
     as `design_params = (mass_d, P0c_d, dE_d)` (`nothing` for the same species). Its `universal!` 
@@ -156,10 +157,14 @@ and prepared tracking: `agents/kernels.md`.
 
 - Every cavity method gives the energy gain `qV cos(rf_phi0_calc + omega*dt)`, `dt` the arrival time 
   after the reference particle (z < 0 is late): SaganCavity `cos(omega*(t_phi0 + dt))` with 
-  `t_phi0 = rf_phi0_calc/omega`, `cavity_kick!` `sin(omega*(t_ref + dt))` with `t_ref` as above 
-  (`-3pi/2` rather than `+pi/2` keeps `omega*t_ref` exactly 0 or -pi at the zero crossings with 
-  `phi0 = 0`, as before). `rf_phi0_calc` adds `pi` for a negative `species_ref` and the 
-  `zero_phase` offset: `Accelerating` 0, `AboveTransition` +pi/2, `BelowTransition` -pi/2.
+  `t_phi0 = rf_phi0_calc/omega`, `cavity_kick!` `sin(phi0 + omega*dt)` with 
+  `phi0 = rf_phi0_calc - 3pi/2` (`-3pi/2` rather than `+pi/2` makes `phi0` exactly 0 for 
+  `AboveTransition`, `rfparams.phi0 = 0` and a negative `species_ref`, so ESR tracks as before; 
+  the other zero crossings give -pi or -2pi), whose sine and cosine the builder computes in 
+  Float64 (a time dependent `phi0`: per particle, in the coordinates' type); the kernel adds 
+  `omega*dt` by the angle sum formulas (Float32 accuracy: `agents/kernels.md`). 
+  `rf_phi0_calc` adds `pi` (a Float64) for a negative `species_ref` and the `zero_phase` offset: 
+  `Accelerating` 0, `AboveTransition` +pi/2, `BelowTransition` -pi/2.
 - Physics check of the names (Beamlines' `PhaseRef` docstring): above transition a late particle 
   must lose energy. ESR (`AboveTransition`, above transition) has a stable one-turn longitudinal 
   map (trace 1.902) with both SolenoidKick and SaganCavity; with the zero crossings swapped it is 

@@ -27,9 +27,13 @@
 
   if !isnothing(ele.rfparams)
     omega = rf_omega_calc(ele.rfparams, ele.beamlineparams, ele.ref)
-    # The kick is sin(omega*(t_ref + dt)) = cos(rf_phi0_calc + omega*dt), dt the arrival time after the 
-    # reference particle, as in SaganCavity (-3pi/2 = pi/2 mod 2pi keeps the phase small for the zero crossings)
-    t_ref = (rf_phi0_calc(ele.rfparams, ele.ref.species_ref) - 3pi/2)/omega
+    # The kick is sin(phi0 + omega*dt) = cos(rf_phi0_calc + omega*dt), dt the arrival time after
+    # the reference particle, as in SaganCavity (-3pi/2 = pi/2 mod 2pi makes phi0 exactly 0 for
+    # AboveTransition, rfparams.phi0 = 0 and a negative species_ref, e.g. ESR, whose results so
+    # stayed bitwise; the other zero crossings give -pi or -2pi). Its sine and cosine are computed
+    # here, in Float64 also for Float32 coordinates, unless phi0 is time dependent (cavity_kick!)
+    phi0 = rf_phi0_calc(ele.rfparams, ele.ref.species_ref) - 3pi/2
+    sin_phi0, cos_phi0 = sin(phi0), cos(phi0)
     # RF phase is locked to the reference species: slip is the extra time per length the Bunch 
     # reference particle takes over the reference species particle (0 if same species)
     slip = 1/R_to_v(bunch.species, p_over_q_ref) - 1/R_to_v(ele.ref.species_ref, ele.ref.field_scale*p_over_q_ref)
@@ -38,7 +42,8 @@
 
   if isnothing(ele.bmultipoleparams)
     # Cavity with no BMultipoles
-    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, SA[], SA[], SA[])
+    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, sin_phi0, cos_phi0, slip,
+              E0_normalized, nothing, SA[], SA[], SA[])
     return push(kc, integration_launcher(BeamTracking.cavity!, params, nothing, tm, ele.universalparams))
   end
 
@@ -54,7 +59,8 @@
     return push(kc, integration_launcher(BeamTracking.dkd_multipole!, params, photon_params, tm, ele.universalparams))
   else
     # Cavity with BMultipoles
-    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, t_ref, slip, E0_normalized, nothing, mm, kn, ks)
+    params = (radiation_params, beta_0, gamsqr_0, tilde_m, a, omega, sin_phi0, cos_phi0, slip,
+              E0_normalized, nothing, mm, kn, ks)
     return push(kc, integration_launcher(BeamTracking.cavity!, params, photon_params, tm, ele.universalparams))
   end
 end

@@ -26,8 +26,9 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
 - Field kernels that depend on `s` take the element-relative offset: `rk4_kernel!(…, s0=0)` and 
   `implicit_integrator!(…, s0, L)`; their field time (`t = (s/beta_0 - z…)/c`) is computed from 
   that `s`, so it is element-local.
-- `compute_time`: `t = -z/v + t_ref`. `cavity_kick!` takes the phase relative to the reference 
-  particle at the kick (`t = t_ref - τ/c` after `bmad_to_mad!`).
+- `compute_time`: `t = -z/v + t_ref`. `cavity_kick!` takes the sine and cosine of the constant
+  phase and the arrival time relative to the reference species particle at the kick 
+  (`t = t_ref - τ/c` after `bmad_to_mad!`; `t_ref` is the slip, 0 for the same species).
 - `reference_momentum_shift!`/`reference_time_shift!` use `muladd` (never a local `fma` that 
   shadows `Base.fma`).
 - `sincu`/`sinhcu` (`src/utils/math_simd.jl`): Taylor series through `x^8` for `|x| < 0.1`, 
@@ -57,6 +58,24 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
   ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
   +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- RF phase in Float32 (Dec 15 2026): `cavity_kick!`/`omega_cavity` evaluated
+  `sincos(omega*(t_ref + t))` with `t_ref = phi0/omega`, an absolute error of ~eps32·|phi0|. Now
+  the builder passes `sin(phi0)`, `cos(phi0)` (Float64, lowered) and the kernel adds the small
+  `omega*t` by the angle sum formulas. One ESR cavity at 18 GeV, 200 particles |z| < 2 mm, Float32
+  pz error vs Float64 in eps32·max|dpz| (rms/max): phi0 = 0 1.0/3.7 (bitwise unchanged); pi
+  31/74 -> 1.0/3.3; 2pi 65/143 -> 1.0/3.7; 10pi 800/1471 -> 1.0/3.7. ESR with all phi0 = 2pi (the
+  same machine), Float32 - Float64 pz after 1 turn 1.1e-9 -> 1.0e-10 (= phi0 = 0), also on Metal.
+  Float64 moves towards BigFloat (one cavity, pz error 5.3e-20 -> 8.2e-22 at phi0 = pi); ESR at
+  phi0 = 0 (`rf_phi0_calc - 3pi/2` exactly 0) tracks and `twiss`es (order 2) bitwise. The slip
+  term (another species) stays in the small angle, its Float32 error unchanged (a proton through
+  a 1 GeV electron line: 1.4e-7). A time dependent `phi0` with a negative `species_ref` failed
+  with SIMD (`rf_phi0_calc` added an `Irrational` pi, which a `SIMD.Vec` can't take): now a
+  Float64. A time dependent `phi0` (its sine and cosine closures) is evaluated per particle in the
+  coordinates' type, so in Float32 it keeps an error ~eps32·|phi0| (the cavity above, e+, 9
+  particles, max: `2pi + 0*Time()` 113, before 196; static `2pi` 1.5, before 62). Cost
+  (indicative, shared machine, one cavity, 10^4 particles): static phi0 +1-2% Float64, +2-3%
+  Float32; time dependent +2-3% / +3%. SaganCavity: the same `cos(omega*(t_phi0 + t))` form,
+  not changed.
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
