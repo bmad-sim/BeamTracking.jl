@@ -85,6 +85,11 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   No test tracks Implicit in Float32. In `compute_time`, `beta_gamma_to_v` and `radiation_field`
   the Float64 constants met a `Vec`, which SIMD.jl rounds to the lane type, and RK4 and the
   `one_half` calls pass scalar types: bitwise unchanged.
+- Float16 particles are tracked one at a time on the CPU, never in SIMD lanes (Dec 15 2026,
+  maintainer): SIMDMathFunctions and SIMD.jl have no sinh, atan, sincos, ... for Vecs of Float16, so
+  34 of 52 element kinds x spin raised a MethodError with lanes. Methods of these Base functions
+  for `SIMD.Vec{N,Float16}` (lane by lane) were rejected: type piracy for a type without physics
+  use (eps 9.8e-4 per element; c, and γ0² of electrons above ~130 MeV, overflow Float16).
 - Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
   (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z subtracted
   rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn); now Lp − L and

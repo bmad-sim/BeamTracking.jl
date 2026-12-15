@@ -148,10 +148,12 @@ import BeamTracking as BT
       # a SIMD.Vec with a lane >= 1 takes the functions in every lane: lanes below the threshold
       # of their type (those of _sincos_quaternion) take 1 - x/6, 1 - x/2 as a scalar does
       # (Float32 lanes once took the Float64 threshold 7.3e-8 and sin, cos, which differ)
-      thr = T == Float32 ? sqrt(24*eps(T)) : 7.3e-8
-      xt = T.((0.9, -0.9, 0.3, -0.3, 0.05, -0.05, 0.01) .* thr)
-      s, c = BT._sincos_quaternion(BT.SIMD.Vec(T(2), xt...))
-      @test all(j -> (s[j+1], c[j+1]) === BT._sincos_quaternion(xt[j]), eachindex(xt))
+      if T != Float16 # (Float16 particles are not tracked in lanes: no sinh for Vecs of Float16)
+        thr = T == Float32 ? sqrt(24*eps(T)) : 7.3e-8
+        xt = T.((0.9, -0.9, 0.3, -0.3, 0.05, -0.05, 0.01) .* thr)
+        s, c = BT._sincos_quaternion(BT.SIMD.Vec(T(2), xt...))
+        @test all(j -> (s[j+1], c[j+1]) === BT._sincos_quaternion(xt[j]), eachindex(xt))
+      end
       # (the same for the constants of the number type)
       @test BT.c_light(BT.SIMD.Vec{4,T}) === T(C_LIGHT) && BT.float_type(BT.SIMD.Vec{4,T}) == T
     end
@@ -232,5 +234,31 @@ import BeamTracking as BT
     @test BT.atan2_s(0.1, -1.0) === BT.atan2(0.1, -1.0) && BT.atan2_s(0.1, 1.0) === BT.atan2(0.1, 1.0)
     d = ForwardDiff.Dual(0.01, 1.0)
     @test BT.asin_s(d) === asin(d) && BT.sincos_s(d) === sincos(d) && BT.atan2_s(d, 2d) === BT.atan2(d, 2d)
+  end
+
+  # Float16 particles are tracked one at a time, not in SIMD lanes: SIMDMathFunctions and SIMD.jl
+  # have no sinh, atan, sincos, ... for Vecs of Float16 (a MethodError before). Elements that call
+  # them: a strong quadrupole (sinh, cosh), bends (atan), spin in a solenoid and exact bends
+  # (sincos). Protons: γ0² of a GeV electron overflows Float16
+  @testset "Float16 Bunch of several particles" begin
+    p = Species("proton"); E0 = 3e9; R = Beamlines.E_to_R(p, E0)
+    he = (fringe_in=HardEdge(), fringe_out=HardEdge())
+    eles = ("quadrupole" => Quadrupole(L=0.5, Kn1=80.0; he...),
+            "solenoid" => Solenoid(L=1.0, Ksol=0.5; he...),
+            "bend" => SBend(L=1.0, g=0.5, Kn0=0.51, e1=0.1, e2=-0.05; he...),
+            "exact bend" => SBend(L=1.0, g=1.0, Kn0=1.0, e1=0.2, tracking_method=Exact(); he...))
+    v0 = 1e-4 .* sin.((1:45) .* (1:6)')
+    q0 = cos.((1:45) .* (1:4)'); q0 ./= sqrt.(sum(abs2, q0; dims=2))
+    @testset "$name, spin $spin" for (name, ele) in eles, spin in (false, true)
+      bl = Beamline([ele]; E_ref=E0, species_ref=p)
+      b1 = Bunch(Float16.(v0), spin ? Float16.(q0) : nothing; species=p, p_over_q_ref=R)
+      b2 = Bunch(Float16.(v0[1:1, :]), spin ? Float16.(q0[1:1, :]) : nothing; species=p,
+                 p_over_q_ref=R)
+      track!(b1, bl; notify=false)
+      track!(b2, bl; notify=false)
+      @test all(isfinite, b1.coords.v) && (!spin || all(isfinite, b1.coords.q))
+      @test isequal(b1.coords.v[1:1, :], b2.coords.v) &&
+            (!spin || isequal(b1.coords.q[1:1, :], b2.coords.q))
+    end
   end
 end

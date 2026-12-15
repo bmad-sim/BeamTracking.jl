@@ -371,7 +371,10 @@ end
   end
 =#
   if !use_KA
-    if use_explicit_SIMD && V <: SIMD.FastContiguousArray && eltype(V) <: SIMD.ScalarTypes && pick_vector_width(eltype(V)) > 1 # do SIMD
+    # Float16 particles one at a time: SIMDMathFunctions and SIMD.jl have no sinh, atan, sincos,
+    # ... for Vecs of Float16
+    if use_explicit_SIMD && V <: SIMD.FastContiguousArray && eltype(V) <: SIMD.ScalarTypes &&
+       eltype(V) != Float16 && pick_vector_width(eltype(V)) > 1 # do SIMD
       # 64-byte vectors (8 Float64, 16 Float32) or the native width if wider. Longer than a NEON or
       # AVX2 register: the CPU splits each operation into independent ones it can overlap
       simd_lane_width = max(pick_vector_width(eltype(V)), 64 ÷ sizeof(eltype(V)))
