@@ -466,4 +466,21 @@
     el.fringe_at = Fringe.NoEnd
     @test all(isfinite, run([el]).coords.v)
   end
+
+  @testset "Static and batched or time dependent strengths in SIMD lanes" begin
+    # In SIMD lanes the strengths of one element are numbers (static) and Vecs (batched, time
+    # dependent): the edges unroll over them (as the body), with a loop over a run-time index
+    # they were dispatched dynamically for every particle (allocations grew with their number)
+    q0(n) = repeat([1.0 0 0 0], n)
+    vn(n) = 1e-3 .* sin.((1:n) .* (1:6)')
+    for Kn2 in (BatchParam(collect(range(1.0, 1.4, 8))), 1.2 + 0.1*sin(2pi*1e3*Time()))
+      bl = line([Quadrupole(L=0.5, Kn1=0.36, Kn2=Kn2, Ks3=2.0, tracking_method=DriftKick())])
+      allocs = map((64, 640)) do n
+        b = Bunch(vn(n), q0(n); p_over_q_ref=R, species=e)
+        track!(b, bl)
+        @allocated track!(b, bl)
+      end
+      @test allocs[1] == allocs[2]
+    end
+  end
 end

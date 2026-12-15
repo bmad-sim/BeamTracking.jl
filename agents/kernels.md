@@ -344,6 +344,22 @@ Forms (file: function; why; how a change shows):
   hoisted: tilde_m²·beta_0² (`pz*(2 + pz)*tilde_m*tilde_m*beta_0*beta_0` is evaluated left to right:
   a hoisted product is not bitwise). Plain `track!` computes them per element and call (+6% bytes
   allocated, same count; one ESR particle ~1-2% slower, rough); prepared tracking unchanged.
+- **Strengths of mixed types in SIMD lanes** (Dec 15 2026, maintainer): `get_strengths` gives one
+  type for all strengths of an element, but `batch_lower`/`beval` (and the time evaluation) make a
+  batched or time dependent strength a `Vec` in SIMD lanes and leave a static one a number (no
+  gather of a constant per lane). So `kn`, `ks` of a kernel can be tuples of numbers and `Vec`s,
+  in SIMD lanes only (one particle at a time and GPU threads get numbers; TPS and Duals are
+  promoted by `get_strengths`). Loops over them use constant indices: `normalized_field` (body)
+  and `multipole_edge_orders`, `edge_spin_orders` (edges) are `@generated` and unrolled over the
+  coefficients (the edge ones `@_inline_meta`, as the loops were). With a run-time index the edges
+  were dispatched dynamically per particle: 6400 particles, static Kn1 with batched or time
+  dependent Kn2, 2.5-4.9 MB per `track!` (now 6-25 KB, independent of the number of particles);
+  results bitwise the same. Static instances: 121 of 168 identical in instruction count, the
+  others ±1 (+0.26% in all); first call on ESR +1.7% (+0.26 s, near noise). Promoting the tuples
+  to one type in the kernel would probably cost nothing for `Vec`s (each product with a `Vec`
+  broadcasts anyway; not measured), but the edges now follow the body (maintainer's choice).
+  Test: "Static and batched or time dependent strengths in SIMD lanes"
+  (`beamlines_fringe_test.jl`).
 - Multipole fields with fewer divisions (Dec 15 2026): `normalized_field` multiplies by z through
   each run of steps between two orders and divides once by f = (ms[j+1]-1)!/(ms[j]-1)! before
   adding the coefficient (at the end by (ms[1]-1)!, unless 1); `multipole_edge!` puts n! into the

@@ -179,31 +179,9 @@ end
       x = v[i,XI]
       y = v[i,YI]
       one_s = one(float_type(eltype(v))) # (the ratios of integers below as scalars, not lanes)
-      for j in 1:length(mm)
-        n = mm[j] - 1
-        if (n >= 1) & (n <= nmax)
-          nfac = one_s # n!: in c, not a division per step below
-          for k in 2:n
-            nfac *= k
-          end
-          wscale = sgn/(4*(n + 2)*nfac*rel_p)
-          wr = kn[j]*wscale
-          wi = ks[j]*wscale
-          for k in 1:n
-            t  = wr*x - wi*y
-            wi = wr*y + wi*x
-            wr = t
-          end
-          ur = wr*x - wi*y
-          ui = wr*y + wi*x
-          ui_n = ui*(one_s*(n + 3)/(n + 1))
-          fx_over_rel_p += -(ur*x + ui_n*y)
-          fy_over_rel_p += -(ur*y - ui_n*x)
-          alphax += -((n + 1)*wr*x + (n + 3)*wi*y + ur)
-          alphay += (n + 1)*wi*x - (n + 3)*wr*y - ui_n
-          betax += -((n + 1)*wr*y - (n + 3)*wi*x) + ui_n
-        end
-      end
+      fx_over_rel_p, fy_over_rel_p, alphax, alphay, betax =
+        multipole_edge_orders(mm, kn, ks, nmax, sgn, rel_p, x, y, one_s, fx_over_rel_p,
+                              fy_over_rel_p, alphax, alphay, betax)
 
       delta = 1 - alphax*alphax - alphay*betax
       good_delta = (delta > 0)
@@ -281,24 +259,74 @@ end
     # Order n = mm[j] - 1: the scalar potential Im[(Kn + i*Ks)*z^(n+1)]/(n+1)!, z = x + i*y
     x = v[i,XI]
     y = v[i,YI]
-    for j in 1:length(mm)
-      n = mm[j] - 1
-      if (n >= 1) & (n <= nmax)
-        pr = kn[j]
-        pi_ = ks[j]
-        for k in 1:n+1
-          inv_k = one(float_type(eltype(v)))/k
-          t   = (pr*x - pi_*y)*inv_k
-          pi_ = (pr*y + pi_*x)*inv_k
-          pr  = t
-        end
-        bz += sgn*pi_
-      end
-    end
+    bz = edge_spin_orders(mm, kn, ks, nmax, sgn, x, y, one(float_type(eltype(v))), bz)
     rotate_spin_field!(i, coords, a, 0, tilde_m, ax, ay, (0, 0, 0), (bx, by, bz),
                        one_half(eltype(coords.v)))
   end end
   return nothing
+end
+
+# The multipole orders of multipole_edge! and edge_spin!, unrolled over the coefficients (as
+# normalized_field): kn[j] and ks[j] may be of different types (numbers and, in SIMD lanes, Vecs of
+# batched or time dependent strengths), so a loop with a run-time index is not type stable
+@generated function multipole_edge_orders(mm, kn, ks, nmax, sgn, rel_p, x, y, one_s,
+                                          fx_over_rel_p, fy_over_rel_p, alphax, alphay, betax)
+  N = length(mm)
+  return quote
+    Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
+    @inbounds @FastGTPSA begin
+      $([quote
+          n = mm[$j] - 1
+          if (n >= 1) & (n <= nmax)
+            nfac = one_s # n!: in c, not a division per step below
+            for k in 2:n
+              nfac *= k
+            end
+            wscale = sgn/(4*(n + 2)*nfac*rel_p)
+            wr = kn[$j]*wscale
+            wi = ks[$j]*wscale
+            for k in 1:n
+              t  = wr*x - wi*y
+              wi = wr*y + wi*x
+              wr = t
+            end
+            ur = wr*x - wi*y
+            ui = wr*y + wi*x
+            ui_n = ui*(one_s*(n + 3)/(n + 1))
+            fx_over_rel_p += -(ur*x + ui_n*y)
+            fy_over_rel_p += -(ur*y - ui_n*x)
+            alphax += -((n + 1)*wr*x + (n + 3)*wi*y + ur)
+            alphay += (n + 1)*wi*x - (n + 3)*wr*y - ui_n
+            betax += -((n + 1)*wr*y - (n + 3)*wi*x) + ui_n
+          end
+        end for j in 1:N]...)
+    end
+    return fx_over_rel_p, fy_over_rel_p, alphax, alphay, betax
+  end
+end
+
+@generated function edge_spin_orders(mm, kn, ks, nmax, sgn, x, y, one_s, bz)
+  N = length(mm)
+  return quote
+    Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
+    @inbounds @FastGTPSA begin
+      $([quote
+          n = mm[$j] - 1
+          if (n >= 1) & (n <= nmax)
+            pr = kn[$j]
+            pi_ = ks[$j]
+            for k in 1:n+1
+              inv_k = one_s/k
+              t   = (pr*x - pi_*y)*inv_k
+              pi_ = (pr*y + pi_*x)*inv_k
+              pr  = t
+            end
+            bz += sgn*pi_
+          end
+        end for j in 1:N]...)
+    end
+    return bz
+  end
 end
 
 
