@@ -17,21 +17,35 @@ upright quadrupole): their series share the even and odd parts of their tails.
 """
 @inline function sincos_quaternion_pm(x)
   # Taylor series in x when |x| < 1 for every particle (through x^9: the first omitted terms are
-  # below 5e-19, of the first derivatives 5e-18, of the second 4e-17): only multiplies and adds,
-  # instead of sqrt, sin, cos, sinh and cosh per particle, which do not vectorize. The test is
-  # one compare (and one reduction for a SIMD vector)
+  # below 5e-19, of the first derivatives 5e-18, of the second 4e-17; through x^6 for single
+  # precision, below): only multiplies and adds, instead of sqrt, sin, cos, sinh and cosh per
+  # particle, which do not vectorize. The test is one compare (and one reduction for a SIMD
+  # vector)
   if all(abs(x) < 1)
     # s(x) = 1 + x*(-1/3! + x*R(x)) with R(x) = 1/5! - x/7! + ... - x^7/19! = R_e(x²) - x*R_o(x²),
     # so R(-x) = R_e + x*R_o; c(x) the same with even factorials. The last two Horner steps are
-    # per sign (they set the accuracy: within 0.8 ulp with FMAs, 1.05 without, Float64 and
-    # Float32). (o/n is a constant of the number type of x: multiplies instead of divisions)
+    # per sign (they set the accuracy: within 0.81 ulp with FMAs, 1.09 without; Float32 every
+    # 2^-12 <= |x| < 1, Float64 sampled). (o/n is a constant of the number type of x: multiplies
+    # instead of divisions)
     o = one(x)
     y = x*x
-    s_e = muladd(y, muladd(y, muladd(y, o/355687428096000, o/6227020800), o/362880), o/120)
-    s_o = muladd(y, muladd(y, muladd(y, o/121645100408832000, o/1307674368000), o/39916800),
-                 o/5040)
-    c_e = muladd(y, muladd(y, muladd(y, o/20922789888000, o/479001600), o/40320), o/24)
-    c_o = muladd(y, muladd(y, muladd(y, o/6402373705728000, o/87178291200), o/3628800), o/720)
+    if ForwardDiff.valtype(eltype(x)) <: Union{Float16,Float32}
+      # single precision (also in Vecs and first-order Duals; decided at compile time): through
+      # x^6, the first omitted terms are below 1.2e-11 (2e-4 ulp), of the first derivatives
+      # 8.1e-11; the same maximum errors as through x^9 (every Float32 2^-12 <= |x| < 1, and
+      # derivatives). Float16 runs through x^3 in s and x^4 in c: o/n! is 0 for n > 8 (n!
+      # overflows Float16)
+      s_e = muladd(y, muladd(y, o/6227020800, o/362880), o/120)
+      s_o = muladd(y, o/39916800, o/5040)
+      c_e = muladd(y, muladd(y, o/479001600, o/40320), o/24)
+      c_o = muladd(y, o/3628800, o/720)
+    else
+      s_e = muladd(y, muladd(y, muladd(y, o/355687428096000, o/6227020800), o/362880), o/120)
+      s_o = muladd(y, muladd(y, muladd(y, o/121645100408832000, o/1307674368000), o/39916800),
+                   o/5040)
+      c_e = muladd(y, muladd(y, muladd(y, o/20922789888000, o/479001600), o/40320), o/24)
+      c_o = muladd(y, muladd(y, muladd(y, o/6402373705728000, o/87178291200), o/3628800), o/720)
+    end
     return muladd(x, muladd(x, muladd(-x, s_o, s_e), -o/6), o),
            muladd(x, muladd(x, muladd(-x, c_o, c_e), -o/2), o),
            muladd(x, muladd(x, muladd(x, s_o, s_e), o/6), o),

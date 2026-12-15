@@ -129,7 +129,7 @@ import BeamTracking as BT
     rel(a, b) = abs(big(a) - b)/abs(b)
     xs = vcat(0.0, 10 .^ range(-12, 0, length=1001), 1 - 1e-12)
     xs = vcat(xs, -xs)
-    for T in (Float64, Float32)
+    for T in (Float64, Float32, Float16)
       @test maximum(x -> maximum(rel.(BT.sincos_quaternion(T(x)), sq(T(x)))), xs) < 2*eps(T)
       # outside the series: the functions
       @test all(x -> BT.sincos_quaternion(T(x)) === BT._sincos_quaternion(T(x)), (1.0, -1.0, 2.5, -30.0))
@@ -154,6 +154,14 @@ import BeamTracking as BT
       # is 2; s(-x), c(-x) with R_e - x*R_o 8e-3, 2e-2)
       @test maximum(x -> rel(ForwardDiff.derivative(y -> BT.sincos_quaternion_pm(y)[k + 2], x),
                              -dsq(-x, k)), filter(x -> abs(x) > 1e-300, xs)) < 1e-14
+    end
+    # Float32 and Float16 (also in Vecs and first-order Duals) take a series through x^6
+    # (values above): Dual{Float32} derivatives (1.0 eps; controls: c without x^5/10! 24 eps,
+    # 1/9! as 1/10! 510 eps; the series through x^6 for Float64 fails its values above by 1e5 eps)
+    x32 = filter(x -> 0 < abs(x) < 1, Float32.(xs))
+    for k in 1:4
+      @test maximum(x -> rel(ForwardDiff.derivative(y -> BT.sincos_quaternion_pm(y)[k], x),
+                             k <= 2 ? dsq(x, k) : -dsq(-x, k - 2)), x32) < 2*eps(Float32)
     end
   end
 
