@@ -145,6 +145,15 @@ import BeamTracking as BT
       xv = T.((0.3, -0.999, 1e-5, -0.7))
       pv = BT.sincos_quaternion_pm(BT.SIMD.Vec(xv))
       @test all(j -> maximum(rel.(getindex.(pv, j), (sq(xv[j])..., sq(-xv[j])...))) < eps(T), 1:4)
+      # a SIMD.Vec with a lane >= 1 takes the functions in every lane: lanes below the threshold
+      # of their type (those of _sincos_quaternion) take 1 - x/6, 1 - x/2 as a scalar does
+      # (Float32 lanes once took the Float64 threshold 7.3e-8 and sin, cos, which differ)
+      thr = T == Float32 ? sqrt(24*eps(T)) : 7.3e-8
+      xt = T.((0.9, -0.9, 0.3, -0.3, 0.05, -0.05, 0.01) .* thr)
+      s, c = BT._sincos_quaternion(BT.SIMD.Vec(T(2), xt...))
+      @test all(j -> (s[j+1], c[j+1]) === BT._sincos_quaternion(xt[j]), eachindex(xt))
+      # (the same for the constants of the number type)
+      @test BT.c_light(BT.SIMD.Vec{4,T}) === T(C_LIGHT) && BT.float_type(BT.SIMD.Vec{4,T}) == T
     end
     dsq(x, k) = (h = big(1e-30); (sq(x + h)[k] - sq(x - h)[k])/(2h))
     for k in 1:2

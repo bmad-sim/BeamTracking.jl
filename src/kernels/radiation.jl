@@ -60,7 +60,7 @@ Returns the perpendicular component of e_vec divided by the speed of light plus
 the cross product of beta and b_vec.
 """
 @inline @generated function radiation_field(e_vec::V, b_vec, beta) where {V}
-  T = ForwardDiff.valtype(V.parameters[1])
+  T = ForwardDiff.valtype(eltype(V.parameters[1]))
   if T == Float16 || T == Float32
     coeff = T(1/C_LIGHT)
   else

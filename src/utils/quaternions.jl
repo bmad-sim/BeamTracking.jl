@@ -56,7 +56,7 @@ upright quadrupole): their series share the even and odd parts of their tails.
 end
 
 @generated function _sincos_quaternion(x::T) where {T}
-  TS = ForwardDiff.valtype(T)
+  TS = ForwardDiff.valtype(eltype(T)) # (eltype: the lane type of a SIMD.Vec)
   if TS == Float16 || TS == Float32
     threshold = sqrt(24*eps(TS))
   else
