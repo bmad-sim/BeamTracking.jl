@@ -128,4 +128,63 @@
       @test sum(big, ws) == 1
     end
   end
+
+  @testset "Quadrupole and drift kernels" begin
+    # exact_drift!, quadrupole_kick! (the exact drift minus the paraxial one) and the upright
+    # quadrupole_matrix! against their formulas in BigFloat, off momentum and at βγ = 1/2, where
+    # 1/γ_0^2 = tilde_m^2 β_0^2 = 0.8 (the kick uses it); and in Float64 against the same kernels
+    # in BigFloat, within a few eps of the size of the terms (z: also s Pt^2/(2P^2), which cancels
+    # in the kick). Controls: 1/(βγ)^2 for 1/γ_0^2 in the kick moves z by 0.15, k1 rel_p for
+    # k1/rel_p in z of the matrix by 2e-7 (1e69 and 1e18 times the tolerances); the kick's x and y
+    # from s px (1/Ps - 1/P), which cancels, are 101 eps off in Float64 (tolerance 8).
+    setprecision(BigFloat, 256) do
+      function kern(ker, v, args...)
+        c = Coords([STATE_ALIVE], reshape(copy(v), 1, 6), nothing, nothing, ())
+        ker(1, c, args...)
+        return vec(c.v)
+      end
+      function drift_ref(v, b0, tm, L)
+        x, px, y, py, z, pz = v; P = 1 + pz; Ps = sqrt(P^2 - px^2 - py^2)
+        [x + L*px/Ps, px, y + L*py/Ps, py, z - P*L*(1/Ps - 1/(b0*sqrt(P^2 + tm^2))), pz]
+      end
+      function kick_ref(v, b0, tm, s)
+        x, px, y, py, z, pz = v; P = 1 + pz; Ps = sqrt(P^2 - px^2 - py^2)
+        [x + s*px*(1/Ps - 1/P), px, y + s*py*(1/Ps - 1/P), py,
+         z - s*(P*(1/Ps - 1/(b0*sqrt(P^2 + tm^2))) - (px^2 + py^2)/(2P^2)), pz]
+      end
+      function matrix_ref(v, k1, s)  # u'' = -K u (K = ±k1/P), z' = -u'^2/2
+        x, px, y, py, z, pz = v; P = 1 + pz
+        function plane(u, up, K)
+          w = sqrt(Complex(K)); b = up/w; c, sn, s2 = cos(w*s), sin(w*s), sin(2w*s)
+          I = w^2*(u^2*(s/2 - s2/(4w)) + b^2*(s/2 + s2/(4w)) - u*b*sn^2/w)
+          real(u*c + b*sn), real(w*(b*c - u*sn)), real(I)
+        end
+        xf, xpf, Ix = plane(x, px/P, k1/P); yf, ypf, Iy = plane(y, py/P, -k1/P)
+        [xf, P*xpf, yf, P*ypf, z - (Ix + Iy)/2, pz]
+      end
+      tm = 2.0; b0 = 1/sqrt(1 + tm^2); g2 = 1 + 1/tm^2
+      Tb, Bb, Gb = big(2), 1/sqrt(1 + big(2)^2), 1 + 1/big(2)^2
+      for v in ([1e-3, 0.05, -2e-3, -0.03, 0.0, 0.2], [-2e-3, -0.04, 1e-3, 0.06, 0.0, -0.15],
+                [0.0, 0.08, 0.0, -0.07, 0.0, 0.0])
+        vb = big.(v); P = 1 + v[6]; pt2 = v[2]^2 + v[4]^2
+        for (ker, args, argsb, ref, rtol, s) in (
+            (BeamTracking.exact_drift!, (0, b0, g2, tm, 0.7), (0, Bb, Gb, Tb, big(0.7)),
+             drift_ref(vb, Bb, Tb, big(0.7)), 1e-70, 0.7),
+            (BeamTracking.quadrupole_kick!, (b0, g2, tm, 0.25), (Bb, Gb, Tb, big(0.25)),
+             kick_ref(vb, Bb, Tb, big(0.25)), 1e-70, 0.25),
+            (BeamTracking.quadrupole_matrix!, (1.3, nothing, 0.5), (big(1.3), nothing, big(0.5)),
+             matrix_ref(vb, big(1.3), big(0.5)), 1e-25, 0.5),
+            (BeamTracking.quadrupole_matrix!, (-2.1, nothing, 0.5), (big(-2.1), nothing, big(0.5)),
+             matrix_ref(vb, big(-2.1), big(0.5)), 1e-25, 0.5))
+          rb = kern(ker, vb, argsb...)
+          @test maximum(abs, rb - ref) < rtol*maximum(abs, ref)
+          f = kern(ker, v, args...)
+          r = kern(ker, vb, map(a -> a isa Number ? big(a) : a, args)...)
+          scale = max.(abs.(v), abs.(r), abs.(r - v))
+          scale[5] = max(scale[5], s*pt2/(2P^2))
+          @test all(abs.(f - r) .<= 8*eps()*scale)
+        end
+      end
+    end
+  end
 end

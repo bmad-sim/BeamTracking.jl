@@ -69,8 +69,9 @@ have the form ``1 + ε`` for different small values of ``ε``.
   P_s2_1 = one(P_s2)
   P_s = sqrt(vifelse(good_momenta, P_s2, P_s2_1))
 
-  new_x = v[i,XI] + v[i,PXI] * L / P_s
-  new_y = v[i,YI] + v[i,PYI] * L / P_s
+  L_P_s = L / P_s
+  new_x = v[i,XI] + v[i,PXI] * L_P_s
+  new_y = v[i,YI] + v[i,PYI] * L_P_s
   # high-precision computation of z_final:
   #   vf.z = vi.z - (1 + δ) * L * (1 / Ps - 1 / (β0 * sqrt((1 + δ)^2 + tilde_m^2)))
   b0E = beta_0 * sqrt(rel_p*rel_p + tilde_m*tilde_m)

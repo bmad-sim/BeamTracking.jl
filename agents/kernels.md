@@ -167,6 +167,38 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   Float64 changes at rounding level (one turn vs BigFloat: spin angle 1.5e-14 -> -1.1e-14, orbit
   1.3e-16 -> 1.2e-16); one division fewer. Test: with a = 0 the reference particle's q stays the
   identity in 140 bends (before: 58 differ in Float32, 50 in Float64).
+- **Fewer divisions in the quadrupole kick and the drift** (Dec 15 2026): `quadrupole_kick!`
+  computes s Pt²/(P Ps (P + Ps)) once for x and y and 1/γ0² as tilde_m² β0² (as the exact bend;
+  its `gamsqr_0` is unused), `exact_drift!` computes L/P_s once: a MatrixKick substep (kick,
+  matrix, kick) has 10 divisions instead of 14, a drift 3 instead of 4. Machine code (1.10,
+  aarch64, every instance compiled by prepared ESR tracking, Float64/Float32, 1 and 37 particles,
+  with and without spin), per instance and lane register: `fdiv` -2 (kick), -1 (drift), `fmul` +2
+  (kick: scalar constants); total instructions -364 over all instances (-416, +52), e.g. per
+  `VecRange{8}` Float64 instance -12 (kick), -17 (`mkm_quadrupole!`), -101 over the 8
+  `integrate_steps!`; larger: `universal!` scalar +4 per instance, `cavity!` `VecRange{16}`
+  Float32 +9 (its drift), a few kernel wrappers ±1. Inferred code of BeamTracking (instances of
+  that run) -196 statements (-26 kB of 18.9 MB). TPS (`fastgtpsa=true`): `dxy` and `L_P_s` are
+  real TPS, +2 allocations (+288 B) per kick and per drift call (Descriptor(6, 2): 17 -> 19,
+  19 -> 21), for one TPS division less (the kick evaluated its denominator twice). Not bitwise
+  (a*(1/b) and a/b round differently), but the kick's changed terms are often absorbed: 49 of 72
+  cases of short quadrupole lines at 1 GeV stay bitwise; ESR Float64 (37 particles at 0.1x the
+  suite's amplitudes, all alive) moves ≤ 3e-16 in 2 turns, ≤ 3.2e-15 in 100; Float32 - Float64
+  per particle (1000 particles, 10 turns, 4 seeds, 0.1x/0.5x/1x amplitude, with and without
+  spin): medians within ±4% of the previous ones, both ways (rms and maxima of a few particles at
+  large amplitude move up to 2x either way: chaotic, inconclusive); against BigFloat per kernel:
+  largest errors unchanged. Timing: to be measured (shared machine).
+  Test: "Quadrupole and drift kernels" in `IntegrationTracking_test.jl`.
+  Tried, not kept: `quadrupole_matrix!` with one division (`1/rel_p`: -3 `fdiv`, +4 `fmul` per
+  lane) has 7 more loads/stores (spills) per `VecRange{8}` Float64 instance: +10 instructions
+  (matrix), +10 / +20 (`quadrupole_magnus6!` Float64 / `VecRange{16}` Float32), net +81 over the
+  instances, and is bitwise for TPS (GTPSA divides as a*inv(b)); worth it only if timing shows a
+  gain. It also broke "Differentiable element length" (`beamlines_utils_test.jl`) by an ulp: that
+  test compares the scalar part of TPS tracking with Float64 tracking bitwise, which holds by
+  chance: `sincos_quaternion` of a TPS (`sincosq`) and of a number (series) differ by an ulp for
+  35% of the arguments in (0, 0.06); at 200 random lengths in (0.5, 1.5) it is bitwise for 87
+  (86 after this change), per coordinate up to 256 ulps (y near 0), always within 2 ulps
+  of the largest coordinate (maintainer to decide whether to compare that way).
+  Not done: `exact_drift!` and `exact_solenoid!` still divide by `gamsqr_0`.
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,

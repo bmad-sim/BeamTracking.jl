@@ -225,7 +225,7 @@ complicated, yes, but far more accurate.
 Arguments
 —————————
 beta_0:   β_0 = (βγ)_0 / √(γ_0^2)
-gamsqr_0: γ_0^2 = 1 + (βγ)_0^2
+gamsqr_0: γ_0^2 = 1 + (βγ)_0^2 (not used: 1/γ_0^2 = tilde_m^2 β_0^2)
 tilde_m:  1 / (βγ)_0  # mc^2 / p0·c
 s: element length
 """
@@ -242,9 +242,11 @@ s: element length
   Ps = sqrt(vifelse(good_momenta, Ps2, Ps2_1)) # longitudinal momentum,   Ps   = √[(1 + δ)^2 - P⟂^2]
   alive = (coords.state[i] == STATE_ALIVE)
 
-  new_x = v[i,XI] + s * v[i,PXI] * PtSqr / (P * Ps * (P + Ps))
-  new_y = v[i,YI] + s * v[i,PYI] * PtSqr / (P * Ps * (P + Ps))
-  new_z = v[i,ZI] - s * (P * (PtSqr - v[i,PZI] * (2 + v[i,PZI]) / gamsqr_0)
+  dxy = s * PtSqr / (P * Ps * (P + Ps))  # (common to x and y)
+  new_x = v[i,XI] + v[i,PXI] * dxy
+  new_y = v[i,YI] + v[i,PYI] * dxy
+  # (1/γ_0^2 = tilde_m^2 β_0^2: multiplies, not a division)
+  new_z = v[i,ZI] - s * (P * (PtSqr - v[i,PZI] * (2 + v[i,PZI]) * (tilde_m*tilde_m*beta_0*beta_0))
                                 / ( beta_0 * sqrt(P*P + tilde_m*tilde_m) * Ps
                                     * (beta_0 * sqrt(P*P + tilde_m*tilde_m) + Ps)
                                   )
