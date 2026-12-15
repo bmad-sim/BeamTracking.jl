@@ -141,6 +141,48 @@ import BeamTracking as BT
     end
   end
 
+  # quat_mul renormalizes the product in Float32: |q|^2 - 1 of a spin rotated 10^4 times by the
+  # same rotation is below 4 eps at the end (0.3 eps, at most 1.6 eps on the way; 3546 eps without
+  # the renormalization), also after 2000 turns through a bend and a quadrupole (0.2 eps, at most
+  # 1.6; 961 eps without). SIMD vectors of Float32 lane by lane as single numbers; Float64 is the
+  # plain product
+  @testset "quat_mul renormalization" begin
+    plain(q1, a2, b2, c2, d2) = ((a1, b1, c1, d1) = q1; (a1*a2 - b1*b2 - c1*c2 - d1*d2,
+      a1*b2 + b1*a2 + c1*d2 - d1*c2, a1*c2 - b1*d2 + c1*a2 + d1*b2, a1*d2 + b1*c2 - c1*b2 + d1*a2))
+    nrm(q) = sum(abs2, big.(q)) - 1
+    for T in (Float32, Float64)
+      q1 = BT.expq(T.((0, 2e-3, 0)), true)
+      q = qp = (one(T), zero(T), zero(T), zero(T))
+      for _ in 1:10^4
+        q = BT.quat_mul(q1, q...)
+        qp = plain(q1, qp...)
+      end
+      T == Float32 ? (@test abs(nrm(q)) < 4*eps(T)) : (@test q === qp)
+    end
+    ws = [Float32.((1e-3*i, -2e-3, 0.3*(i - 4))) for i in 1:8]
+    q1s = [BT.expq(w, true) for w in ws]
+    q2s = [BT.quat_mul(q, 0.6f0, 0, 0.8f0, 0) for q in reverse(q1s)]
+    lanes(qs) = ntuple(k -> BT.SIMD.Vec(ntuple(i -> qs[i][k], 8)), 4)
+    qv = BT.quat_mul(lanes(q1s), lanes(q2s)...)
+    @test all(i -> ntuple(k -> qv[k][i], 4) === BT.quat_mul(q1s[i], q2s[i]...), 1:8)
+    # The rotations of the orbit coordinates (misalignments, tilts) are the plain products, also
+    # in Float32 (15 of these 40 differ when they are renormalized like the spin)
+    for k in 1:20
+      x, y, z = Float32.((0.1*sin(k), 0.1*cos(3k), 3*sin(5k)))
+      c, s = (cos(x/2), cos(y/2), cos(z/2)), (sin(x/2), sin(y/2), sin(z/2))
+      @test BT.rot_quaternion(x, y, z) ===
+            plain((c[2], 0, s[2], 0), plain((c[1], s[1], 0, 0), c[3], 0, 0, s[3])...)
+      @test BT.inv_rot_quaternion(x, y, z) ===
+            plain((c[3], 0, 0, -s[3]), plain((c[1], -s[1], 0, 0), c[2], 0, -s[2], 0)...)
+    end
+    e = Species("electron")
+    bl = Beamline([SBend(L=1.0, g=0.01), Quadrupole(L=0.5, Kn1=0.1)]; E_ref=18e9, species_ref=e)
+    b = Bunch(Float32[1e-3 0 -1e-3 0 0 1e-4; 0 0 0 0 0 0], Float32[0.6 0.8 0 0; 1 0 0 0];
+              species=e)
+    for _ in 1:2000; track!(b, bl; notify=false); end
+    @test maximum(i -> abs(nrm(b.coords.q[i, :])), 1:2) < 4*eps(Float32)
+  end
+
   # Series of the exact bend (asin_s, sincos_s, sin_s, atan2_s) to within eps over their ranges,
   # and the functions themselves outside them and for Duals
   @testset "Bend series" begin

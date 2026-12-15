@@ -138,7 +138,8 @@ Construct a `Bunch` of particles for tracking.
   particles alive.
 - `spin::Bool=false`: If `true`, allocate identity quaternions for spin tracking.
 - `q`: Matrix of spin quaternions with shape `(N, 4)`, where each row is a 
-  unit quaternion `[q0 q1 q2 q3]`. Element type must match that of `v`.
+  unit quaternion `[q0 q1 q2 q3]` (in Float32 and Float16, each rotation renormalizes it to 1).
+  Element type must match that of `v`.
 - `weight`: Array of particle weights with length `N`, or `nothing` if 
    even weights for all particles. Defaults to `nothing`.
 - `callbacks`: Tuple of functions to evaluate inside tracking kernels at each integration

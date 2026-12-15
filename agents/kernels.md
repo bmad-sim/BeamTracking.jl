@@ -57,6 +57,25 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
   ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
   +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- Float32 spin norm (Dec 14 2026): rounding changes |q|² by a fraction of eps per rotation with
+  the same sign every turn, so |q|² − 1 grew linearly (ESR, 101 particles: 3.1e-2 after 1000
+  turns, mostly bends). The 5-argument `quat_mul`, which every kernel updating the spin `q` uses
+  (not map.jl's user `q_out`), renormalizes its product in Float32/Float16 and their `Vec`s with
+  one Newton step of 1/√n about 1 (`f = (3 − n)/2`, 13 flops, Metal-safe): 1.6e-7 after 1000
+  turns; rms |q32 − q64| 6.1e-3 -> 5.0e-3 (the rest is the spin tune of the Float32-rounded
+  parameters: 4.1e-3 in Float64 with them). |q|² − 1 is not a bound of 1 eps: f is rounded, so
+  n within ~1 eps of 1 is not corrected (at most 1.5-2.3 eps over 10⁵ rotations, 0.3-0.8 at the
+  end). The 2-argument `quat_mul` stays the plain product: it also builds the rotations of the
+  orbit coordinates (`rot_quaternion`, misalignments, tilts, `w`), and renormalizing them changed
+  v (Float32: up to 5e-6 through 60 tilted or misaligned elements; also Float64 tracking with
+  Float32 element parameters); the intermediate `q2*q1` of bends, solenoids and fringes is not
+  renormalized either. Float64/TPS/Duals bitwise unchanged; machine code: the plain product is
+  now the 2-arg method, so for `Vec`s and Duals (not inlined) a call site passes a tuple (+2 to
+  +10 native instructions per `q3`/`q4` pair for `Vec{2..8,Float64}`, +26 Dual). Write the type
+  test as `a3 isa SIMD.Vec && eltype(a3) <: …`: a `Vec{<:Any,…}` in a function body is built at
+  run time (`jl_f__typevar` in every instance, also Float64; invalid IR on Metal). The 5-argument
+  form changes non-unit inputs in Float32 (2 -> -1, 0.6 -> 0.79; the `Bunch` docstring says so).
+  Test in `miscellaneous_test.jl`.
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
