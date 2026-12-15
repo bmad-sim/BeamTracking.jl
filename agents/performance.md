@@ -388,5 +388,22 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   negative quadrupoles and straight dipoles (deciding upright from the strength alone: 3 fail).
   Open (Beamlines): `isactive(::RFParams)` is `voltage != 0`, so a TPS knob on a voltage at zero
   switches the cavity off (derivative 0).
+- **Measuring small changes (Dec 15 2026, NERSC Perlmutter).** Package image: builds of the same
+  commit differ by up to ~130 KB (x86, Julia 1.10, SciBmad workload, 434 MB): build the base in the
+  same job and twice before calling a change of < ~150 KB real. Timing on a whole idle node (AMD
+  EPYC 7763), fresh processes alternating, `JULIA_EXCLUSIVE=1`, 3 rounds, minimum: spread 0.3-0.5%
+  at 1000 particles; at one particle the same code differs by up to ~20% between builds (code
+  placement), so one-particle timings cannot show changes of a few percent. What the file is
+  made of (x86, 1.10, `size -A` of the SciBmad `.so`, 431.8 MB of sections): `.data` 355 MB (the
+  serialized code), `.debug_ranges` 28 MB, `.text` 18.6 MB (machine code), `.debug_info` 15.5 MB,
+  `.debug_line` 8.4 MB. A change can shrink the stored code and still grow the file through the
+  debug sections: sharing reciprocals in the bends gave `.data` -360 KB, `.text` +52 KB and
+  `.debug_ranges` +582 KB (more inlined call sites), so +325 KB in all; compare per section.
+  Divisions cost more on x86 than on Apple M4 (fewer divisions in the quadrupole: EPYC -3.9%, M4
+  ~0): time arithmetic changes on x86 too. GPU (A100): measure at 1e4, 1e5 and 1e6 particles; below
+  ~1e6 the GPU is not full and the length of the dependency chain per thread matters, so a change
+  with fewer operations but longer chains can be 1-3% slower at 1e4-1e5 and faster at 1e6 (the
+  quadrupole series with its helpers called; with them inlined, `always_inline`, it was faster at
+  every size).
 - `get_strengths` is `@inline` on purpose. Kernel setup runs once per element; it matters for many 
   elements with few particles (rings), kernels matter for many particles.
