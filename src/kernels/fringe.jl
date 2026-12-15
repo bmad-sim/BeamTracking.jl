@@ -180,11 +180,15 @@ end
       for j in 1:length(mm)
         n = mm[j] - 1
         if (n >= 1) & (n <= nmax)
-          wr = sgn*kn[j]/(4*(n + 2)*rel_p)
-          wi = sgn*ks[j]/(4*(n + 2)*rel_p)
+          nfac = one(float_type(eltype(v))) # n!: in c, not a division per step below
+          for k in 2:n
+            nfac *= k
+          end
+          wr = sgn*kn[j]/(4*(n + 2)*nfac*rel_p)
+          wi = sgn*ks[j]/(4*(n + 2)*nfac*rel_p)
           for k in 1:n
-            t  = (wr*x - wi*y)/k
-            wi = (wr*y + wi*x)/k
+            t  = wr*x - wi*y
+            wi = wr*y + wi*x
             wr = t
           end
           ur = wr*x - wi*y
