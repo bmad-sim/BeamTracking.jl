@@ -265,6 +265,40 @@ end
   end
 end
 
+@testset "Dual and Float16 time dependence" begin
+  # Dual{Float32} coordinates evaluate time functions lowered like Float32 at their Dual times: the
+  # values are bitwise those of Float32 tracking, the derivatives (with dpx/dz from Kn1(t)) those
+  # of Dual{Float64} to Float32 precision. Float16 cannot represent times in seconds: it errors
+  e = Species("electron")
+  R = Beamlines.E_to_R(e, 10e9)
+  lat() = [Quadrupole(L=0.5, Kn1=-0.2 + 1e8*Time()), Drift(L=1.0),
+           Sextupole(L=0.2, Kn2=1.0 + 1e8*Time())]
+  v0 = 1e-3 .* [1 2 -1 0.5 3 1; -2 0 1 -1 0 -2]
+  for (kw, p_over_q_ref) in (((;), R), ((; ramp_update_each_particle=true), R*(1 + 1e4*Time())))
+    bl = Beamline(lat(); p_over_q_ref, species_ref=e)
+    for use_explicit_SIMD in (false, true)
+      jac = Dict()
+      for T in (Float64, Float32)
+        vd = [ForwardDiff.Dual{Nothing}(T(v0[i,j]), ntuple(k -> T(k == j), 6))
+              for i in 1:2, j in 1:6]
+        bd = Bunch(vd; species=e, p_over_q_ref=T(R))
+        track!(bd, bl; use_explicit_SIMD, kw...)
+        b = Bunch(T.(v0); species=e, p_over_q_ref=T(R))
+        track!(b, bl; use_explicit_SIMD, kw...)
+        @test eltype(bd.coords.v) == ForwardDiff.Dual{Nothing,T,6}
+        @test isequal(ForwardDiff.value.(bd.coords.v), b.coords.v)
+        jac[T] = [ForwardDiff.partials(bd.coords.v[1,i])[j] for i in 1:6, j in 1:6]
+      end
+      @test abs(jac[Float64][2,5]) > 2e-4 # the time dependence (dpx/dz) is seen
+      @test maximum(abs.(jac[Float32] .- jac[Float64])) < 1e-6
+    end
+    for T in (Float16, ForwardDiff.Dual{Nothing,Float16,1})
+      b = Bunch(T.(v0); species=e, p_over_q_ref=Float16(R))
+      @test_throws "cannot be tracked in Float16" track!(b, bl; kw...)
+    end
+  end
+end
+
 @testset "Time dependent dipole in a bend" begin
   # A time dependent dipole strength in a bend tracks each particle like the constant strength at 
   # its own time (its rotated skew strength is time dependent too, but zero)

@@ -34,13 +34,21 @@ function num_lower(::Type{T}, tf::TimeFunction) where {T<:Union{Float32,Float16}
   S = typeof(map_batches(b -> zero(eltype(b.batch)), tf)(zero(T)))
   if S != T
     error("
-      Failure to lower TimeFunction with output type $S to $T: if you are ramping
-      the reference energy, for $T support you will need to specify a ramping 
-      TimeFunction of `p_over_q_ref` that outputs $T.
+      Failure to lower TimeFunction with output type $S to $T: only the Float64 numbers it
+      captures are converted to $T (e.g. not a Float64 literal in a function of t).
     ")
   end
   return tf
 end
+
+# Times in seconds are not representable in Float16 (the speed of light is above its floatmax,
+# the time of flight through 1 m below its smallest subnormal): the parameters would be evaluated
+# at wrong times
+num_lower(::Type{Float16}, ::TimeFunction) = error("
+  Time dependent parameters cannot be tracked in Float16: times in seconds are not representable
+  in it (the speed of light is above floatmax(Float16) = 65504, 1 m of flight below its smallest
+  subnormal 6e-8 s). Track in Float32 or Float64.
+")
 
 # Operations on TimeDependentParams capture their numbers (e.g. Float64 lattice parameters and 
 # species constants) in closures. Rebuild the closures of a TimeFunction with the captured Float64 
@@ -81,17 +89,9 @@ num_lower(::Type{T}, t::ForwardDiff.Dual{<:Any,Float64}) where {T<:ForwardDiff.D
 num_lower(::Type{T}, t::SArray{SI,Float64}) where {SI,S<:Union{Float32,Float16},T<:ForwardDiff.Dual{<:Any,S}} = S.(t)
 num_lower(::Type{T}, t::SArray{SI,ForwardDiff.Dual{TAG,Float64,N}}) where {SI,TAG,N,S<:Union{Float32,Float16},T<:ForwardDiff.Dual{<:Any,S}} = T.(t)
 num_lower(::Type{T}, t::S) where {T<:ForwardDiff.Dual{<:Any,<:Union{Float16,Float32}},S<:Tuple} = map(ti->num_lower(T, ti), t)
-function num_lower(::Type{T}, tf::TimeFunction) where {T<:ForwardDiff.Dual{<:Any,<:Union{Float32,Float16}}}
-  S = typeof(tf(0))
-  if S != ForwardDiff.valtype(T)
-    error("
-      Failure to lower TimeFunction with output type $S to $T: if you are ramping
-      the reference energy, for $T support you will need to specify a ramping 
-      TimeFunction of `p_over_q_ref` that outputs $T.
-    ")
-  end
-  return tf
-end
+# Lowered like the value type: evaluated at a Dual time, it returns a Dual of that type
+num_lower(::Type{T}, tf::TimeFunction) where {
+  S<:Union{Float32,Float16},T<:ForwardDiff.Dual{<:Any,S}} = num_lower(S, tf)
 
 function num_lower(::Type{T}, b::BatchParam) where {S<:Union{Float32,Float16},T<:ForwardDiff.Dual{<:Any,S}}
   B = eltype(b)
