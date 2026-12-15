@@ -181,6 +181,20 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   kernel): bitwise equal to the separate launches, compiles no slower, 2-3% faster up to 10^4
   particles and 4-9% slower at 10^5-10^6 on Metal; the same interpreter on the CPU 13% slower.
   Not adopted; CUDA not measured yet.
+- ESR on CUDA (A100, Dec 15 2026, ncu): 10^4 particles are launch bound (~7 µs per launch, ~35-50
+  of 62 ms per turn); at 10^6 the time per type (Float64) is quadrupole 30%, bend 25%, drift-like
+  18%, sextupole 18%, thin multipole 11%. No register spills, but the device functions that are
+  called, not inlined (`integrate_steps!`, `fringe!`, `normalized_field`, the series), get their
+  arguments and reach the coordinates through local memory: stack frames of 112-328 B per thread,
+  the thin multipole wrote 58.6 MB to DRAM per launch where 17 are needed. So `_launch_KA!`
+  compiles CUDA kernels with `always_inline` (a backend field; CPU and Metal backends have none):
+  Float64 10^4 / 10^5 / 10^6 particles -8.6 / -21 / -26%, Float32 -18 / -36 / -49% per turn, the
+  first compile +0.7 s, registers lower (bend 148 -> 108); not bitwise (the bend at rounding level).
+  After it the quadrupole, bend and sextupole kernels use 73-81% of the FP64 pipe (only less
+  arithmetic helps them; one division ~2.2 µs per 10^6 particles per element) and the drift-like
+  and multipole kernels run at the DRAM floor (only fewer launches would help them). On Metal
+  forcing `always_inline` changes nothing (times and results identical): Apple's compiler inlines.
+  Register caps (`maxregs`) were not worth it (-0.8% inlined; up to +40% slower without).
 - Metal facts for such designs: an argument passed by value is limited to 4 KB (Metal.jl ≥ 1.12
   errors, older versions may abort; larger data goes into a device array), so a whole lattice
   cannot be one tuple argument; Metal.jl batches 32 launches per command buffer
