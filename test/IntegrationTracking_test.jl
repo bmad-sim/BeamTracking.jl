@@ -187,4 +187,63 @@
       end
     end
   end
+
+  @testset "Multipole field and edge against exact sums" begin
+    # normalized_field divides once per run of steps between two orders: by + i*bx is
+    # sum_j (knl[j] + i*ksl[j])*z^(ms[j]-1)/(ms[j]-1)!, z = x + i*y, summed here in BigFloat
+    # (orders 0 and `excluding` have no term); every term ~1e-3 at z, so a wrong factorial shows
+    function field_exact(ms, knl, ksl, x, y, excluding)
+      z = Complex{BigFloat}(x, y)
+      term(j) = Complex{BigFloat}(knl[j], ksl[j])*z^(ms[j] - 1)/factorial(big(ms[j] - 1))
+      js = filter(j -> ms[j] >= 1, eachindex(ms))
+      w = sum((term(j) for j in js if ms[j] != excluding); init=zero(z))
+      return imag(w), real(w), sum(j -> abs(term(j)), js)
+    end
+    for (ms, excluding) in (((3,), -1), ((4,), -1), ((2, 5, 9), -1), ((2, 5, 9), 5),
+                            ((1, 2, 3, 4), 1), ((0, 3, 6), -1), ((22,), -1), ((1, 4, 22), -1)),
+        T in (Float64, Float32)
+      T == Float32 && maximum(ms) > 9 && continue # beyond the range of Float32
+      x, y = T(3e-3), T(-2e-3)
+      c = [(-1)^j*prod(1.0:ms[j]-1)/4e-3^(ms[j]-1)*1e-3 for j in eachindex(ms)]
+      knl, ksl = SVector{length(ms)}(T.(c)), SVector{length(ms)}(T.(-0.7 .* reverse(c)))
+      bx, by = BeamTracking.normalized_field(SVector(ms), knl, ksl, x, y, excluding)
+      rx, ry, scale = field_exact(ms, knl, ksl, x, y, excluding)
+      @test abs(bx - rx) < 32*eps(T)*scale && abs(by - ry) < 32*eps(T)*scale
+    end
+    # When every step of each run but its last (m = ms[j], or 1 at the end) divides by a power of two
+    # (orders up to 3, consecutive orders, (3, 5): f = 12), the field is bitwise that of a
+    # division at every step
+    function field_steps(ms, knl, ksl, x, y)
+      by, bx = knl[end], ksl[end]
+      for m in ms[end]-1:-1:1
+        by, bx = (by*x - bx*y)/m, (by*y + bx*x)/m
+        j = findfirst(==(m), ms)
+        isnothing(j) || (by += knl[j]; bx += ksl[j])
+      end
+      return bx, by
+    end
+    for ms in ((3,), (2, 3), (1, 2, 3), (2, 3, 4, 5), (3, 5)), T in (Float64, Float32), k in 1:20
+      x, y = T(1e-3*k*sin(k)), T(-1e-3*k*cos(3k))
+      s = factorial.(ms .- 1) ./ (1e-3*k) .^ (ms .- 1) # terms of similar size
+      knl = SVector{length(ms)}(T.(s .* cos.(k .* ms)))
+      ksl = SVector{length(ms)}(T.(s .* sin.(k .* ms)))
+      @test BeamTracking.normalized_field(SVector(ms), knl, ksl, x, y, -1) ===
+            field_steps(ms, knl, ksl, x, y)
+    end
+    # The multipole edge of order n (multipole_edge!, dividing by n! once) against the
+    # transformation it implements: x -> x + Re[u*(x - i*a*y)], y -> y + Re[u*(y + i*a*x)],
+    # u = (Kn + i*Ks)*z^(n+1)/(n!*4*(n+2)*rel_p), a = (n+3)/(n+1)
+    for n in (3, 5), T in (Float64, Float32)
+      x, px, y, py, dp = T(3e-3), T(1e-4), T(-2e-3), T(-2e-4), T(1e-3)
+      kn, ks = T(2e-2*factorial(n)/4e-3^n), T(-1e-2*factorial(n)/4e-3^n)
+      c = Coords([STATE_ALIVE], [x px y py T(0) dp], nothing, nothing, ())
+      BeamTracking.multipole_edge!(1, c, 1 + dp, 1, false, nothing, nothing, SA[n + 1], SA[kn],
+                                   SA[ks], n, nothing)
+      z = Complex{BigFloat}(x, y)
+      u = Complex{BigFloat}(kn, ks)*z^(n + 1)/(factorial(big(n))*4*(n + 2)*big(1 + dp))
+      a = big(n + 3)/(n + 1)
+      @test abs(c.v[1, 1] - x - real(u*(x - im*a*y))) < 4*eps(x)
+      @test abs(c.v[1, 3] - y - real(u*(y + im*a*x))) < 4*eps(x)
+    end
+  end
 end

@@ -234,6 +234,22 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   hoisted: tilde_m²·beta_0² (`pz*(2 + pz)*tilde_m*tilde_m*beta_0*beta_0` is evaluated left to right:
   a hoisted product is not bitwise). Plain `track!` computes them per element and call (+6% bytes
   allocated, same count; one ESR particle ~1-2% slower, rough); prepared tracking unchanged.
+- Multipole fields with fewer divisions (Dec 15 2026): `normalized_field` multiplies by z through
+  each run of steps between two orders and divides once by f = (ms[j+1]-1)!/(ms[j]-1)! before
+  adding the coefficient (at the end by (ms[1]-1)!, unless 1); `multipole_edge!` puts n! into the
+  denominator of w instead of dividing by k at every step. Divisions per call: sextupole kick 4 ->
+  2, pure quadrupole 2 -> 0 (with a dipole term unchanged, 2: its run divides by f = 1), octupole
+  6 -> 2; edge of order n 2+2n -> 2. The field is bitwise where every step of each run but its last
+  (m = ms[j], or 1 at the end) divides by a power of two (no subnormals): orders <= 3, consecutive
+  orders, ms = (3, 5) (f = 12); ESR, the suite of 196 cases except q of octupoles with spin.
+  Otherwise as many roundings or fewer (BigFloat: medians within 1%, better for sparse high
+  orders). Float16: n! overflows from field order 9 (f) and edge order 7 (4(n+2)n!), those terms
+  are then 0, no NaN (before: 0 at |z| ~ 1e-3, 0.02 at |z| = 0.8 with strength 6e4). Not taken: a
+  reciprocal 1/f per run (one division per kick), +5-8% median error for octupoles and decapoles
+  (1/f rounded); reciprocals precomputed with `mm` (every caller's signature and the ~10 places in
+  the extension that build `mm`). Cost: the bookkeeping of f, normalized_field +2-10% static
+  instructions per lane type (single instances up to +11%) and +3% stored IR, multipole_edge!
+  +0.4-4% and +2.4% (loops: the divisions left the loop bodies); TPS allocations fewer.
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
