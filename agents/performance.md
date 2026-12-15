@@ -107,11 +107,54 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   lane (not vectorized) and are slow per particle too. Where the argument is small, a Taylor series 
   in Horner form (`x*(one(x)/n)` folds to a constant of the number type) behind `all(abs(x) < r)` 
   (one compare, plus one reduction for a `Vec`; a plain branch per thread on GPUs) is faster and as 
-  accurate: `sincos_quaternion` (MatrixKick, spin) through x^10 for |x| < 1, 0.76 eps max vs 1.35 
-  for the functions, derivatives 3e-16 vs 1e-8 (the old small-x branch). Gain: ESR prepared 
+  accurate: `sincos_quaternion` (MatrixKick, spin) through x^10 for |x| < 1 (now through x^9, 
+  shared with `sincos_quaternion_pm`, see below), 0.76 eps max vs 1.35 for the functions, 
+  derivatives 3e-16 vs 1e-8 (the old small-x branch). Gain: ESR prepared 
   1000 particles 217 -> 163 ms, the benchmark's 1-particle setting 1.80 -> 1.30 ms; compile time 
   unchanged; Float32 and Metal errors statistically unchanged (RMS over 100 particles). Test the 
   series against BigFloat with a negative control on a coefficient whose term is above round-off.
+- `sincos_quaternion_pm(x)` (Dec 14 2026, not bitwise): the upright quadrupole body needs the
+  series of x and -x (both planes). With s(x) = 1 + x*(-1/3! + x*R(x)), R(x) = R_e(x²) - x*R_o(x²)
+  (through x^9; c(x) alike), x and -x share the even and odd parts of the tails, and only the last
+  two Horner steps are per sign: 1 multiply and 24 `muladd`s for both instead of 120 multiplies and
+  adds (`sincos_quaternion` takes its first two outputs: 19). Against BigFloat, |x| < 1 (26000
+  arguments, dense near ±1; sample maxima), max ulp of s(x), c(x), s(-x), c(-x): Float64
+  0.85/1.04/0.86/1.04 -> 0.70/0.79/0.69/0.78, Float32 0.85/1.04/0.84/1.00 -> 0.69/0.77/0.69/0.75.
+  Second derivatives (nested Duals) of c(x) 3.2e-16 -> 6.6e-16 relative (the omitted x^10/20!;
+  first derivatives 2.2e-16). `muladd`, not `*` and `+`: unfused, the same series is
+  0.82/0.98/0.80/1.03 (Float32 0.81/1.01/0.79/1.05); Metal fuses it too (on an M4 the series
+  equals the CPU's at all but 7 of 22000 arguments). Splitting all of it (s(±x) = E(x²) ∓ x O(x²))
+  is no cheaper (25 operations) and 1.2-1.4 ulp in c(x): the rounding of the 1/2 in O. LLVM may
+  also split a `muladd` (the SLP vectorizer computes x*R_o once for both signs: an `fmul` and an
+  `fadd`/`fsub` in the native code of the scalar Float32 instance on 1.10 and 1.13, also Float64
+  on 1.13; scalar and SIMD lanes differ at 19 (Float32) and 10 (Float64, 1.13) of 26000
+  arguments, all within 0.8 ulp). Instructions (ESR instances, 1.10, M4): `quadrupole_matrix!`
+  -31%, `quadrupole_magnus6!` -26%, `mkm_quadrupole!` -20% (TPS -3.5%), `expq` -21 to -25%, all
+  BeamTracking instances -2.7%; ESR prepared 1000 particles ~10% faster (Float64 and Float32;
+  shared machine, 2 alternating runs), one particle and TPS unchanged within noise. ESR Float64
+  moves ≤ 2.8e-15 in 2 turns, ≤ 2e-14 in 100 (alive particles; spin q ≤ 2.4e-14 in 2, 3.7e-13 in
+  100); Float32 v ≤ 5.4e-7, spin q ≤ 9.2e-6 (2 turns, 37 particles); Float32 against Float64
+  unchanged (new/old RMS error 0.82-1.24 after 2 turns, 0.96-1.05 after 100, 5 bunches of 100;
+  spin q max 1.70e-4 -> 1.65e-4, RMS 3.16e-5 -> 3.07e-5); Metal Float32 against CPU Float64 with
+  losses (27-44 of 100 lost, chaotic, 5 bunches) new/old RMS 0.29-1.92, CPU 0.03-1.34: no
+  systematic change; TPS bitwise (`sincosq`).
+- Float32 and Float16 (also in `Vec`s and first-order Duals; `ForwardDiff.valtype(eltype(x))`,
+  folded at compile time; nested Duals keep the full series) take that series only through x^6
+  (Dec 15 2026): 19 operations for both signs instead of 25 (`sincos_quaternion` 13 instead of
+  19); the Float64, Dual{Float64} and TPS instances keep the same typed code. (Float16 ran only
+  through x^3 in s and x^4 in c before and after: o/n! is 0 for n > 8.) Over every Float32 x in
+  [2^-12, 1) and -x (1e8 arguments) the maximum errors are those of the full series:
+  0.706/0.805/0.613/0.782 ulp for s(x), c(x), s(-x), c(-x), Dual{Float32} first derivatives
+  1.15/0.80/1.04/1.00 eps (also unfused: 0.84/1.09/0.67/1.04 ulp). The results differ from the
+  full series at ~650 of these arguments, none with |x| ≤ 0.117 (all of ESR's) when each is
+  compiled alone; inlined elsewhere LLVM may fuse the `muladd`s differently (in a threaded test
+  loop old and new differed at ~4800 such arguments, ≤ 0.53 ulp), so this does not imply bitwise
+  tracking. ESR Float32 tracked bitwise as before (100 turns, 1.10 and 1.13, M4; also the 125
+  cases of the bitwise suite and Metal). Shorter is worse: s through x^5 0.712 ulp in s(x); c
+  through x^5 values fine but c'(x) 0.80 -> 0.92 eps; c through x^4 5.4 ulp. Instructions (ESR
+  instances, 1.10, M4): Float32 `quadrupole_matrix!` -7.1%, `quadrupole_magnus6!` -4.5%,
+  `mkm_quadrupole!` -3.4%, `expq` -15 to -18%, `sincos_quaternion` -23 to -27%; Float64
+  instances the same (±1 `movk`, `stp`/`str` pairing).
 - The exact bend (`bend_kick.jl`) uses `asin_s`, `sincos_s`, `sin_s`, `atan2_s` (`math_simd.jl`), 
   series for floats and `Vec`s of them only (TPS and Duals keep the functions): ESR prepared 
   10-1000 particles 8-10% faster, one particle unchanged within noise (A/B with a series for `Vec`s 
