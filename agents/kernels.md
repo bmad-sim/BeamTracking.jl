@@ -43,6 +43,17 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   `literal_pow`'s `N`), so time functions are evaluated in `T` (Metal has no Float64). It is never 
   called for Float64, and converting at evaluation instead (in the closures) would still put 
   Float64 constants into GPU kernels. `num_lower` probes the output type at `zero(T)`.
+- Reference time of Float32/Float16 coordinates (Dec 14 2026): the `Bunch` default is `t_ref = 0.0`
+  for every coordinate type (it was `Float32`), so `t_ref` and `s` (its type) are summed in Float64,
+  bitwise those of a Float64 Bunch, and only the kernels get them lowered (no Float64 in the
+  evaluated chain types; Metal vs CPU max |dv| on ESR with a ramp 8.1e-8 -> 8.4e-8, AC dipole
+  8.9e-8 -> 1.0e-7). Before, on ESR: t_ref off by 7.1e-11 s after 1 turn, 4.0e-7 after 100,
+  3.3e-5 after 1000 (c·dt 9.8 km), s at the end of the ring by 1.3 cm; a ramp of 0.1/s left
+  `p_over_q_ref` 51 ulps off after 1000 turns (now correctly rounded); the response to an AC dipole
+  (1 µrad at 100 kHz) after 1000 turns was off by 155% in x (now 0.8%). Static lines: Float32
+  coordinates bitwise unchanged. SciBmad's `track` already passed a Float64 `t_ref`. The error
+  no longer accumulates, but the kernels still evaluate time functions at the Float32 rounding of
+  the time (up to 6e-8 s at 1.28 s, 1e5 ESR turns: 0.04 rad at 100 kHz).
 - Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
   (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z subtracted
   rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn); now Lp − L and

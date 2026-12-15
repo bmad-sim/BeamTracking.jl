@@ -98,7 +98,8 @@ with `HardEdge(cylindrical_dipole)`).
      as functions for the per-particle ramp) and computes the reference times and energies at full 
      precision. **Only the `RefState` gets values lowered** to the coordinate number type 
      (`num_lower`); `push` lowers kernel arguments itself, and host-side differences (times, 
-     energies, `bunch.t_ref`) must not be rounded to e.g. Float32.
+     energies, `bunch.t_ref`) must not be rounded to e.g. Float32 (the default `t_ref` of a `Bunch`
+     is `0.0` for every coordinate type, see `agents/kernels.md`).
    - Builds `KernelChain(Val{13}(), refstate)` and pushes, in order: IBS, entrance ramp 
      (`reference_momentum_shift!`), entrance aperture/alignment (with the `tilt_ref` roll), the
      entrance magnetic edge, `body`, the exit magnetic edge, exit aperture/alignment, exit ramp

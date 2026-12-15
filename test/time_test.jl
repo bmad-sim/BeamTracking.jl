@@ -359,6 +359,37 @@ end
   end
 end
 
+@testset "Float32 coordinates, Float64 reference time" begin
+  # The reference time and s of a Bunch are Float64 by default also for Float32 coordinates: they
+  # are the sums of the Float64 time steps of the elements, bitwise those of a Float64 Bunch, and the
+  # error of the time of a time dependent strength does not grow with the turns (the kernels get the
+  # time rounded to Float32). 1000 turns of a 1000 m ring with a 1 urad AC kick at 100 kHz: px off
+  # by 1.6e-10 (of 3.6e-7). With a Float32 reference time (t_ref=0f0, the default before Dec 2026)
+  # the time is 4.1e-8 s off and px 1.5e-8
+  e = Species("electron")
+  R = Beamlines.pc_to_R(e, 18e9)
+  ext = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
+  ring = Beamline([Drift(L=1000.0), Multipole(L=0.0, Kn0L=1e-6*sin(2pi*1e5*Time()))];
+                  p_over_q_ref=R, species_ref=e)
+  b64 = Bunch(zeros(1, 6); species=e, p_over_q_ref=R)
+  b32 = Bunch(zeros(Float32, 1, 6); species=e, p_over_q_ref=Float32(R))
+  @test b32.t_ref isa Float64 && b32.s isa Float64
+  @test Bunch(v=zeros(Float32, 1, 6)).t_ref isa Float64
+  for b in (b64, b32)
+    track!(b, ext.prepare(b, ring; notify=false); n_turns=1000)
+  end
+  @test b32.t_ref == b64.t_ref && b32.s == b64.s
+  @test abs(b32.coords.v[1,2] - b64.coords.v[1,2]) < 1e-9
+  @test abs(b64.coords.v[1,2]) > 1e-7 # the kicks do something
+  # Not prepared
+  b64 = Bunch(zeros(1, 6); species=e, p_over_q_ref=R)
+  b32 = Bunch(zeros(Float32, 1, 6); species=e, p_over_q_ref=Float32(R))
+  for b in (b64, b32), turn in 1:3
+    track!(b, ring; notify=false)
+  end
+  @test b32.t_ref == b64.t_ref && b32.s == b64.s
+end
+
 @testset "BatchParam in a time-dependent parameter" begin
   # An AC kicker with a different frequency for each particle: particle i sees element i of the
   # batch (wrapping around, as for other BatchParams), exactly as if it were tracked alone with that

@@ -152,7 +152,9 @@ callback(i, coords, p::TrackPoint)
 
 - `p_over_q_ref`: Reference momentum-over-charge defining the normalization 
   of the phase space coordinates.
-- `t_ref=0.`: Reference time.
+- `t_ref=0.0`: Reference time, a `Float64` also for `Float32`/`Float16` coordinates: it is summed
+  over every element and turn, and the kernels get it rounded to the coordinates' type (`s` has
+  its type; a `Float32` `t_ref` is summed in `Float32`).
 - `species=Species()`: Particle species.
 
 The `Bunch` also holds the position of its reference particle in the `Beamline`, `s` and `step` 
@@ -177,14 +179,16 @@ function Bunch(;
   weight=nothing,
   callbacks=(),
   p_over_q_ref=(float_type(eltype(v)))(NaN), 
-  t_ref=(float_type(eltype(v)))(0), 
+  t_ref=0.0, 
   species=Species(),
 )
   size(v, 2) == 6 || error("The number of columns of the particle coordinates vector `v` must be equal to 6")
   return Bunch(species, p_over_q_ref, t_ref, Coords(state, v, q, weight, callbacks))
 end
 
-function Bunch(v::AbstractMatrix, q=nothing, weight=nothing; p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=(float_type(eltype(v)))(0), species=Species(), callbacks=())
+function Bunch(v::AbstractMatrix, q=nothing, weight=nothing;
+               p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=0.0, species=Species(),
+               callbacks=())
   size(v, 2) == 6 || error("The number of columns must be equal to 6")
   N_particle = size(v, 1)
   state = similar(v, UInt8, N_particle)
@@ -192,7 +196,9 @@ function Bunch(v::AbstractMatrix, q=nothing, weight=nothing; p_over_q_ref=(float
   return Bunch(species, p_over_q_ref, t_ref, Coords(state, v, q, weight, callbacks))
 end
 
-function Bunch(v::AbstractVector, q=nothing, weight=nothing; p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=(float_type(eltype(v)))(0), species=Species(), callbacks=())
+function Bunch(v::AbstractVector, q=nothing, weight=nothing;
+               p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=0.0, species=Species(),
+               callbacks=())
   length(v) == 6 || error("Bunch accepts a N x 6 matrix of N particle coordinates,
                             or alternatively a single particle as a vector. Received 
                             a vector of length $(length(v))")
