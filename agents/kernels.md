@@ -57,6 +57,18 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
   ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
   +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- Float32 over many turns (Dec 15 2026): rounding that is the same in every element or turn
+  (coherent) adds up linearly and dominates long-term errors; random rounding adds up as a square
+  root. Found that way: Yoshida weights rounded one by one did not sum to 1 (every element 1.2e-7
+  too long or short: ESR tunes -5e-6/-1e-5), `t_ref` summed in Float32 (3.3e-5 s after 1000 ESR
+  turns), the spin norm (|q|^2 - 1 grows linearly), the spin tune (rounded `a`, the same rounding
+  of `expq` in every arc bend), `sin(phi0 + small)` near a zero crossing. To tell them apart:
+  compare the Float32 tunes and the errors after 10-1000 turns with the parameter-rounding floor
+  (Float64 tracking with every parameter rounded to Float32), and the local error per element with
+  eps32 times its output. A change that rounds a shared quantity once (a reciprocal 1/pt reused, a
+  constant computed per element) must be checked on a ring of identical elements over hundreds of
+  turns: ESR and per-kernel BigFloat checks do not show it (a reused 1/sinc in the exact bend: +5-8%
+  rms in y, py on 100 identical bends after 300 turns).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
