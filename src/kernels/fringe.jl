@@ -104,12 +104,13 @@ has_face(e::SIMD.Vec) = true
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
-    xp = px/ps
-    yp = py/ps
+    inv_ps = inv(ps)
+    xp = px*inv_ps
+    yp = py*inv_ps
     yp_2 = yp*yp
-    yp_factor = 1 + yp_2
+    inv_yp_factor = inv(1 + yp_2)
 
-    y_sqrt2 = 1 + sgn*K*xp*yp/(ps*yp_factor)*2*y
+    y_sqrt2 = 1 + sgn*K*xp*yp*inv_ps*inv_yp_factor*2*y
     good_sqrt = (y_sqrt2 > 0)
     coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -118,9 +119,9 @@ has_face(e::SIMD.Vec) = true
 
     new_y  = 2*y/(1 + y_sqrt)
     new_y2 = new_y*new_y
-    new_py = py - sgn*K*xp/yp_factor*new_y
-    new_x  = x  + sgn*K/(2*ps)*new_y2/yp_factor*((1 + xp*xp) - 2*xp*xp*yp_2/yp_factor)
-    new_z  = v[i,ZI]  - sgn*K*rel_p*xp/(2*ps2)*(1 - yp_2)/(yp_factor*yp_factor)*new_y2
+    new_py = py - sgn*K*xp*inv_yp_factor*new_y
+    new_x  = x  + sgn*K*inv_ps/2*new_y2*inv_yp_factor*((1 + xp*xp) - 2*xp*xp*yp_2*inv_yp_factor)
+    new_z  = v[i,ZI]  - sgn*K*rel_p*xp*inv_ps*inv_ps/2*(1 - yp_2)*inv_yp_factor*inv_yp_factor*new_y2
 
     v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
     v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
@@ -177,15 +178,17 @@ end
       # u = c*z^(n+1), w = c*z^n, z = x + i*y, c = sgn*(Kn + i*Ks)/(n!*4*(n+2)*rel_p)
       x = v[i,XI]
       y = v[i,YI]
+      one_s = one(float_type(eltype(v))) # (the ratios of integers below as scalars, not lanes)
       for j in 1:length(mm)
         n = mm[j] - 1
         if (n >= 1) & (n <= nmax)
-          nfac = one(float_type(eltype(v))) # n!: in c, not a division per step below
+          nfac = one_s # n!: in c, not a division per step below
           for k in 2:n
             nfac *= k
           end
-          wr = sgn*kn[j]/(4*(n + 2)*nfac*rel_p)
-          wi = sgn*ks[j]/(4*(n + 2)*nfac*rel_p)
+          wscale = sgn/(4*(n + 2)*nfac*rel_p)
+          wr = kn[j]*wscale
+          wi = ks[j]*wscale
           for k in 1:n
             t  = wr*x - wi*y
             wi = wr*y + wi*x
@@ -193,11 +196,12 @@ end
           end
           ur = wr*x - wi*y
           ui = wr*y + wi*x
-          fx_over_rel_p += -(ur*x + (n + 3)*ui*y/(n + 1))
-          fy_over_rel_p += -(ur*y - (n + 3)*ui*x/(n + 1))
+          ui_n = ui*(one_s*(n + 3)/(n + 1))
+          fx_over_rel_p += -(ur*x + ui_n*y)
+          fy_over_rel_p += -(ur*y - ui_n*x)
           alphax += -((n + 1)*wr*x + (n + 3)*wi*y + ur)
-          alphay += (n + 1)*wi*x - (n + 3)*wr*y - (n + 3)*ui/(n + 1)
-          betax += -((n + 1)*wr*y - (n + 3)*wi*x) + (n + 3)*ui/(n + 1)
+          alphay += (n + 1)*wi*x - (n + 3)*wr*y - ui_n
+          betax += -((n + 1)*wr*y - (n + 3)*wi*x) + ui_n
         end
       end
 
@@ -208,8 +212,9 @@ end
       alive = (coords.state[i] == STATE_ALIVE)
       delta_1 = one(delta)
       delta = vifelse(good_delta, delta, delta_1)
-      px_over_delta = v[i,PXI]/delta
-      py_over_delta = v[i,PYI]/delta
+      inv_delta = inv(delta)
+      px_over_delta = v[i,PXI]*inv_delta
+      py_over_delta = v[i,PYI]*inv_delta
 
       new_x  = v[i,XI] - fx_over_rel_p
       new_y  = v[i,YI] - fy_over_rel_p
@@ -217,11 +222,11 @@ end
       new_py = alphay*px_over_delta + (1 - alphax)*py_over_delta
       px_z = new_px
       if !isnothing(p0) # px - p0 in and out: the terms of p0, (1 + alphax)/delta - 1 written out
-        new_px += p0*(alphax*(1 + alphax) + alphay*betax)/delta
-        new_py += p0*alphay/delta
+        new_px += p0*(alphax*(1 + alphax) + alphay*betax)*inv_delta
+        new_py += p0*alphay*inv_delta
         px_z = new_px + p0
       end
-      new_z  = v[i,ZI] + px_z/rel_p*fx_over_rel_p + new_py/rel_p*fy_over_rel_p
+      new_z  = v[i,ZI] + (px_z*fx_over_rel_p + new_py*fy_over_rel_p)/rel_p
 
       v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
       v[i,PXI] = vifelse(alive, new_px, v[i,PXI])
@@ -282,8 +287,9 @@ end
         pr = kn[j]
         pi_ = ks[j]
         for k in 1:n+1
-          t   = (pr*x - pi_*y)/k
-          pi_ = (pr*y + pi_*x)/k
+          inv_k = one(float_type(eltype(v)))/k
+          t   = (pr*x - pi_*y)*inv_k
+          pi_ = (pr*y + pi_*x)*inv_k
           pr  = t
         end
         bz += sgn*pi_
@@ -389,14 +395,15 @@ end
   alive = (coords.state[i] == STATE_ALIVE)
   xi_den_1 = one(xi_den)
   xi_den = vifelse(good_xi, xi_den, xi_den_1)
-  xi = xi_num/xi_den
+  inv_xi_den = inv(xi_den)
+  xi = xi_num*inv_xi_den
 
   # The angle by which the field turns the momentum in the wedge, theta + the angle from (ps, px_0)
   # to (new_ps, new_px), is atan2(Kn0*C, D), with P, S the new px, ps without the field: C written
   # without dividing by Kn0 (new_ps - S = Kn0*x*sin_theta*(2P - Kn0*x*sin_theta)/(new_ps + S)), so
   # that the wedge is analytic at Kn0 = 0 (and accurate at small Kn0, where theta + atan2(...)
   # cancels). Lp/pt = angle/Kn0
-  C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)/xi_den + S)
+  C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)*inv_xi_den + S)
   D = new_ps*S + new_px*P
   good_D = (D > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
@@ -404,8 +411,9 @@ end
   alive = (coords.state[i] == STATE_ALIVE)
   D_1 = one(D)
   D = vifelse(good_D, D, D_1)
-  angle = Kn0*C/D
-  Lp_over_pt = C/D*atanc(angle)
+  C_over_D = C/D
+  angle = Kn0*C_over_D
+  Lp_over_pt = C_over_D*atanc(angle)
 
   new_x  = v[i,XI]*cos_theta + xi
   new_y  = v[i,YI] + v[i,PYI]*Lp_over_pt
@@ -460,9 +468,12 @@ end
   ps2_1 = one(ps2)
   ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
+  # (x = x*ps/(c*ps - s*px) would save a division, but its rounding adds up in rings of identical
+  # bends with faces: Float32, 100 bends, 300 turns, rms px +14-34%)
   t = s/c
+  inv_ps = inv(ps)
 
-  denom = 1 - t*px/ps
+  denom = 1 - t*px*inv_ps
   abs_denom = abs(denom)
   denom_1 = one(denom)
   denom_0 = zero(denom)
@@ -472,7 +483,7 @@ end
   denom = vifelse(good_denom, denom, denom_1)
 
   new_x = v[i,XI]/(c*denom)
-  coeff = s*new_x/ps
+  coeff = s*new_x*inv_ps
   # px*c + ps*s less that of the reference, with ps - ps_ref written out
   dps = (v[i,PZI]*(2 + v[i,PZI]) - v[i,PXI]*(v[i,PXI] + 2*px_ref) - v[i,PYI]*v[i,PYI])/(ps + ps_ref)
   new_px = v[i,PXI]*c + dps*s

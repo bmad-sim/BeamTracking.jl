@@ -132,6 +132,12 @@ Tracks a particle through a sector bend via exact tracking.
   alive = (coords.state[i] == STATE_ALIVE)
   pt2_1 = one(pt2)
   pt = sqrt(vifelse(good_momenta, pt2, pt2_1))
+  # Divisions are the most costly arithmetic: 1/pt, 1/gp_safe once each. Not in arg, xi1, dxi1 and
+  # by sinc_thetap: the rounding of 1/pt (of the same pt in every bend) would add up in px, that of
+  # 1/((nasty_sqrt + cplus)*(1 + cos_theta)) (about 1/4 in every bend) in x, that of 1/sinc_thetap
+  # (about the same in identical bends) in y (Float32 ESR, 2 turns: rms errors of px and x +23%,
+  # +35%; a ring of 100 identical bends, 300 turns: y, py +5-8%)
+  inv_pt = inv(pt)
 
   arg = v[i,PXI] / pt
   abs_arg = abs(arg)
@@ -144,7 +150,7 @@ Tracks a particle through a sector bend via exact tracking.
   arg_s = vifelse(good_arg, arg, arg_0)
   asin_arg = asin_s(arg_s)
   phi1 = theta + asin_arg
-  gp = Kn0 / pt
+  gp = Kn0*inv_pt
   h = 1 + g*v[i,XI] 
   splus, cplus = sincos_s(phi1)
   sinc_theta, sin_theta, cos_theta, sgn, Ls, alpha0, xi0, one_sinc_half_theta, chord0, sin_t4,
@@ -164,9 +170,10 @@ Tracks a particle through a sector bend via exact tracking.
   good_gp = (abs_gp > gp_0)
   gp_1 = one(gp)
   gp_safe = vifelse(good_gp, gp, gp_1)
+  inv_gp = inv(gp_safe)
   pos_cplus = (cplus > 0)
   xi1 = alpha/(nasty_sqrt + cplus)
-  xi2 = (nasty_sqrt - cplus)/gp_safe
+  xi2 = (nasty_sqrt - cplus)*inv_gp
   xi = vifelse(!good_gp | pos_cplus, xi1, xi2)
 
   # x = x*cos_theta - xi0 + xi and px = pt*sin(phi1 - thetap) without the cancellations of size
@@ -177,12 +184,12 @@ Tracks a particle through a sector bend via exact tracking.
   one_cos_asin = arg_s*arg_s/(1 + sqrt(1 - arg_s*arg_s))
   dsplus = cos_theta*arg_s - sin_theta*one_cos_asin
   dcplus = -sin_theta*arg_s - cos_theta*one_cos_asin
-  dgp = (Kn0 - g + g*(py_0*py_0 - v[i,PZI]*(2 + v[i,PZI]))/(1 + pt))/pt
+  dgp = (Kn0 - g + g*(py_0*py_0 - v[i,PZI]*(2 + v[i,PZI]))/(1 + pt))*inv_pt
   dalpha = 2*Ls*(dsplus + g*v[i,XI]*splus) - Ls*Ls*(dgp*h*h + g*g*v[i,XI]*(1 + h))
   dcond = dcplus*(cplus + cos_theta) + dgp*alpha + g*dalpha
   dsqrt = dcond/(nasty_sqrt + 1)
   dxi1 = (dalpha*(1 + cos_theta) - alpha0*(dsqrt + dcplus))/((nasty_sqrt + cplus)*(1 + cos_theta))
-  dxi2 = (dsqrt - dcplus - dgp*xi0)/gp_safe
+  dxi2 = (dsqrt - dcplus - dgp*xi0)*inv_gp
   dxi = vifelse(!good_gp | pos_cplus, dxi1, dxi2)
 
   # phi1 - thetap = 2*sgn*(atan2(xi, negative_Lcv) - atan2(xi0, sgn*Ls)) - asin_arg, where
@@ -226,8 +233,8 @@ Tracks a particle through a sector bend via exact tracking.
 
   new_x = v[i,XI]*cos_theta + dxi
   new_px = vifelse(sgn == 0, px_0, pt*sin_s(dphi))  # (L = 0: dphi = -asin_arg from atan2(0, 0))
-  new_y = v[i,YI] + v[i,PYI]*Lp/pt
-  new_z = v[i,ZI] - rel_p*(dLp + L*b0E2_pt2/(b0E*(b0E + pt)))/pt
+  new_y = v[i,YI] + v[i,PYI]*Lp*inv_pt
+  new_z = v[i,ZI] - rel_p*(dLp + L*b0E2_pt2/(b0E*(b0E + pt)))*inv_pt
   v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
   v[i,PXI] = vifelse(alive, new_px, v[i,PXI])
   v[i,YI]  = vifelse(alive, new_y,  v[i,YI])
@@ -248,7 +255,7 @@ Tracks a particle through a sector bend via exact tracking.
     beta_gamma2 = beta_gamma*beta_gamma
     gamma_minus_1 = beta_gamma2/(1 + sqrt(1 + beta_gamma2))
     gamma = gamma_minus_1 + 1
-    vt_over_rel_p = Lp/pt
+    vt_over_rel_p = Lp*inv_pt
     factor = vt_over_rel_p*Kn0
     coeff = a*factor*gamma_minus_1*py_0/rel_p2
 
