@@ -138,16 +138,18 @@ end
 
 Quaternion multiplication`q1 * q2` where `q2 = [q20, q2x, q2y, q2z]`.
 This form of `quat_mul` is used when the quaternions are particle (spin) coordinates and is needed
-with SIMD-parallelized tracking.
+with SIMD-parallelized tracking. In Float32 and Float16 the quaternions must be unit quaternions:
+the product is renormalized to `|q3| = 1`.
 """
 function quat_mul(q1, q20, q2x, q2y, q2z)
-  a1, b1, c1, d1 = q1[Q0], q1[QX], q1[QY], q1[QZ]
-  a2, b2, c2, d2 = q20, q2x, q2y, q2z
-  @FastGTPSA begin
-    a3 = a1*a2 - b1*b2 - c1*c2 - d1*d2
-    b3 = a1*b2 + b1*a2 + c1*d2 - d1*c2
-    c3 = a1*c2 - b1*d2 + c1*a2 + d1*b2
-    d3 = a1*d2 + b1*c2 - c1*b2 + d1*a2
+  a3, b3, c3, d3 = quat_mul(q1, (q20, q2x, q2y, q2z))
+  # Float32/Float16: rounding changes |q|^2 by a fraction of eps per rotation, with the same sign
+  # turn after turn (the same rotations), so |q| of a spin would drift linearly with the number of
+  # turns. Renormalize with one Newton step of 1/sqrt(n) about 1 (no sqrt or division). Float64,
+  # TPS and Duals unchanged (the condition is resolved at compile time)
+  if a3 isa Union{Float32,Float16} || (a3 isa SIMD.Vec && eltype(a3) <: Union{Float32,Float16})
+    f = (3 - (a3*a3 + b3*b3 + c3*c3 + d3*d3))/2
+    return (a3*f, b3*f, c3*f, d3*f)
   end
   return (a3, b3, c3, d3)
 end
@@ -156,12 +158,23 @@ end
 """
     quat_mul(q1, q2) -> q3 = q1*q2
 
-Quaternion multiplication`q1 * q2`.
+Quaternion multiplication`q1 * q2`, not renormalized in Float32 (it also builds the rotations of
+the orbit coordinates, e.g. `rot_quaternion`).
 
 Also see `quat_mul(q1, q20, q2x, q2y, q2z)` which iss the form of `quat_mul` that is used when 
 the quaternions are particle (spin) coordinates and is needed with SIMD-parallelized tracking.
 """
-@inline quat_mul(q1, q2) = quat_mul(q1, q2[Q0], q2[QX], q2[QY], q2[QZ])
+function quat_mul(q1, q2)
+  a1, b1, c1, d1 = q1[Q0], q1[QX], q1[QY], q1[QZ]
+  a2, b2, c2, d2 = q2[Q0], q2[QX], q2[QY], q2[QZ]
+  @FastGTPSA begin
+    a3 = a1*a2 - b1*b2 - c1*c2 - d1*d2
+    b3 = a1*b2 + b1*a2 + c1*d2 - d1*c2
+    c3 = a1*c2 - b1*d2 + c1*a2 + d1*b2
+    d3 = a1*d2 + b1*c2 - c1*b2 + d1*a2
+  end
+  return (a3, b3, c3, d3)
+end
 
 
 @inline quat_inv(q) = (q[Q0], -q[QX], -q[QY], -q[QZ])
@@ -250,8 +263,8 @@ function rot_quaternion(x_rot, y_rot, z_rot)
   qz = (cos(z_rot/2), 0, 0, sin(z_rot/2))
   qx = (cos(x_rot/2), sin(x_rot/2), 0, 0)
   qy = (cos(y_rot/2), 0, sin(y_rot/2), 0)
-  q = quat_mul(qx, qz[Q0], qz[QX], qz[QY], qz[QZ])
-  q = quat_mul(qy, q[Q0], q[QX], q[QY], q[QZ])
+  q = quat_mul(qx, qz)
+  q = quat_mul(qy, q)
   return (q[Q0], q[QX], q[QY], q[QZ])
 end
 
@@ -260,7 +273,7 @@ function inv_rot_quaternion(x_rot, y_rot, z_rot)
   qz = (cos(z_rot/2), 0, 0, -sin(z_rot/2))
   qx = (cos(x_rot/2), -sin(x_rot/2), 0, 0)
   qy = (cos(y_rot/2), 0, -sin(y_rot/2), 0)
-  q = quat_mul(qx, qy[Q0], qy[QX], qy[QY], qy[QZ])
-  q = quat_mul(qz, q[Q0], q[QX], q[QY], q[QZ])
+  q = quat_mul(qx, qy)
+  q = quat_mul(qz, q)
   return (q[Q0], q[QX], q[QY], q[QZ])
 end
