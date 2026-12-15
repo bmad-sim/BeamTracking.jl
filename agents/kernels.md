@@ -200,18 +200,23 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   n_chunks=Threads.nthreads(), <launch keywords>)` runs n_turns turns, calling
   `before_turn(b, turn, particles)` before each. With `use_cpu_multithreading` on the CPU (without
   KernelAbstractions) the threads are started once per call: the particles are split into chunks,
-  each tracked through all turns by one task with its own `Bunch` (sharing the coordinates) and
-  serial launches over its rows (`launch!(coords, kc, opts, particles::UnitRange)`, `run!(bunch,
-  pc, opts, particles)`); `before_turn` gets the chunk's Bunch and rows.
+  each tracked through all turns by one task with its own `Bunch` (sharing the coordinates except
+  the state, below) and serial launches over its rows (`launch!(coords, kc, opts,
+  particles::UnitRange)`, `run!(bunch, pc, opts, particles)`); `before_turn` gets the chunk's Bunch
+  and rows.
   - Chunks: multiples of M = max(SIMD lane width of `launch!`, 128 B / sizeof(T)) rows (16
     Float64, 32 Float32), about cld(N, n_chunks), the last takes the rest. The lane width makes
     every particle take the path it takes without chunks (SIMD lanes, native lanes, single); 128 B
     is a multiple of every common cache line (64 B on x86 and most ARM, 128 B on Apple M and
-    POWER), so no two threads write one line of a coordinate. Nothing is detected at load or
-    precompile time (portable, not tuned to one machine). The `UInt8` state is not aligned: 8
-    chunks share one of its lines, and the kernels store to it unconditionally (56
-    `coords.state[i] = vifelse(...)` in `src/`). Chunks of 128 B in every per-particle array
-    (128 particles) were measured and not kept (below).
+    POWER), so no two threads write one line of a coordinate (if its column starts on a line:
+    N·sizeof(T) a multiple of the line size). Nothing is detected at load or precompile time
+    (portable, not tuned to one machine). The `UInt8` state of a chunk of 16 rows is 16 B, so 4
+    (64-B lines) or 8 (128-B) chunks share each of its lines, and the kernels store to it
+    unconditionally (56 `coords.state[i] = vifelse(...)` in `src/`). So each chunk tracks with its
+    own copy of the state (`similar`: N bytes, of which only the chunk's rows are copied in and,
+    in a `finally`, back); the `Coords` type is the same, so are the kernels. In that copy only
+    the chunk's rows are current: `before_turn` must use the state of the chunk's Bunch. Chunks
+    of 128 B in every per-particle array (128 particles) were measured and not kept (below).
   - `Threads.@threads :dynamic` over the chunks (it can be nested in another threaded region,
     `:static` cannot). TPS coordinates are tracked serially, neither in chunks nor per launch
     (`launch!` threads only isbits coordinates): GTPSA before v2 is not thread-safe (TPS in chunks
@@ -231,11 +236,13 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
     `n_chunks = 3` (so also with one thread on CI; the last chunk of 45 and 301 Float64, 301 and
     1001 Float32, has SIMD lanes, native lanes and a single particle): static, ramps,
     `ramp_update_each_particle`, spin (`q` bitwise), Float32 (also with spin), muons, IBS, TPS
-    (serial), the chunk ranges and `before_turn` calls; negative controls: chunks of one shared
-    Bunch differ; chunks of 128 particles fail 10 range checks (all but Float32 301, whose chunks
-    are the same); TPS forced into chunks aborts on 4 threads. The test of `launch!`'s isbits
-    guard (TPS through a Beamline with threads) only fails with two or more threads, not on CI's
-    single thread.
+    (serial), the chunk ranges and `before_turn` calls, particles lost at the aperture in every
+    chunk (state, and the losses `before_turn` sees per chunk and turn); negative controls: chunks
+    of one shared Bunch differ; chunks of 128 particles fail 10 range checks (all but Float32 301,
+    whose chunks are the same); TPS forced into chunks aborts on 4 threads; without the copy back
+    of the state 1 check fails, without the copy in 29 (the shared state before passes). The
+    test of `launch!`'s isbits guard (TPS through a Beamline with threads) only fails with two or
+    more threads, not on CI's single thread.
   - Measured with a prototype of the same design (ESR Float64, Apple M4, ms per turn, best of 4,
     10, 14 threads; serial / threads per launch / chunks of 16 rows): 100 particles
     7.41 / 28.5 / 2.85, 1000 68.9 / 61.4 / 9.3, 10^4 699 / 147 / 73, 10^5 7161 / 989 / 776.
@@ -250,9 +257,21 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
     below ~10^4 particles and gain nothing at 10^4. AMD EPYC 7763 (NERSC), 64 threads, 16 rows,
     serial vs threaded: 100 particles (7 chunks) 10.93 vs 10.12 (1.08x), 1000 (63 chunks) 103 vs
     16.4 (6.3x), 10^4 (chunks of 160) 1029 vs 39.9 (26x), 10^5 10370 vs 288 (36x); FODO 64
-    particles (4 chunks) 0.359 vs 0.333. Open: whether the small chunks on many-core x86 lose to
-    false sharing on the state (8 chunks per line), to be measured there by varying `n_chunks`
-    (the same code, chunks of 16, 64 and 128 particles). Serial cost of the Dec 14 work: +2.2% at
+    particles (4 chunks) 0.359 vs 0.333 (all these with the state shared). Small chunks ran far
+    below one chunk alone there (ESR 1000: 15 ms per turn vs 1.9): false sharing of the state,
+    found by tracking with one array at a time private per chunk (jobs alone on a node, each case
+    bitwise; scripts in the handoff of Dec 14): a private state alone was as fast as separate
+    Bunches, private `v` and `q` gained nothing at N = 1000 (aligned columns; ~20% at N = 300,
+    whose columns start mid-line), the range boxed at each dynamic `run!` call (32 B per chain and
+    chunk) cost nothing, `:static` scheduling a little only when pinned. With the state copy per
+    chunk (the package, 64 threads, before vs after, ms per turn): ESR 100 7.2-9.3 vs 4.3-4.6,
+    300 10.2-11.1 vs 6.2-6.4, 1000 15.2-15.5 vs 9.8, 10^4 30.5-34.2 vs 31.4-32.5 (same), spin
+    1000 35.3 vs 11.9-13.7, Float32 1000 14.1-14.7 vs 7.4, FODO 256 0.35-0.41 vs 0.11, 1000 0.70
+    vs 0.18 (pinned 0.67 vs 0.12), 10^4 and 10^6 the same (10^6: 163 ms unpinned, 107 pinned).
+    Apple M4 Pro, 10 threads: ESR 100 3.05-3.10 vs 2.28-2.30, 1000 10.2 vs 9.43, FODO 256 0.209-
+    0.215 vs 0.178-0.182; 10^4 and FODO 10^6 the same. The remaining ESR gap (9.8 vs 1.9) is the
+    same with separate Bunches: not shared data of BeamTracking (open: clock, L3, the lattice
+    data read by every thread). Serial cost of the Dec 14 work: +2.2% at
     1000 particles vs 153b86b, from the Float32 and edge kernels, not the threading (with vs
     without it 0.999); one particle +0.5% (noise).
 - Two prepared bugs (Dec 14 2026):

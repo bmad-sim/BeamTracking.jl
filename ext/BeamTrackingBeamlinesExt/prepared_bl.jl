@@ -207,10 +207,12 @@ end
 # the Bunch tracked, particles the range of its particles). With use_cpu_multithreading on the CPU
 # (without KernelAbstractions), the threads are started once per call: the particles are split into
 # n_chunks chunks (by default one per thread), each tracked through all turns by one task with its
-# own copy of the Bunch (sharing the coordinates) and serial launches; a single chunk is tracked
-# serially. With IBS (the statistics of the whole Bunch before each kick) and several chunks each
-# launch is threaded instead. TPS coordinates are tracked serially (only isbits coordinates are
-# chunked): GTPSA before v2 is not thread-safe
+# own copy of the Bunch and serial launches. The copies share the coordinates except the state: each
+# has its own, copied back at the end, in which only its rows (particles) are current (before_turn
+# must read and write the state of b, not of bunch). A single chunk is tracked serially. With IBS
+# (the statistics of the whole Bunch before each kick) and several chunks each launch is threaded
+# instead. TPS coordinates are tracked serially (only isbits coordinates are chunked): GTPSA before
+# v2 is not thread-safe
 function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1,
                 before_turn=nothing, n_chunks::Integer=Threads.nthreads(), kwargs...)
   n_chunks >= 1 || throw(ArgumentError("n_chunks must be at least 1"))
@@ -221,8 +223,10 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   #   particle takes the same path (SIMD lanes, native lanes or single) as without chunks, and the
   #   results are bitwise the same. The max with the native width covers wide SVE (e.g. 2048 bits);
   # - of 128 bytes per coordinate, a multiple of every common cache line (64 B on x86 and most ARM,
-  #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate.
-  #   (128 B of the byte-sized state too, chunks of 128 particles, ran slower: agents/kernels.md)
+  #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate
+  #   (when its column starts on a line: N*sizeof(T) a multiple of the line size).
+  #   (128 B of the byte-sized state too, chunks of 128 particles, ran slower: agents/kernels.md;
+  #   each chunk writes the state in its own copy instead, below)
   # Nothing is detected at load or precompile time
   T = eltype(bunch.coords.v)
   M = max(T <: BeamTracking.SIMD.ScalarTypes ? Int(BeamTracking.pick_vector_width(T)) : 1,
@@ -241,12 +245,25 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
                                             bunch.step
     track_chunk = c -> begin
       r = (c - 1)*len + 1:min(c*len, N)
-      b = Bunch(species, p_over_q_ref, t_ref, s, step, getfield(bunch, :coords))
-      for turn in 1:n_turns
-        isnothing(before_turn) || before_turn(b, turn, r)
-        for pc in chains
-          @noinline run!(b, pc, opts, r)
+      # The state in a copy per chunk (its rows copied in and back), the other arrays shared: the
+      # state of a chunk of 16 rows is 16 bytes, so several chunks share each of its cache lines,
+      # and the kernels store it at every element (shared, 63 chunks of 16 particles were 1.5x (ESR)
+      # to 3.8x (FODO) slower on a 64-core EPYC). The same Coords type (for a Vector state, as
+      # Bunch makes it), so the same kernels; the copy is of N bytes, only the chunk's rows touched
+      coords = getfield(bunch, :coords)
+      state = similar(coords.state)
+      copyto!(state, first(r), coords.state, first(r), length(r))
+      b = Bunch(species, p_over_q_ref, t_ref, s, step,
+                BeamTracking.Coords(state, coords.v, coords.q, coords.weight, coords.callbacks))
+      try
+        for turn in 1:n_turns
+          isnothing(before_turn) || before_turn(b, turn, r)
+          for pc in chains
+            @noinline run!(b, pc, opts, r)
+          end
         end
+      finally
+        copyto!(coords.state, first(r), state, first(r), length(r))
       end
       if c == 1
         bunch.t_ref = b.t_ref

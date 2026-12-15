@@ -189,9 +189,11 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   serial). Chunks of 128 particles (128 B of the `UInt8` state) were slower on 10 threads up to
   1000 particles (100: 8.03 vs 3.04 ms per turn, serial; 1000: 11.2 vs 10.0) and equal at 10^4
   (80.4 vs 79.3), so chunks stay multiples of 16 Float64 rows. On a 64-thread AMD EPYC chunks of
-  16 rows gain 1.08x at 100 particles, 6.3x at 1000, 36x at 10^5; open there: false sharing on
-  the state (8 chunks per cache line, 56 unconditional stores in the kernels), to be measured by
-  varying `n_chunks`.
+  16 rows gained 1.08x at 100 particles, 6.3x at 1000, 36x at 10^5 with the state shared; it was
+  false-shared (16 B of state per chunk, 56 unconditional stores in the kernels), so each chunk
+  now tracks with its own copy of the state: 1.5-3.8x more for small chunks there (`kernels.md`).
+  General lesson: a per-particle array of bytes written per element needs care in any chunked
+  threading; finding it took varying one array at a time (private per chunk), not chunk sizes.
   Portability: AVX-512 and SVE-512 are unchanged by construction (native = 64 bytes); not 
   measured: SVE-256 (Graviton 3, like AVX2), SSE-only x86 and the generic 16-byte targets (half the 
   register budget of NEON/AVX2 for these vectors).

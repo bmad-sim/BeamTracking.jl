@@ -149,6 +149,21 @@ using Random
   test_chunks(ramp, n -> Bunch(vc[1:n,:]), r301)
   test_chunks(ramp, n -> Bunch(Float32.(vc[1:n,:])), r1001f; ramp_update_each_particle=true)
   test_chunks(ramp, n -> Bunch(vc[1:n,:], qc[1:n,:]), r301; ramp_update_each_particle=true)
+  # Particles lost at the aperture (x beyond ±0.1) in every chunk: each chunk writes the state in
+  # its own copy, whose rows are copied back
+  vl = copy(vc); vl[:, 1] .= 0.15 .* sin.(1:1001)
+  test_chunks(bl, n -> Bunch(vl[1:n,:]; p_over_q_ref=R, species=e), r301)
+  # (and before_turn sees the current state of its rows)
+  nlost(b, r) = count(!=(BeamTracking.STATE_ALIVE), view(b.coords.state, r))
+  lost1, lost3, lk3 = [], [], ReentrantLock()
+  b301 = Bunch(vl[1:301,:]; p_over_q_ref=R, species=e)
+  track!(b301, cbl; n_turns=3,
+         before_turn=(b, t, r) -> append!(lost1, [(t, c, nlost(b, c)) for c in r301]))
+  track!(Bunch(vl[1:301,:]; p_over_q_ref=R, species=e), cbl; n_turns=3,
+         use_cpu_multithreading=true, n_chunks=3,
+         before_turn=(b, t, r) -> lock(() -> push!(lost3, (t, r, nlost(b, r))), lk3))
+  @test all(r -> 0 < nlost(b301, r) < length(r), r301)
+  @test sort(lost3) == sort(lost1) && any(l -> l[3] > 0, lost1)
   # One chunk (n_chunks=1, or fewer particles than a chunk) is tracked as without threads
   b1 = Bunch(vc[1:301,:]; p_over_q_ref=R, species=e)
   b2 = Bunch(vc[1:301,:]; p_over_q_ref=R, species=e)
