@@ -4,6 +4,93 @@ Part of the BeamTracking agent guide: `AGENTS.md` at the top of the repository i
 every session loads (with `../SciBmad/AGENTS.md`); this file is read when working on the kernels in `src/` and on kernel chains, `prepare` and prepared tracking.
 Sections quoted by name are in the core, in another file of `agents/`, or in SciBmad's guide.
 
+### Numerical forms that must stay as written (read before rewriting any kernel expression)
+
+Many kernel expressions are written in a particular form for accuracy (mostly Float32, but also
+Float64), for bitwise equalities the tests rely on, or for speed that was measured. Rewriting them
+algebraically ("simplify", hoist, merge divisions, reorder a sum) silently undoes that work: the
+tests still run and ESR still tracks, but errors grow coherently over turns. This register lists
+them; the details and numbers are in the dated bullets below and in `performance.md`. Whoever
+changes such a form, or a tool that rewrites expressions (`@FastGTPSA`, a macro, a code
+formatter, an LLM refactor), must keep it or remeasure as the bullet says.
+
+**`@FastGTPSA` (GTPSA) is applied to code for every number type.** `@makekernel fastgtpsa=true`
+wraps a whole kernel body in it, and helpers use it directly (`quat_mul`, `exact_bend_constants`,
+`cavity!`, `omega_cavity`, fringes, radiation, Implicit, the quadrupole series, ...): Float64,
+Float32, Float16, `SIMD.Vec` lanes and ForwardDiff Duals all run through the rewritten code, not
+only TPS. For every type except TPS it must compute **exactly what is written**: the same
+operations, grouping, operand order and constant types. As of GTPSA 1.x and the v2 branch
+(6407a1f, Dec 2026) it does: in a block only assignment lines are rewritten; `a + b + c` and
+`a*b*c` are folded left as Julia does; `+ - * / ^` become `± ∓ ⨰ ⨱ ⤊`, which fall back to the
+same operator for non-TPS (`^` becomes `^(x, n)`, not `literal_pow`: bitwise the same as `x*x`
+and `x*x*x` for Float64/Float32, 10⁶ arguments, 1.10 and 1.13; only Sagan uses `^`); functions
+in its list (`sqrt, sin, ..., sincu, sinhcu, atan, abs, ...`) become `GTPSA.__t_f(a) = f(a)`, so a
+BeamTracking helper with such a name must be a method of GTPSA's function (`import GTPSA:
+sincu, sinhcu`), otherwise GTPSA's would be called; any other call (`muladd`, `vifelse`,
+`sincos_s`, `one_sincu`, `inv`, ...) and its arguments are left alone. A FastGTPSA change that
+reorders, regroups, contracts (`a*b + c` into `muladd`/`fma`), splits `muladd`, replaces `a/b`
+by `a*inv(b)` (GTPSA's own TPS division works that way) or folds constants differently for
+non-TPS changes BeamTracking's results. Check an update with: the instruction mix of the
+compiled Float64/Float32/`Vec` kernel instances (`performance.md`: identical = nothing changed),
+then the bitwise suites (`AGENTS.md`, "Verification") for Float64, Float32, `Vec`, Duals and TPS
+(TPS may change at rounding level: explain it), then the testsets named below.
+
+Forms (file: function; why; how a change shows):
+- **Closed forms of differences of large terms** (Float32 eps·L per element otherwise, the same in
+  every turn; bullet "Float32 accuracy"). `bend_kick.jl: exact_bend!`: z as `dLp + L*b0E2_pt2/
+  (b0E*(b0E + pt))` with `b0E2_pt2 = py² − pz(2 + pz)·tilde_m²·beta_0²`; `Lp = L + dLp` (not
+  `sgn*chord/sinc_thetap`: spin tune, bullet "Float32 spin tune"); `dLp` from `dchord` and `dsinc`
+  (the difference of two sincu without cancellation, with `sin_c2`, `one_sinc_d2`); `new_x =
+  x*cos_theta + dxi` with `dsplus`, `dcplus`, `one_cos_asin = a²/(1 + √(1 − a²))`, `dalpha`,
+  `dxi1/dxi2`. `drift_kick.jl: exact_drift!` ("high-precision computation of z_final") and
+  `quadrupole_kick.jl: quadrupole_kick!`: z (1/γ0² as `tilde_m*tilde_m*beta_0*beta_0`, evaluated
+  left to right inside `pz*(2 + pz)*...`: hoisting that product is not bitwise). `fringe.jl`:
+  `dps = (pz(2 + pz) − px(px + 2px_ref) − py²)/(ps + ps_ref)` at faces (px − sgn sin(e)), the
+  wedge's `C` (no division by Kn0: analytic at Kn0 = 0). `quadrupole_matrix!`: `cxm1 =
+  −arg*sinecu4²/2` from half angles (cos − 1 without cancellation). `elsep.jl`, misaligned bends
+  (`quat_rotate_diff`). Helpers `one_sincu`, `one_sinhcu`, `log1p_s` and their TPS scalar parts.
+  Shows as: Float32 − Float64 of z and x after 10 ESR turns, per kernel against BigFloat.
+- **Which divisions are shared and which are not** (coherent rounding; bullets "Divisions in the
+  bend and its edges", "Multipole fields with fewer divisions", "Fewer divisions in the
+  quadrupole kick"). Must stay divisions: `exact_bend!`'s `arg = px/pt`, `xi1 = alpha/(nasty_sqrt
+  + cplus)`, `dxi1`'s `/((nasty_sqrt + cplus)*(1 + cos_theta))`, `/sinc_thetap` in `dLp`;
+  `polar_Y!`'s `x/(c*denom)` (not `x*ps/(c*ps − s*px)`). Shared on purpose: `inv_pt` (gp, dgp, y, z,
+  spin), `inv_gp`, `inv_ps` (faces, Forest's edge), `inv_delta`, `inv_xi_den`, `C_over_D`,
+  `quadrupole_kick!`'s `dxy`, `exact_drift!`'s `L_P_s`. `normalized_field`: one division per run
+  of orders by the accumulated factorial `f` (bitwise to the old per-step divisions when every
+  step but the last of a run divides by a power of two); `multipole_edge!`: n! in `wscale`'s
+  denominator, the integer ratios as scalars of the float type (`one_s*(n + 3)/(n + 1)`, `inv_k`),
+  not lanes. Not taken: a reciprocal 1/f per run (+5-8% error for octupoles). Shows as: **only on a
+  ring of 100 identical bends with faces over 300 turns** (Float32 rms against Float64; ESR and
+  per-kernel BigFloat checks do not show it).
+- **Series** (`performance.md`). `sincos_quaternion_pm`: even/odd parts in y = x² with `muladd`
+  through x⁹ (Float32/Float16/first-order Duals of them through x⁶, a compile-time branch on
+  `valtype(eltype(x))`), only the last two Horner steps per sign; `muladd`, not `*` and `+`
+  (unfused 0.81 → 1.09 ulp in c), and not split. `sincu`/`sinhcu` through x⁸ below 0.1;
+  `one_sincu`/`one_sinhcu` through x²⁴ below 2; `asin_s`, `sincos_s`, `sin_s`, `atan2_s`; the
+  quadrupole series `cm1_e`, `s_e`, ... in `quadrupole_kick.jl`. Constants as `one(x)/n` or
+  `o/n!` (constants of x's type, folded at compile time; never a Float64 literal). Shows as: the
+  BigFloat testsets "sincos_quaternion", "one_sincu, one_sinhcu", "sincu, sinhcu", "Bend series".
+- **Float32 structure** (each removes a coherent error; Float64 bitwise unless noted).
+  `integrators.jl: _weights_summing_to_one` (weights sum exactly to 1). `Bunch` `t_ref` Float64
+  for every coordinate type. 5-argument `quat_mul`: renormalized with `f = (3 − n)/2` in
+  Float32/Float16 (type test written as `a3 isa SIMD.Vec && eltype(a3) <: ...`); the 2-argument one
+  stays the plain product (orbit rotations). `rfcavity_kick.jl`: `sin_phi0`, `cos_phi0` from the
+  host in Float64 and the angle sum formulas in the kernel (never `sincos(phi0 + omega*t)` in the
+  coordinates' type). Constants of the number type through `c_light(T)`, `one_half(T)`,
+  `float_type(T)` with `ForwardDiff.valtype(eltype(T))` (the lane type of a `Vec`); no Float64
+  literal in a kernel (it promotes Float32 and breaks Metal). `exact_bend_constants`: computed on
+  the host and in the kernel by the same expression in the same type, so CPU tracking is bitwise
+  either way: a rewrite must treat both alike. Shows as: "Float32 and Float16 integrator weights",
+  "Float32 coordinates, Float64 reference time", "quat_mul renormalization", "RF phase in
+  Float32", "Exact bend: quantities of the step once per element".
+- **Bitwise equalities the tests rely on**: SIMD lanes = one particle at a time (same operations
+  per lane; `muladd` may fuse differently in lanes on 1.13, documented), threads = serial,
+  `n_slices = 2` = two halves, `Dual{Float32}` values = Float32, prepared = plain `track!`, TPS
+  scalar part = Float64 ("Differentiable element length", bitwise by chance: see "Fewer
+  divisions in the quadrupole kick"). A rewrite that treats `Vec` and scalar, or TPS and
+  numbers, differently breaks them.
+
 ### Kernels (BeamTracking `src/`)
 
 - `KernelChain` holds a tuple of `KernelCall`s and a `RefState` (`t_enter, beta_gamma_enter, t_exit, beta_gamma_exit, L, g, ds_step, s0`). 
@@ -118,8 +205,6 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   still round: (Σw − ds)/ds is unbiased, rms 2.5-17e-8 per element (order 4 standard 7.7e-8); a
   middle substep ds_step − 4w1 at run time would be exact for order 4 optimized and every ds
   (Sterbenz; not done: one more op per element).
-  ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
-  +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
 - Float32 spin norm (Dec 14 2026): rounding changes |q|² by a fraction of eps per rotation with
   the same sign every turn, so |q|² − 1 grew linearly (ESR, 101 particles: 3.1e-2 after 1000
   turns, mostly bends). The 5-argument `quat_mul`, which every kernel updating the spin `q` uses

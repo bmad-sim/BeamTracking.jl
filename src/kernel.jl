@@ -487,6 +487,9 @@ end
 # Also allow launch! on single KernelCalls
 @inline launch!(coords::Coords, kcall::KernelCall; kwargs...) = launch!(coords, KernelChain((kcall,), RefState{eltype(coords.v)}(0,0,0,0,0,0,0,0,0,0,1)); kwargs...)
 
+# fastgtpsa=true wraps the body in GTPSA's @FastGTPSA, which must leave the arithmetic of every
+# other number type (floats, SIMD lanes, Duals) exactly as written: see agents/kernels.md,
+# "Numerical forms that must stay as written"
 macro makekernel(args...)
   kwargs = args[1:length(args)-1]
   fcn = last(args)

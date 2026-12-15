@@ -118,7 +118,9 @@ with `HardEdge(cylindrical_dipole)`).
 ### `body` conventions, kernels
 
 The conventions of the `body` builders: `agents/body.md`. The kernels in `src/`, kernel chains
-and prepared tracking: `agents/kernels.md`.
+and prepared tracking: `agents/kernels.md`. Its first section lists the expressions whose form
+matters (accuracy, bitwise equalities, measured speed): read it before rewriting any kernel
+expression or changing `@FastGTPSA`, which is applied to kernels for every number type.
 
 ## Physics conventions
 
