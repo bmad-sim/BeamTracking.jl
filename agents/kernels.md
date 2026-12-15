@@ -144,6 +144,29 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   (indicative, shared machine, one cavity, 10^4 particles): static phi0 +1-2% Float64, +2-3%
   Float32; time dependent +2-3% / +3%. SaganCavity: the same `cos(omega*(t_phi0 + t))` form,
   not changed.
+- Float32 spin tune (Dec 15 2026): an error that is the same in identical elements adds up over a
+  turn. The exact bend's path length `Lp` is now `L + dLp` (the closed form of z): as
+  `sgn*chord/sincu(thetap/2)` it was off by up to 2 ulps of L on the reference curve (4 for
+  theta > 1; 40% of random bends), and the spin turns relative to the frame by (1 + a·γ)·Kn0·δLp/pt
+  more (the 1 through q2). ESR Float32, one turn from the origin, spin angle minus Float64:
+  -3.14e-5 -> -2.18e-5 rad (arithmetic of the bends -1.40e-5 -> -5.2e-6); 1000 turns, |dq| at the
+  origin 1.57e-2 -> 1.08e-2, rms of 101 particles 6.1e-3 -> 5.7e-3; Metal as the CPU. The drift of
+  |q|^2 - 1 per turn grows: 1.36e-5 -> 1.57e-5 at the origin, mean over 1000 random initial q
+  1.11e-5 -> 1.35e-5 (standard error 5e-8): systematic, cause not found (`expq`'s own norm error
+  summed over the bends is -1.8e-5, the other sign; the q2 product no longer rounds). The rest of
+  the spin error is the Float32 parameters: with them rounded in a Float64 run, -1.66e-5 = theta
+  -9.5e-6 + a·γ -7.1e-6 (relative: a32 -3.8e-8, γ from tm32 +1.0e-8); end to end the Float32 product
+  theta = g32·L32 alone gives -1.53e-5 (x 40.5; the arc bends -0.86 ulp each). a32·γ32 rounds to
+  exactly 40.5f0 on ESR (a·γ0 = 40.49999978), a coincidence: for electrons of 5-25 GeV it is not the
+  correctly rounded a·γ0 in 51% of cases, relative error mean -3.7e-8, up to 2.1e-7 (1e-5 to 5e-5
+  rad per turn at a·γ ~ 40); a correctly rounded a·γ0 from the host would remove it (open: the
+  kernel computes γ per particle). Not done: `expq`'s vector part as w - w·(1 - s), w = v/2 (s near
+  1 costs ~1 ulp): ESR all-Float32 arithmetic -5.26e-6 -> +3.40e-6 rad per turn, total
+  -2.18e-5 -> -1.32e-5 (it overshoots and partly cancels the parameters' error), |q|^2 - 1
+  1.57e-5 -> 1.81e-5; per arc bend vs BigFloat 3.2e-8 -> 3.1e-9 rad; it changes every spin kernel.
+  Float64 changes at rounding level (one turn vs BigFloat: spin angle 1.5e-14 -> -1.1e-14, orbit
+  1.3e-16 -> 1.2e-16); one division fewer. Test: with a = 0 the reference particle's q stays the
+  identity in 140 bends (before: 58 differ in Float32, 50 in Float64).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,
