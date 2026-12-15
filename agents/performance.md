@@ -187,7 +187,10 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   only 8 types, and an Int32 program of (type, index) run by a `@generated` dispatch in one
   kernel): bitwise equal to the separate launches, compiles no slower, 2-3% faster up to 10^4
   particles and 4-9% slower at 10^5-10^6 on Metal; the same interpreter on the CPU 13% slower.
-  Not adopted; CUDA not measured yet.
+  On CUDA (A100, Dec 14 2026) also bitwise equal: Float64 23-27% faster at 10^3-10^4 particles
+  but 82-104% slower at 10^5-10^6 (the fused kernel takes the registers of the heaviest element,
+  144 vs a median of 85), Float32 5-15% faster and 90-115% slower. Not adopted (maintainer):
+  SciBmad#205 closed.
 - ESR on CUDA (A100, Dec 15 2026, ncu): 10^4 particles are launch bound (~7 µs per launch, ~35-50
   of 62 ms per turn); at 10^6 the time per type (Float64) is quadrupole 30%, bend 25%, drift-like
   18%, sextupole 18%, thin multipole 11%. No register spills, but the device functions that are
