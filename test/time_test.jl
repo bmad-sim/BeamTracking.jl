@@ -11,6 +11,14 @@ function default_tracking_method(ele)
   return o == 0 ? SolenoidKick() : o == 2 ? MatrixKick() : DriftKick()
 end
 
+# The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
+# both ends, the bend edge (cylindrical_dipole = false) with BendParams
+function set_default_fringe!(ele)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(cylindrical_dipole=false)
+  ele.fringe_in = f
+  ele.fringe_out = f
+end
+
 # Given a list of element parameters, tracks
 # two elements with same initial particle coordinates,
 # but element parameters' signs flipped. Then compares
@@ -55,6 +63,9 @@ function test_time(
   ele_plus.tracking_method = default_tracking_method(ele_plus)
   ele_minus.tracking_method = default_tracking_method(ele_minus)
   ele_time.tracking_method = default_tracking_method(ele_time)
+  set_default_fringe!(ele_plus)
+  set_default_fringe!(ele_minus)
+  set_default_fringe!(ele_time)
 
   bl_plus = Beamline([ele_plus], E_ref=E_ref, species_ref=species)
   bl_minus = Beamline([ele_minus], E_ref=E_ref, species_ref=species)
@@ -97,9 +108,8 @@ end
   # DKD:
   test_time((;Kn0=1e-2, Kn1=-2, Kn3=14), (;L=5.1))
 
-  # BKB not working at the moment because bend multipoles not 
-  # implemented and Ks0 (also stored) becomes a TimeDependentParam
-  # test_time((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4))
+  # BKB with time dependent face angles (a SIMD Vec in the kernel: always a face)
+  test_time((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4))
 
   # Same but with DefExpr:
   Kn1 = 0.36
@@ -255,6 +265,40 @@ end
   end
 end
 
+@testset "Dual and Float16 time dependence" begin
+  # Dual{Float32} coordinates evaluate time functions lowered like Float32 at their Dual times: the
+  # values are bitwise those of Float32 tracking, the derivatives (with dpx/dz from Kn1(t)) those
+  # of Dual{Float64} to Float32 precision. Float16 cannot represent times in seconds: it errors
+  e = Species("electron")
+  R = Beamlines.E_to_R(e, 10e9)
+  lat() = [Quadrupole(L=0.5, Kn1=-0.2 + 1e8*Time()), Drift(L=1.0),
+           Sextupole(L=0.2, Kn2=1.0 + 1e8*Time())]
+  v0 = 1e-3 .* [1 2 -1 0.5 3 1; -2 0 1 -1 0 -2]
+  for (kw, p_over_q_ref) in (((;), R), ((; ramp_update_each_particle=true), R*(1 + 1e4*Time())))
+    bl = Beamline(lat(); p_over_q_ref, species_ref=e)
+    for use_explicit_SIMD in (false, true)
+      jac = Dict()
+      for T in (Float64, Float32)
+        vd = [ForwardDiff.Dual{Nothing}(T(v0[i,j]), ntuple(k -> T(k == j), 6))
+              for i in 1:2, j in 1:6]
+        bd = Bunch(vd; species=e, p_over_q_ref=T(R))
+        track!(bd, bl; use_explicit_SIMD, kw...)
+        b = Bunch(T.(v0); species=e, p_over_q_ref=T(R))
+        track!(b, bl; use_explicit_SIMD, kw...)
+        @test eltype(bd.coords.v) == ForwardDiff.Dual{Nothing,T,6}
+        @test isequal(ForwardDiff.value.(bd.coords.v), b.coords.v)
+        jac[T] = [ForwardDiff.partials(bd.coords.v[1,i])[j] for i in 1:6, j in 1:6]
+      end
+      @test abs(jac[Float64][2,5]) > 2e-4 # the time dependence (dpx/dz) is seen
+      @test maximum(abs.(jac[Float32] .- jac[Float64])) < 1e-6
+    end
+    for T in (Float16, ForwardDiff.Dual{Nothing,Float16,1})
+      b = Bunch(T.(v0); species=e, p_over_q_ref=Float16(R))
+      @test_throws "cannot be tracked in Float16" track!(b, bl; kw...)
+    end
+  end
+end
+
 @testset "Time dependent dipole in a bend" begin
   # A time dependent dipole strength in a bend tracks each particle like the constant strength at 
   # its own time (its rotated skew strength is time dependent too, but zero)
@@ -276,6 +320,52 @@ end
     b0 = Bunch(copy(v0); species=e, p_over_q_ref=R, t_ref=t0)
     track!(b0, bend(f(t0)))
     @test maximum(abs.(b0.coords.v .- b.coords.v)) > 1e-4 # the time dependence matters
+  end
+end
+
+@testset "Time dependent parameters at the entrance time" begin
+  # Every time dependent parameter of an element (strengths, also of the edges after the body,
+  # misalignments, also in the transforms of the callbacks, and with the per-particle ramp) is
+  # evaluated at the particle's time at the entrance of the element (of each slice): each particle
+  # tracks exactly like the element with the constant values at its own entrance time. (Before
+  # Dec 2026 each kernel computed the time from its own coordinates: the kernels after the body and
+  # the callbacks saw it shifted by the slip of the particle)
+  e = Species("electron")
+  R = Beamlines.E_to_R(e, 1e9)
+  t0 = 1e-3
+  v0 = [1e-3 1e-4 -1e-3 2e-4 1e-2 1e-3; -2e-3 0 1e-3 -1e-4 -3e-2 -2e-3; 5e-4 -2e-4 2e-4 1e-4 2e-2 5e-4]
+  beta_gamma = abs(R)*BeamTracking.C_LIGHT/massof(e)
+  t_in(i) = BeamTracking.compute_time(v0[i,5], v0[i,6], t0, beta_gamma)
+  # The coordinates in the lab frame at the steps inside the element (particle, coordinates)
+  function tracked(eles, v; p_over_q_ref=R, cb=true, kw...)
+    steps = Tuple{Int,Matrix{Float64}}[]
+    save!(i, c, p) = (transforms_out!(i, c, p); push!(steps, (i, c.v[i:i,:])); transforms_in!(i, c, p))
+    b = Bunch(copy(v), repeat([1.0 0 0 0], size(v, 1)); species=e, p_over_q_ref=R, t_ref=t0,
+              callbacks=cb ? (save!,) : ())
+    track!(b, Beamline(eles; p_over_q_ref, species_ref=e); use_explicit_SIMD=false, kw...)
+    return b.coords.v, b.coords.q, steps
+  end
+  x_offset(t) = 1e-3 + 1e5*(t - t0)
+  tilt(t) = 0.01 + 1e6*(t - t0)
+  Kn0(t) = 0.01 + 1e7*(t - t0)
+  Kn1(t) = 0.3 + 1e8*(t - t0)
+  P(t) = R*(1 + 1e4*(t - t0))
+  cases = (
+    # misaligned bend with a time dependent field (edges, callbacks inside)
+    (f -> [SBend(L=1.0, g_ref=0.01, Kn0=Kn0(f), x_offset=x_offset(f), tilt=tilt(f), n_steps=4)], (;)),
+    # per-particle ramp of the reference energy with a time dependent quadrupole (callbacks with
+    # transforms are not supported there)
+    (f -> [Quadrupole(L=0.5, Kn1=Kn1(f), n_steps=3)],
+     (; p_over_q_ref=P(Time()), ramp_update_each_particle=true, cb=false)),
+  )
+  for (line, kw) in cases
+    v, q, steps = tracked(line(Time()), v0; kw...)
+    for i in axes(v0, 1)
+      vi, qi, si = tracked(line(t_in(i)), v0[i:i,:]; kw...)
+      @test vi == v[i:i,:] && qi == q[i:i,:]
+      steps_i = [s for (j, s) in steps if j == i]
+      @test length(steps_i) == length(si) && all(s == s1 for (s, (_, s1)) in zip(steps_i, si))
+    end
   end
 end
 
@@ -301,6 +391,37 @@ end
       @test abs(b.coords.v[1,6] - expected) < 5e-8
     end
   end
+end
+
+@testset "Float32 coordinates, Float64 reference time" begin
+  # The reference time and s of a Bunch are Float64 by default also for Float32 coordinates: they
+  # are the sums of the Float64 time steps of the elements, bitwise those of a Float64 Bunch, and the
+  # error of the time of a time dependent strength does not grow with the turns (the kernels get the
+  # time rounded to Float32). 1000 turns of a 1000 m ring with a 1 urad AC kick at 100 kHz: px off
+  # by 1.6e-10 (of 3.6e-7). With a Float32 reference time (t_ref=0f0, the default before Dec 2026)
+  # the time is 4.1e-8 s off and px 1.5e-8
+  e = Species("electron")
+  R = Beamlines.pc_to_R(e, 18e9)
+  ext = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
+  ring = Beamline([Drift(L=1000.0), Multipole(L=0.0, Kn0L=1e-6*sin(2pi*1e5*Time()))];
+                  p_over_q_ref=R, species_ref=e)
+  b64 = Bunch(zeros(1, 6); species=e, p_over_q_ref=R)
+  b32 = Bunch(zeros(Float32, 1, 6); species=e, p_over_q_ref=Float32(R))
+  @test b32.t_ref isa Float64 && b32.s isa Float64
+  @test Bunch(v=zeros(Float32, 1, 6)).t_ref isa Float64
+  for b in (b64, b32)
+    track!(b, ext.prepare(b, ring; notify=false); n_turns=1000)
+  end
+  @test b32.t_ref == b64.t_ref && b32.s == b64.s
+  @test abs(b32.coords.v[1,2] - b64.coords.v[1,2]) < 1e-9
+  @test abs(b64.coords.v[1,2]) > 1e-7 # the kicks do something
+  # Not prepared
+  b64 = Bunch(zeros(1, 6); species=e, p_over_q_ref=R)
+  b32 = Bunch(zeros(Float32, 1, 6); species=e, p_over_q_ref=Float32(R))
+  for b in (b64, b32), turn in 1:3
+    track!(b, ring; notify=false)
+  end
+  @test b32.t_ref == b64.t_ref && b32.s == b64.s
 end
 
 @testset "BatchParam in a time-dependent parameter" begin

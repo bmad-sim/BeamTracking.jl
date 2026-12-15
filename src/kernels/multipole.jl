@@ -50,6 +50,7 @@ end # function multipole_kick!()
   knltype = knl <: NTuple || knl <: SArray ? _process_arg(eltype(knl)) : promote_type(ntuple(i -> _process_arg(fieldtype(knl, i)), N)...)
   ksltype = ksl <: NTuple || ksl <: SArray ? _process_arg(eltype(ksl)) : promote_type(ntuple(i -> _process_arg(fieldtype(ksl, i)), N)...)
   T = promote_type(_process_arg(x), _process_arg(y), knltype, ksltype)
+  R = float_type(T)
   if !isnothing(simd)
     @assert T <: SIMD.ScalarTypes "Something went really wrong! Submit an issue please"
     T = SIMD.Vec{simd, T}
@@ -74,15 +75,24 @@ end # function multipole_kick!()
     add = (ms[$N] != excluding && ms[$N] > 0)
     by::$T = vifelse(add, knl[$N] * on, knl_0)
     bx::$T = vifelse(add, ksl[$N] * on, ksl_0)
+    # Each run of steps from one coefficient to the next multiplies by z (and f by m) and divides
+    # by f = (ms[j+1]-1)!/(ms[j]-1)! once at its end, before the coefficient is added (the final
+    # steps by (ms[1]-1)!, unless 1; with order 0, ms[1] == 0, the first run carries its
+    # f = (ms[2]-1)! to that final division): one division instead of one per step
+    f = one($R)
 
     $([quote
         curknl = knl[$j] * on
         curksl = ksl[$j] * on
         for m in ms[$(j+1)]-1:-1:max(ms[$j], 1)
-          t  = (by * x - bx * y) / m
-          bx = (by * y + bx * x) / m
+          t  = by * x - bx * y
+          bx = by * y + bx * x
           by = t
+          f *= m
           if m == ms[$j]
+            bx /= f
+            by /= f
+            f = one($R)
             by += vifelse(ms[$j] != excluding, curknl, knl_0)
             bx += vifelse(ms[$j] != excluding, curksl, ksl_0)
           end
@@ -92,9 +102,14 @@ end # function multipole_kick!()
 
     # final recurrence from ms[1] down to 1
     for m in ms[1]-1:-1:1
-      t  = (by * x - bx * y) / m
-      bx = (by * y + bx * x) / m
+      t  = by * x - bx * y
+      bx = by * y + bx * x
       by = t
+      f *= m
+    end
+    if f != one($R)
+      bx /= f
+      by /= f
     end
 
     return bx, by

@@ -6,6 +6,10 @@ function universal!(
   tm::SaganCavity,
   fullele,
   universalparams,
+  fringe_in,  # (no edges: SaganCavity normalizes its multipoles by the reference before the
+  fringe_out, # cavity, the edges would need it at the entrance and the one after it at the exit)
+  ecase,
+  nrm,
   alignmentparams,
   bendparams,
   bmultipoleparams,
@@ -27,7 +31,8 @@ function universal!(
   kwargs...
 ) where {ramp_particle_energy_without_rf, ramp_update_each_particle, shift_time}
   ele = LoweredElement(universalparams, alignmentparams, bendparams, bmultipoleparams, patchparams, apertureparams, rfparams, 
-                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref)
+                       beamlineparams, mapparams, fourpotentialparams, emultipoleparams, emfieldparams, ibsparams, ref,
+                       nrm, nothing, nothing)
   L = ele.universalparams.L
   coords = bunch.coords
   !isactive(mapparams) || error("SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")
@@ -103,11 +108,21 @@ function universal!(
   else
     beta_gamma_exit = R_to_beta_gamma(bunch.species, p_over_q_ref)
   end
-  refstate = RefState{eltype(coords.v)}(; t_enter=PreParameter(b -> b.t_ref, ()), beta_gamma_enter,
-                                          t_exit=PreParameter((b, dt) -> b.t_ref + dt, (dt,)),
-                                          beta_gamma_exit, L, g, ds_step,
-                                          s_enter=BeamTracking.num_lower(eltype(coords.v), bunch.s),
-                                          step0=bunch.step, n_steps=universalparams.n_steps)
+  # Lowered to the coordinates' number type as in the general universal!
+  T = eltype(coords.v)
+  refstate = RefState{T}(;
+    t_enter = PreParameter(b -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref), ()),
+    beta_gamma_enter = BeamTracking.num_lower(T, beta_gamma_enter),
+    t_exit = PreParameter((b, dt) -> BeamTracking.num_lower(eltype(b.coords.v), b.t_ref + dt),
+                          (dt,)),
+    beta_gamma_exit = BeamTracking.num_lower(T, beta_gamma_exit),
+    L = BeamTracking.num_lower(T, L),
+    g = BeamTracking.num_lower(T, g),
+    ds_step = BeamTracking.num_lower(T, ds_step),
+    s_enter = BeamTracking.num_lower(T, bunch.s),
+    step0 = bunch.step,
+    n_steps = universalparams.n_steps,
+  )
   # As in the general universal!
   bunch.s = oftype(bunch.s, bunch.s + L)
   bunch.step = bunch.step + universalparams.n_steps
@@ -129,7 +144,8 @@ function universal!(
   end
 
   # Entrance aperture and alignment
-  if isactive(alignmentparams)
+  body_transform = isactive(alignmentparams) || rolled_body(bendparams)
+  if body_transform
     if isactive(apertureparams)
       if apertureparams.aperture_shifts_with_body
         kc = @inline(alignment(kc, alignmentparams, bendparams, L, 0, true))
@@ -149,7 +165,7 @@ function universal!(
   kc = @inline(sagan_cavity(tm, kc, p_over_q_ref, bunch, fullele.name, bmultipoleparams, rfparams, beamlineparams, L, ele, dE_ref, design_params))
 
   # Exit aperture and alignment
-  if isactive(alignmentparams)
+  if body_transform
     if isactive(apertureparams)
       if apertureparams.aperture_shifts_with_body
         kc = @inline(aperture(kc, apertureparams, false))

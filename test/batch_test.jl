@@ -14,6 +14,14 @@ function default_tracking_method(ele)
   return o == 0 ? SolenoidKick() : o == 2 ? MatrixKick() : DriftKick()
 end
 
+# The fringe field models a LatElement had before they were set per end (fringe_in, fringe_out):
+# both ends, the bend edge (cylindrical_dipole = false) with BendParams
+function set_default_fringe!(ele)
+  f = isnothing(ele.BendParams) ? HardEdge() : HardEdge(cylindrical_dipole=false)
+  ele.fringe_in = f
+  ele.fringe_out = f
+end
+
 # Pushes 4 equal particles with 4 batched parameters (val times each of factors)
 # compares when particle is pushed through 4 different elements, for each keyword set of paths
 function test_batch(
@@ -62,6 +70,11 @@ function test_batch(
   ele_3.tracking_method = default_tracking_method(ele_3)
   ele_4.tracking_method = default_tracking_method(ele_4)
   ele_batch.tracking_method = default_tracking_method(ele_batch)
+  set_default_fringe!(ele_1)
+  set_default_fringe!(ele_2)
+  set_default_fringe!(ele_3)
+  set_default_fringe!(ele_4)
+  set_default_fringe!(ele_batch)
 
   bl_1 = Beamline([ele_1], E_ref=E_ref, species_ref=species)
   bl_2 = Beamline([ele_2], E_ref=E_ref, species_ref=species)
@@ -119,9 +132,11 @@ end
   # SKS without a solenoid (a zero solenoid component is prepended):
   test_batch((;Kn1=0.36, Ks2=-1.2), (;tracking_method=SolenoidKick(), L=3.4))
 
-  # BKB not working at the moment because bend multipoles not 
-  # implemented and Ks0 (also stored) becomes a TimeDependentParam
-  # test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4))
+  # BKB with batched face angles (a SIMD Vec in the kernel: always a face; a lane with e = 0
+  # through the face and wedge equals the element without a face)
+  test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4);
+             paths=((; use_explicit_SIMD=true), (; use_KA=true, use_explicit_SIMD=false)))
+  test_batch((;Kn0=1e-4, e1=2e-2, e2=3e-2), (;L=1.4); factors=(-1, 0, 0.5, 1))
   
   Kn1 = 0.36
   Ks2 = -1.2

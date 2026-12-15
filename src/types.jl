@@ -36,6 +36,65 @@ struct Coords{S,V,Q,W,T}
   end
 end
 
+# The coordinate arrays as the kernels see them in the explicit SIMD loops of `launch!`. SIMD.jl
+# indexes with a `VecRange` through `checkbounds` (before 3.9.0 also `LinearIndices`), whose code
+# stays in the inferred code of every kernel also under `@inbounds` (only code generation removes
+# it), and the package image stores the inferred code: ~54 statements per access (~100 before
+# 3.9.0). Here a lane of particles is one load or store at the address of its first particle, and
+# the bounds check is a call (_check_lane). SciBmad image with SIMD 3.9.0: 478 MB, 518 without
+struct _LaneArray{T,N,A<:AbstractArray{T,N}} <: DenseArray{T,N}
+  data::A
+end
+
+_lane_array(a::SIMD.FastContiguousArray) = _LaneArray(a)
+_lane_array(a) = a
+# (built in the kernel, not passed to it: a new Coords passed to each call is written to the stack,
+# ~5 ns per element for a native-width lane of Float64)
+_lane_coords(i, c::Coords) = c
+_lane_coords(::SIMD.VecRange, c::Coords) = Coords(_lane_array(c.state), _lane_array(c.v),
+                                                  _lane_array(c.q), c.weight, c.callbacks)
+
+Base.size(a::_LaneArray) = size(a.data)
+Base.IndexStyle(::Type{<:_LaneArray}) = IndexLinear()
+Base.@propagate_inbounds Base.getindex(a::_LaneArray, i::Int) = a.data[i]
+Base.@propagate_inbounds Base.setindex!(a::_LaneArray, x, i::Int) = (a.data[i] = x; a)
+Base.unsafe_convert(::Type{Ptr{T}}, a::_LaneArray{T}) where {T} =
+  Base.unsafe_convert(Ptr{T}, a.data)
+Base.elsize(::Type{<:_LaneArray{T}}) where {T} = sizeof(T)
+
+# first(i) <= n - (N - 1) and not last(i) <= n, which overflows for the largest Int
+@inline _in_lane(a, i, ::Tuple{}) = (1 <= first(i)) & (first(i) <= length(a) - (length(i) - 1))
+@inline _in_lane(a, i, (c,)::Tuple{Int}) =
+  (1 <= first(i)) & (first(i) <= size(a, 1) - (length(i) - 1)) & (1 <= c) & (c <= size(a, 2))
+# Not inlined: its code would stay in the inferred code of every kernel. A call per access where
+# the bounds are checked, so every kernel and callback that runs in the SIMD loops uses @inbounds
+@noinline function _check_lane(a, i, I)
+  _in_lane(a, i, I) || throw(BoundsError(a.data, (first(i):last(i), I...)))
+  return nothing
+end
+# No GC.@preserve (as SIMD.jl's indexing): the Coords given to launch! keep the arrays alive, and
+# preserving them made the kernels keep GC roots across their calls (+4% instructions in
+# integrate_steps!, one more call and ~460 loads and stores)
+@inline _lane_pointer(a, i, I) = pointer(a.data, Base._sub2ind(size(a), first(i), I...))
+
+Base.@propagate_inbounds function Base.getindex(a::_LaneArray{T}, i::SIMD.VecRange{N},
+                                                I::Vararg{Int,M}) where {T,N,M}
+  @boundscheck _check_lane(a, i, I)
+  return SIMD.vload(SIMD.Vec{N,T}, _lane_pointer(a, i, I))
+end
+
+Base.@propagate_inbounds function Base.setindex!(a::_LaneArray{T}, x::SIMD.Vec{N,T},
+                                                 i::SIMD.VecRange{N},
+                                                 I::Vararg{Int,M}) where {T,N,M}
+  @boundscheck _check_lane(a, i, I)
+  SIMD.vstore(x, _lane_pointer(a, i, I))
+  return a
+end
+
+Base.@propagate_inbounds Base.setindex!(a::_LaneArray{T}, x::Number, i::SIMD.VecRange{N},
+                                        I::Vararg{Int,M}) where {T,N,M} =
+  setindex!(a, SIMD.Vec{N,T}(x), i, I...)
+
 mutable struct Bunch{B,T,C<:Coords}
   species::Species # Species
   p_over_q_ref::B         # Defines normalization of phase space coordinates
@@ -79,7 +138,9 @@ Construct a `Bunch` of particles for tracking.
   particles alive.
 - `spin::Bool=false`: If `true`, allocate identity quaternions for spin tracking.
 - `q`: Matrix of spin quaternions with shape `(N, 4)`, where each row is a 
-  unit quaternion `[q0 q1 q2 q3]`. Element type must match that of `v`.
+  unit quaternion `[q0 q1 q2 q3]` (in Float32 and Float16, also in Duals of them, each rotation
+  renormalizes it to 1).
+  Element type must match that of `v`.
 - `weight`: Array of particle weights with length `N`, or `nothing` if 
    even weights for all particles. Defaults to `nothing`.
 - `callbacks`: Tuple of functions to evaluate inside tracking kernels at each integration
@@ -93,7 +154,9 @@ callback(i, coords, p::TrackPoint)
 
 - `p_over_q_ref`: Reference momentum-over-charge defining the normalization 
   of the phase space coordinates.
-- `t_ref=0.`: Reference time.
+- `t_ref=0.0`: Reference time, a `Float64` also for `Float32`/`Float16` coordinates: it is summed
+  over every element and turn, and the kernels get it rounded to the coordinates' type (`s` has
+  its type; a `Float32` `t_ref` is summed in `Float32`).
 - `species=Species()`: Particle species.
 
 The `Bunch` also holds the position of its reference particle in the `Beamline`, `s` and `step` 
@@ -118,14 +181,16 @@ function Bunch(;
   weight=nothing,
   callbacks=(),
   p_over_q_ref=(float_type(eltype(v)))(NaN), 
-  t_ref=(float_type(eltype(v)))(0), 
+  t_ref=0.0, 
   species=Species(),
 )
   size(v, 2) == 6 || error("The number of columns of the particle coordinates vector `v` must be equal to 6")
   return Bunch(species, p_over_q_ref, t_ref, Coords(state, v, q, weight, callbacks))
 end
 
-function Bunch(v::AbstractMatrix, q=nothing, weight=nothing; p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=(float_type(eltype(v)))(0), species=Species(), callbacks=())
+function Bunch(v::AbstractMatrix, q=nothing, weight=nothing;
+               p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=0.0, species=Species(),
+               callbacks=())
   size(v, 2) == 6 || error("The number of columns must be equal to 6")
   N_particle = size(v, 1)
   state = similar(v, UInt8, N_particle)
@@ -133,7 +198,9 @@ function Bunch(v::AbstractMatrix, q=nothing, weight=nothing; p_over_q_ref=(float
   return Bunch(species, p_over_q_ref, t_ref, Coords(state, v, q, weight, callbacks))
 end
 
-function Bunch(v::AbstractVector, q=nothing, weight=nothing; p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=(float_type(eltype(v)))(0), species=Species(), callbacks=())
+function Bunch(v::AbstractVector, q=nothing, weight=nothing;
+               p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=0.0, species=Species(),
+               callbacks=())
   length(v) == 6 || error("Bunch accepts a N x 6 matrix of N particle coordinates,
                             or alternatively a single particle as a vector. Received 
                             a vector of length $(length(v))")

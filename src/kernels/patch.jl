@@ -31,11 +31,13 @@ end
     patch_offset!(i, coords, tilde_m, dx, dy, dt)
     w31 = 2*(winv[QX]*winv[QZ] - winv[QY]*winv[Q0])
     w32 = 2*(winv[QY]*winv[QZ] + winv[QX]*winv[Q0])
-    w33 = 1 - 2*(winv[QX]*winv[QX] + winv[QY]*winv[QY])
-    s_f = w31*v[i,XI] + w32*v[i,YI] - w33*dz
+    w33_1 =  -2*(winv[QX]*winv[QX] + winv[QY]*winv[QY])  # w33 - 1
+    s_f = w31*v[i,XI] + w32*v[i,YI] - (1 + w33_1)*dz
+    # s_f + L without the cancellation of L and w33*dz
+    s_f_L = w31*v[i,XI] + w32*v[i,YI] - w33_1*dz + (L - dz)
     rotation!(i, coords, winv, -dz)
     exact_drift!(i, coords, 0, beta_0, gamsqr_0, tilde_m, -s_f)
-    new_z = v[i,ZI] + ((s_f + L) * rel_p * 
+    new_z = v[i,ZI] + (s_f_L * rel_p *
     sqrt((1 + tilde_m*tilde_m)/(rel_p*rel_p + tilde_m*tilde_m)))
     v[i,ZI] = vifelse(alive, new_z, v[i,ZI])
   end

@@ -57,7 +57,7 @@ end
 #---------------------------------------------------------------------------------------------------
 
 """
-    rotation!(i, coords::Coords, q_inv, z_0) -> z_1
+    rotation!(i, coords::Coords, q_inv, z_0) -> z_1 - z_0
 
 Particle coordinate rotation. This rotates both `(x, y)` and `(px, py, pz)` phase space coordinates.
 
@@ -66,9 +66,9 @@ Particle coordinate rotation. This rotates both `(x, y)` and `(px, py, pz)` phas
 - `z_0`     The longitudinal particle distance from the center of rotation. 
 
 ## Output
-- `z1`        The particle longitudinal distance from the center of rotation after rotation. 
-
-Returned is the new longitudinal offset from the center of rotation.
+- `z_1 - z_0` The change of the particle longitudinal distance `z_1` from the center of rotation
+              (without the cancellation of `z_1 - z_0` when `z_0` is large, e.g. half the length
+              of a misaligned element).
 """
 @inline function rotation!(i, coords::Coords, q_inv, z_0) 
   @FastGTPSA begin @inbounds begin
@@ -92,18 +92,18 @@ Returned is the new longitudinal offset from the center of rotation.
 
     w31 =     2*(q_inv[QX]*q_inv[QZ] - q_inv[QY]*q_inv[Q0])
     w32 =     2*(q_inv[QY]*q_inv[QZ] + q_inv[QX]*q_inv[Q0])
-    w33 = 1 - 2*(q_inv[QX]*q_inv[QX] + q_inv[QY]*q_inv[QY])
+    w33_1 =  -2*(q_inv[QX]*q_inv[QX] + q_inv[QY]*q_inv[QY])  # w33 - 1
 
     x_0 = v[i,XI]
     y_0 = v[i,YI]
     new_x = w11*x_0 + w12*y_0 + w13*z_0
     new_y = w21*x_0 + w22*y_0 + w23*z_0
-    new_z = w31*x_0 + w32*y_0 + w33*z_0
+    new_dz = w31*x_0 + w32*y_0 + w33_1*z_0
 
     v[i,XI] = vifelse(alive, new_x, x_0)
     v[i,YI] = vifelse(alive, new_y, y_0)
-    zero_z = zero(new_z)
-    z_out = vifelse(alive, new_z, zero_z)
+    zero_z = zero(new_dz)
+    z_out = vifelse(alive, new_dz, zero_z)
 
     px_0 = v[i,PXI]
     py_0 = v[i,PYI]

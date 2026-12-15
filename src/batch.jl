@@ -81,7 +81,7 @@ Base.one(b::BatchParam)  = BatchParam(one(eltype(b.batch)))
 
 
 function batch_num_lower(batch, num_or_array)
-  T = ForwardDiff.valtype(eltype(batch))
+  T = base_type(eltype(batch))
   if T == Float16 || T == Float32 # Then we need to keep it that
     return eltype(batch).(num_or_array)
   else

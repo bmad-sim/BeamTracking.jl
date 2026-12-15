@@ -11,6 +11,7 @@
   include("BeamlinesExt/beamlines_slices_test.jl")
   include("BeamlinesExt/beamlines_prepared_test.jl")
   include("BeamlinesExt/beamlines_orientation_test.jl")
+  include("BeamlinesExt/beamlines_fringe_test.jl")
 
   #------------------------------------------------------------------------------------------------
 
@@ -259,5 +260,43 @@
     @test_throws ErrorException track!(b0, Beamline([ele_patch_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron")))
     @test_throws ErrorException track!(b0, Beamline([ele_patch_sol],  p_over_q_ref=p_over_q_ref))
     @test_throws ErrorException track!(b0, Beamline([ele_bend_quad],  p_over_q_ref=p_over_q_ref))
+  end
+
+  @testset "Exact bend: quantities of the step once per element" begin
+    # With the order 2 integrator the builder passes exact_bend_constants of the step ds_step,
+    # computed in the coordinates' type (then tracking is bitwise as if each particle computed
+    # them: ExactTracking_test.jl); with other integrators, or parameters evaluated per particle,
+    # nothing (the kernel computes them)
+    ext = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
+    sp = Species("electron")
+    R = Beamlines.pc_to_R(sp, 1e9)
+    function bend_bc(el, T)
+      b = Bunch(T.([1e-3 0 0 0 0 0]); species=sp, p_over_q_ref=R)
+      chains = ext.prepare(b, Beamline([el]; species_ref=sp, p_over_q_ref=R); notify=false)
+      kcall = only(c for pc in chains for c in pc.kc.chain if c.kernel isa BeamTracking._Integrator)
+      return kcall.kernel, kcall.args[2][end]  # (bkb_multipole!'s bc)
+    end
+    bk = BendKick()
+    for T in (Float64, Float32), (el, g) in (
+        (LatElement(L=2.0, g_ref=0.05, Kn0=0.051, tracking_method=bk, n_steps=3), 0.05),
+        (LatElement(L=1.5, g_ref=0.03, tracking_method=bk), 0.03),
+        (LatElement(L=1.0, Kn0=0.02, tracking_method=bk), 0),
+        (LatElement(L=1.0, Kn0=0.02, Ks0=-0.01, tracking_method=bk, n_steps=2), 0),
+        (LatElement(L=2.0, g_ref=0.05, Kn0=0.051, tracking_method=Exact(), n_steps=2), 0.05),
+        (LatElement(L=1.5, g_ref=0.03, rad_damping=true, tracking_method=Exact()), 0.03),
+        (LatElement(L=-1.0, Kn0=-0.03, tracking_method=Exact()), 0))
+      ker, bc = bend_bc(el, T)
+      ds = T(el.L/el.n_steps)  # (ds_step of the slice: negative for L < 0)
+      @test ker === BeamTracking.order_two_integrator! &&
+            isequal(bc, BeamTracking.exact_bend_constants(T(g)*ds, T(g), ds))
+    end
+    for T in (Float64, Float32), el in (
+        LatElement(L=2.0, g_ref=0.05, Kn0=0.051, Kn1=0.1, tracking_method=bk),
+        LatElement(L=2.0, g_ref=0.05, Kn0=0.051, rad_damping=true, tracking_method=bk),
+        LatElement(L=1.0, Kn0=0.02, Kn2=0.1, tracking_method=bk),
+        LatElement(L=2.0, g_ref=0.05*(1 + Time()), Kn0=0.051, tracking_method=bk),
+        LatElement(L=2.0, g_ref=BatchParam([0.05, 0.06]), Kn0=0.051, tracking_method=Exact()))
+      @test isnothing(bend_bc(el, T)[2])
+    end
   end
 end

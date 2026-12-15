@@ -52,17 +52,23 @@ ms2 = [
 
 @testset "AlignmentKernel" begin
   # bend tests
-  mid_r, mid_q, st, ct = BeamTracking.coord_alignment_bend_mid(0.1, 0.2, 0.3, -0.1, 0.2, 0.3, 0.15, 0.4, 3.0)
+  mid_r, q_mis, q_roll, st, ct = BeamTracking.coord_alignment_bend_mid(0.1, 0.2, 0.3, -0.1, 0.2,
+                                                                        0.3, 0.15, 0.4, 3.0)
   bunch = Bunch(copy(vb1))
-  BeamTracking.launch!(bunch.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, 0.15, 3.0, 0, Val{true}())))
+  BeamTracking.launch!(bunch.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+    (mid_r, q_mis, q_roll, st, ct, 0.15, 3.0, 0, Val{true}())))
   @test bunch.coords.v ≈ vb_enter
-  test_matrix(mb1, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, 0.15, 3.0, 0, Val{true}())))
+  test_matrix(mb1, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+    (mid_r, q_mis, q_roll, st, ct, 0.15, 3.0, 0, Val{true}())))
 
-  mid_r, mid_q, st, ct = BeamTracking.coord_alignment_bend_mid(0.1, 0.2, 0.3, -0.1, 0.2, 0.3, 0.15, 0.4, 3.0)
+  mid_r, q_mis, q_roll, st, ct = BeamTracking.coord_alignment_bend_mid(0.1, 0.2, 0.3, -0.1, 0.2,
+                                                                        0.3, 0.15, 0.4, 3.0)
   bunch = Bunch(copy(vb1))
-  BeamTracking.launch!(bunch.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, 0.15, 3.0, 3.0, Val{false}())))
+  BeamTracking.launch!(bunch.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+    (mid_r, q_mis, q_roll, st, ct, 0.15, 3.0, 3.0, Val{false}())))
   @test bunch.coords.v ≈ vb_exit
-  test_matrix(mb2, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!, (mid_r, mid_q, st, ct, 0.15, 3.0, 3.0, Val{false}())))
+  test_matrix(mb2, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+    (mid_r, q_mis, q_roll, st, ct, 0.15, 3.0, 3.0, Val{false}())))
 
   # Straight tests
 
@@ -82,3 +88,24 @@ ms2 = [
                                                       (0.4, 0.5, 0.6, 0.01, -0.02, 0.03, +1, 3.0, 3.0, Val{false}())))
 end
 
+
+@testset "Bend alignment in Float32" begin
+  # The alignment transform at a face or slice end of a bend sums terms of the size of L and of
+  # the arc angle that cancel to the misalignment; evaluated as such, Float32 lost up to 500 eps
+  # here. Float32 vs Float64, with the s-independent part computed in Float64 and lowered to
+  # Float32 as in the Beamlines extension.
+  v64 = [1e-3 -2e-3 5e-4 1e-3 -1e-3 1e-2]
+  for tilt_ref in (0.0, 0.3), L in (4.0, -2.0), (s, in) in ((0.0, true), (L, false), (L/3, true))
+    mid = BeamTracking.coord_alignment_bend_mid(1e-3, -7e-4, 5e-4, 1e-4, -2e-4, 1e-3, 0.01,
+                                                tilt_ref, L)
+    b64 = Bunch(copy(v64))
+    BeamTracking.launch!(b64.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+      (mid..., 0.01, L, s, Val{in}())))
+    b32 = Bunch(Float32.(v64))
+    BeamTracking.launch!(b32.coords, make_kernel_call(BeamTracking.track_coord_bend_transform_at_s!,
+      (map(x -> Float32.(x), mid)..., 0.01f0, Float32(L), Float32(s), Val{in}())))
+    for j in 1:6
+      @test abs(b32.coords.v[j] - b64.coords.v[j]) <= 4*eps(Float32)*max(abs(b64.coords.v[j]), 1e-3)
+    end
+  end
+end

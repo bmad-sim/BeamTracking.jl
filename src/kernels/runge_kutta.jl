@@ -90,7 +90,11 @@ returns zero derivatives (caller should mark particle as lost).
   dpz_ds = (Ex * vt_x + Ey * vt_y + Ez * uz) * electric_factor * path_factor
   # dβ/ds * z/β = (m̃² / (rel_p² + m̃²)) * dpz/ds * z/rel_p.
   dz_accel = (tilde_m^2 / kinematics.energy_squared) * dpz_ds * z * inv_rel_p
-  dz_ds = beta * reference.inv_beta0 - path_factor + dz_accel
+  # beta/beta_0 - path_factor without the cancellation of the two terms of size 1 (eps per meter):
+  # (beta/beta_0)^2 - 1 = tilde_m^2*pz*(2 + pz)/energy^2, path_factor - 1 = (dh_bend + 1 - uz)/uz
+  beta_ratio = beta * reference.inv_beta0
+  dz_ds = tilde_m^2 * pz * (2 + pz) / (kinematics.energy_squared * (beta_ratio + 1)) -
+          (dh_bend + vt2_safe / (1 + uz)) * inv_uz + dz_accel
 
   # Return zero derivatives if momenta are unphysical (branchless). Match each
   # derivative's type so heterogeneous fields do not introduce boxed unions.
@@ -161,7 +165,7 @@ Only updates state if particle is alive.
 - `gx`, `gy`: Horizontal and vertical reference curvature components
 - `magnetic_scale`: inverse reference rigidity, q/p₀
 """
-@inline function _rk4_step!(coords, i, s, h, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale,
+Base.@propagate_inbounds function _rk4_step!(coords, i, s, h, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale,
                             reference=_rk_reference_factors(beta_0, tilde_m))
   # Check if particle is alive
   alive = (coords.state[i] == STATE_ALIVE)
@@ -273,9 +277,10 @@ Compatible with @makekernel and the package's kernel architecture.
   electric_scale = charge / p0c
   magnetic_scale = electric_scale * c_light(typeof(p0c))
   reference = _rk_reference_factors(beta_0, tilde_m)
+  kcoords = _without_callbacks(coords) # (see _without_callbacks)
 
   for step in 1:n_steps
-    _rk4_step!(coords, i, s0 + s, ds_step, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale, reference)
+    _rk4_step!(kcoords, i, s0 + s, ds_step, field_function, field_parameters, field_normalized, tilde_m, beta_0, gx, gy, magnetic_scale, reference)
     s += ds_step
 
     # The common path performs the final callback after exit processing.
@@ -284,3 +289,6 @@ Compatible with @makekernel and the package's kernel architecture.
     end
   end
 end
+
+# It runs the callbacks: the Coords with them (it builds the other itself: see _without_callbacks)
+@inline _kernel_coords(kernel::typeof(rk4_kernel!), coords, kcoords) = coords

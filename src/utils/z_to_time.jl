@@ -13,7 +13,7 @@
 # 
 # Therefore, we should pass to the kernel beta_0*gamma_0 and t_ref to get beta
 @generated function compute_time(z::T, pz, t_ref, beta_gamma_ref) where {T}
-  TS = ForwardDiff.valtype(T)
+  TS = base_type(eltype(T))
   if TS == Float16 || TS == Float32
     TC_LIGHT = TS(C_LIGHT)
   else

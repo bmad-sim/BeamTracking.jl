@@ -16,7 +16,7 @@ end
 
 @generated function beta_gamma_to_v(beta_gamma::T) where {T}
   clight = C_LIGHT
-  TS = ForwardDiff.valtype(T)
+  TS = base_type(eltype(T))
   if TS == Float32 || TS == Float16
     clight = TS(C_LIGHT)
   end

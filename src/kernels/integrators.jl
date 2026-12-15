@@ -2,48 +2,68 @@
 # ===============  I N T E G R A T O R S  ===============
 #
 
+# TPS and Dual coordinates on the CPU call the step kernel: inlined, its code was stored once more
+# in every integrate_steps! instance (22 MB of the SciBmad image), and their arithmetic costs far
+# more than the call. Numbers, SIMD lanes and GPU arrays inline it
+@inline _inline_step(coords) = true
+@inline _inline_step(::Coords{<:Any,<:Array{<:Union{TPS,ForwardDiff.Dual}}}) = false
+
 # Tracks n_steps integration steps, each made of the substeps of lengths ws (the scheme of the
-# integrator), with the fringes, radiation and callbacks. `ker` has a single call site, so it is
+# integrator), with radiation and callbacks (the edges are kernels of their own, see universal!). `ker` has a single call site, so it is
 # inlined once: written out per substep it was inlined at every substep (up to 70 copies of the
 # kernel for order 10), which multiplied the compile time and the size of the compiled code.
 # `ker::K` forces specialization on the kernel (it is not called directly, only splatted)
-function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ws) where {K, fringe_in, fringe_out}
+function integrate_steps!(i, coords::Coords, ker::K, params, photon_params, ds_step, n_steps, ws,
+                          kcoords=_without_callbacks(coords)) where {K} # (see _without_callbacks)
   @inbounds begin
-    if !isnothing(edge_params) && fringe_in
-      fringe!(i, coords, edge_params..., Val{1}())
-    end
     s = zero(first(ws))
     if !isnothing(photon_params)
-      stochastic_radiation!(i, coords, s, photon_params..., ds_step / 2)
+      stochastic_radiation!(i, kcoords, s, photon_params..., ds_step / 2)
     end
     for step in 1:n_steps
       for w in ws
-        ker(i, coords, s, params..., w)
+        if _inline_step(kcoords)
+          ker(i, kcoords, s, params..., w)
+        else
+          @noinline ker(i, kcoords, s, params..., w)
+        end
         s += w
       end
       if step < n_steps
         if !isnothing(photon_params)
-          stochastic_radiation!(i, coords, s, photon_params..., ds_step)
+          stochastic_radiation!(i, kcoords, s, photon_params..., ds_step)
         end
         dt_ref = compute_dt_ref(s, ker, params)
         execute_callbacks(i, coords, s, dt_ref, step)
       end
     end
     if !isnothing(photon_params)
-      stochastic_radiation!(i, coords, s, photon_params..., ds_step / 2)
-    end
-    if !isnothing(edge_params) && fringe_out
-      fringe!(i, coords, edge_params..., Val{-1}())
+      stochastic_radiation!(i, kcoords, s, photon_params..., ds_step / 2)
     end
   end
   return nothing
 end
 
-@inline function order_two_integrator!(i, coords::Coords, ker, params, photon_params, ds_step, n_steps, edge_params, fringe_in, fringe_out, use_optimized_schemes, L)
-  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, fringe_in, fringe_out, (ds_step,))
+@inline function order_two_integrator!(i, coords::Coords, ker, params, photon_params, ds_step, n_steps, use_optimized_schemes, L, kcoords=_without_callbacks(coords))
+  return integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, (ds_step,),
+                          kcoords)
 end
 
-@inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+# The weights c of an integrator in Float32/Float16: c[1] is used once per step, the others m
+# times (NaN: unused). Rounded separately, the weights of a step did not sum to 1 (Float32: off by
+# up to 1.5e-7, so every element was that much too short or long; ESR tunes -5e-6 and -1e-5). The
+# weight of the finest ulp (times m) is set to 1 minus the others (exact in Float64): the sum is
+# then exactly 1 in every scheme (tested for each); that weight moves by at most 1.2e-7 (Float32)
+function _weights_summing_to_one(T, c, m)
+  c = T.(c)
+  mult(i) = i == 1 ? 1 : m
+  n = count(!isnan, c)
+  k = argmin(i -> eps(c[i])*mult(i), 1:n)
+  ck = T((1 - sum(i -> i == k ? 0.0 : mult(i)*Float64(c[i]), 1:n))/mult(k))
+  return ntuple(i -> i == k ? ck : c[i], length(c))
+end
+
+@inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L, kcoords=_without_callbacks(coords)) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       -0.6579630871775028477799196480191312730312347412109375,
@@ -56,9 +76,9 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, use_optimized_schemes ? 4 : 2)
   end
   return quote
     if use_optimized_schemes
@@ -70,12 +90,12 @@ end
       w1 = $(c[2]) * ds_step
       ws = (w1, w0, w1)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws, kcoords)
   end
 end
 
 
-@inline @generated function order_six_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+@inline @generated function order_six_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L, kcoords=_without_callbacks(coords)) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       0.39907751534871587459988795520665,
@@ -98,9 +118,9 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     if use_optimized_schemes
@@ -119,12 +139,12 @@ end
       w3 = $(c[4]) * ds_step
       ws = (w3, w2, w1, w0, w1, w2, w3)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws, kcoords)
   end
 end
 
 
-@inline @generated function order_eight_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, ::Val{use_optimized_schemes}, L) where {V, fringe_in, fringe_out, use_optimized_schemes}
+@inline @generated function order_eight_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L, kcoords=_without_callbacks(coords)) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
       -0.38263596012643665350944670744040,
@@ -155,9 +175,9 @@ end
     )
   end
 
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     if use_optimized_schemes
@@ -184,12 +204,12 @@ end
       w7 = $(c[8]) * ds_step
       ws = (w7, w6, w5, w4, w3, w2, w1, w0, w1, w2, w3, w4, w5, w6, w7)
     end
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws, kcoords)
   end
 end
 
 
-@inline @generated function order_ten_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, edge_params, ::Val{fringe_in}, ::Val{fringe_out}, use_optimized_schemes, L) where {V, fringe_in, fringe_out}
+@inline @generated function order_ten_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, use_optimized_schemes, L, kcoords=_without_callbacks(coords)) where {V}
   c = (
     0.049317735759594537917680008339338 ,
     0.049674370639729879054568800279461 ,
@@ -210,9 +230,9 @@ end
     0.31309610341510852776481247192647  ,
     0.078795722521686419263907679337684 ,
   )
-  T = ForwardDiff.valtype(eltype(V))
+  T = base_type(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     w0 = $(c[1]) * ds_step
@@ -234,6 +254,13 @@ end
     w16 = $(c[17]) * ds_step
     w17 = $(c[18]) * ds_step
     ws = (w17, w16, w15, w14, w13, w12, w11, w10, w9, w8, w7, w6, w5, w4, w3, w2, w1, w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15, w16, w17)
-    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, edge_params, Val{fringe_in}(), Val{fringe_out}(), ws)
+    integrate_steps!(i, coords, ker, params, photon_params, ds_step, n_steps, ws, kcoords)
   end
 end
+
+# The integrators run the callbacks (in integrate_steps!): both Coords (see _without_callbacks)
+const _Integrator = Union{typeof(order_two_integrator!),typeof(order_four_integrator!),
+                         typeof(order_six_integrator!),typeof(order_eight_integrator!),
+                         typeof(order_ten_integrator!)}
+@inline _kernel_coords(kernel::_Integrator, coords, kcoords) = coords
+@inline _kernel_tail(kernel::_Integrator, kcoords) = (kcoords,)

@@ -50,7 +50,16 @@ end
   new_x   = x*cosh_arg + ptau_plus_inv_beta_0*cosh_arg_minus_1_over_kE + px*sinh_arg_over_kE
   new_px  = px*cosh_arg + (x*kE + ptau_plus_inv_beta_0)*sinh_arg
   new_y   = v[i,YI] + L*py/ps
-  new_tau = v[i,ZI] + L/beta_0 - (x*sinh_arg + ptau_plus_inv_beta_0*sinh_arg_over_kE + px*cosh_arg_minus_1_over_kE) # probably not optimal
+  # tau + L/beta_0 - (x*sinh_arg + E*sinh_arg_over_kE + px*cosh_arg_minus_1_over_kE), E =
+  # ptau_plus_inv_beta_0, without the cancellation of L/beta_0 and E*sinh_arg_over_kE (size L):
+  # with sinh(arg)/arg = 1 - one_sinhcu(arg), L/beta_0 - E*sinh_arg_over_kE =
+  # L*(ps^2 - beta_0^2*E^2)/(beta_0*ps*(ps + beta_0*E)) + E*L/ps*one_sinhcu(arg), and
+  # ps^2 - beta_0^2*E^2 = kE*x*(E + rel_E) - px^2 - py^2 + ptau*(ptau + 2/beta_0)/gamma_0^2
+  b0E = beta_0*ptau_plus_inv_beta_0
+  ps2_b0E2 = kE*x*(ptau_plus_inv_beta_0 + rel_E) - px2 - py2 +
+             v[i,PZI]*(v[i,PZI] + 2/beta_0)*tilde_m2*beta_0*beta_0
+  new_tau = v[i,ZI] + L*ps2_b0E2/(beta_0*ps*(ps + b0E)) +
+            ptau_plus_inv_beta_0*L/ps*one_sinhcu(arg) - (x*sinh_arg + px*cosh_arg_minus_1_over_kE)
 
   v[i,XI]  = vifelse(alive, new_x,   v[i,XI])
   v[i,PXI] = vifelse(alive, new_px,  v[i,PXI])
@@ -86,8 +95,10 @@ end
 
     mdgamma = (px + v[i,PXI])/(mgamma_i + mgamma_f)*dpx
 
-    arg1 = vifelse(alive, (v[i,PXI] + mgamma_f)/(px + mgamma_i), ps2_1)
-    I1 = log(arg1)/tilde_m
+    # log((px_f + mgamma_f)/(px + mgamma_i)) as log1p of its difference from 1 (electrons: I1 is
+    # large, a*I1 lost ~eps/(kE*L) relative)
+    arg1_1 = vifelse(alive, (dpx + mdgamma)/(px + mgamma_i), zero(mdgamma))
+    I1 = log1p_s(arg1_1)/tilde_m
     I2 = 2*atan(p_perp*(dpx + mdgamma)/(p_perp2 + (px + mgamma_i + tilde_m)*(v[i,PXI] + mgamma_f + tilde_m)))/p_perp
     coeff = a*I1 + I2
 

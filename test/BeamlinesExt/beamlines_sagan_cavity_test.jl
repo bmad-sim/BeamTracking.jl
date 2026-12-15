@@ -254,4 +254,12 @@ end
     @test b.coords.v[6] == pz_cavity
     @test b.p_over_q_ref == cav_bl.p_over_q_ref
   end
+
+  # The chains of a Float32 Bunch contain no Float64 (a GPU without Float64 cannot run them)
+  for bl in (lat2.beamlines[3], lat2.beamlines[4], lat3.beamlines[2])
+    b = Bunch(Float32.(v1), Float32.(quat1); species=species, p_over_q_ref=bl.p_over_q_ref)
+    for pc in ext.prepare(b, bl; notify=false)
+      @test !occursin("Float64", string(typeof(ext.process_preparameters(pc.kc, b))))
+    end
+  end
 end
