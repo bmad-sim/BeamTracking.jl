@@ -436,6 +436,13 @@ end
 end
 
 function _launch_KA!(backend, coords, kc, groupsize, N_particle)
+  # GPU backends with an always_inline option (CUDA): every device function inlined into the
+  # kernel (integrate_steps!, fringe!, normalized_field, the series): called, their arguments and
+  # the coordinates went through local memory (stack frames of 112-328 B per thread). ESR, A100,
+  # 1e6 particles: Float64 -26%, Float32 -49% per turn; first compile +0.7 s. Not bitwise (the
+  # bend differs at rounding level). No effect on the CPU and Metal (their backends have no field)
+  hasfield(typeof(backend), :always_inline) &&
+    (backend = Accessors.@set backend.always_inline = true)
   if isnothing(groupsize)
     kernel! = generic_kernel!(backend)
   else
