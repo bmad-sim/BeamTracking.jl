@@ -81,7 +81,10 @@ end
   # Callbacks inside a sliced rolled bend: out of the body frame into the branch frame they give,
   # at every step, the exit coordinates of the bend ending there. Inside a slice the body frame is
   # rolled: x = cos(tilt_ref) x_branch + sin(tilt_ref) y_branch (PALS); at the end of a slice the
-  # particles are back in the branch frame (as for misaligned elements)
+  # particles are back in the branch frame (as for misaligned elements). One particle: the callback
+  # copies all coordinates, and several particles are tracked together only if they fill a SIMD
+  # Vec (2 Float64 on aarch64, not on x86 with AVX2, where each was tracked alone)
+  v1 = [1e-3 2e-3 -1e-3 1e-3 0 1e-3]
   t = 0.7
   kw = (; g_ref=0.05, Kn0=0.051, tilt_ref=t, tracking_method=BendKick())
   body = []
@@ -92,11 +95,11 @@ end
     push!(branch, (copy(coords.v), copy(coords.q)))
     transforms_in!(i, coords, p)
   end
-  run([SBend(; kw..., L=2.0, n_steps=2, n_slices=3)]; callbacks=(save!,))
+  run([SBend(; kw..., L=2.0, n_steps=2, n_slices=3)], v1; callbacks=(save!,))
   @test length(branch) == 6
   for k in 1:6
     truth = run([SBend(; kw..., L=k/3,
-                       fringe_out=(k == 6 ? HardEdge(cylindrical_dipole=false) : nothing))])
+                       fringe_out=(k == 6 ? HardEdge(cylindrical_dipole=false) : nothing))], v1)
     @test maximum(maximum(abs.(x - y)) for (x, y) in zip(branch[k], truth)) < 1e-15
     if isodd(k)
       @test isapprox(body[k][:, 1], cos(t)*branch[k][1][:, 1] + sin(t)*branch[k][1][:, 3]; atol=1e-17)
