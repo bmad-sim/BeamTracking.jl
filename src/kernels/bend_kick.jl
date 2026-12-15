@@ -167,7 +167,6 @@ Tracks a particle through a sector bend via exact tracking.
   chord = sqrt(negative_Lcv*negative_Lcv + xi*xi)
   one_sinc_thetap = one_sincu(thetap/2)
   sinc_thetap = 1 - one_sinc_thetap
-  Lp = sgn*chord/sinc_thetap
 
   # z = z - rel_p*Lp/pt + L*rel_p/b0E (b0E = beta_0*E/P0c, beta/beta_0 = rel_p/b0E) without the
   # cancellation of its two terms of size L, which loses ~eps*L (ESR: 2e-6 m per bend in Float32):
@@ -194,6 +193,10 @@ Tracks a particle through a sector bend via exact tracking.
           2*(1 - one_sinc_d2)*sin_c2*sin_c2)
   dsinc = vifelse(good_b, dsinc, one_sinc_thetap - one_sinc_half_theta)
   dLp = (sgn*dchord + L*dsinc)/sinc_thetap
+  # The path length Lp = sgn*chord/sinc_thetap as L + dLp: the quotient is off by a few ulps of L
+  # on the reference curve, the same in identical bends, whose spin rotations (by Lp*Kn0/pt times
+  # 1 + a*gamma relative to the frame) add it up (ESR Float32: 1e-5 rad per turn, 352 arc bends)
+  Lp = L + dLp
   b0E = beta_0*sqrt(rel_p2 + tilde_m*tilde_m)
   b0E2_pt2 = py_0*py_0 - v[i,PZI]*(2 + v[i,PZI])*tilde_m*tilde_m*beta_0*beta_0
 

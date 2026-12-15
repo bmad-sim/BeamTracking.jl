@@ -872,6 +872,25 @@ zf_mn4  = [ 0., 3.140908277834687e-8, -3.1503450227072763e-8, 3.140908186274627e
                   T -> (T(g*L), T(g), T(k0), T(m), T(beta_0), nothing, T(L)))
       @test all(e[1:5] .< 8)
     end
+    # With a = 0 the spin of the reference particle stays fixed relative to the frame, which turns
+    # with its momentum: q stays exactly the identity if its rotation theta - Lp*Kn0/pt (here
+    # g*L - Lp*g) is exactly 0, i.e. the path length Lp exactly L. Lp computed as
+    # sgn*chord/sincu(thetap/2) was off by up to a few ulps: q differed from the identity (by up to
+    # 1 eps) in 58 of these 140 bends in Float32 and 50 in Float64. With a != 0 the same error,
+    # identical in identical bends, added up to 1e-5 rad per ESR turn in Float32 (352 arc bends of
+    # L = 3.005180646695, one of the lengths below)
+    for T in (Float64, Float32)
+      ok = map(Iterators.product((0.5, 1.7, 3.005180646695, -0.8, -2.3), 10.0 .^ (-3:0.25:0.25),
+                                 (1, -1))) do (L, theta, sgn)
+        g0 = T(sgn*theta/L) # (not g: a local of the testset)
+        q = T[1 0 0 0]
+        BeamTracking.launch!(Bunch(zeros(T, 1, 6), q).coords,
+                             make_kernel_call(BeamTracking.exact_bend!,
+                                              (g0*T(L), g0, g0, T(m), T(beta_0), T(0), T(L))))
+        q == T[1 0 0 0]
+      end
+      @test all(ok)
+    end
     # Spin: I1 = log(arg1)/tilde_m with arg1 ~ 1 lost ~eps/(kE*L) relative (130 eps at 1e-4)
     for (kE, L) in ((1e-4, 2.0), (1e-2, 2.0), (-1e-3, -1.0))
       @test f32_err(BeamTracking.exact_elsep!, T -> (T(kE), T(beta_0), T(m), nothing, T(L)))[5] < 8
