@@ -109,4 +109,23 @@
     test_map("bmad_maps/order_eight.jl", make_kernel_call(BeamTracking.order_eight_integrator!, integrator_args(TPS64{D10})); tol=5e-9)
     test_map("bmad_maps/straight_dipole_bk.jl", make_kernel_call(BeamTracking.order_six_integrator!, bk_straight_args(TPS64{D10})); tol=2e-6)
   end
+
+  @testset "Float32 and Float16 integrator weights" begin
+    # The substeps of one step of length 1 are the weights, which must sum to exactly 1 (else
+    # every element is too short or long by the error). Rounded separately (`T.(c)`, before
+    # `_weights_summing_to_one`), 11 of the 14 sums are off, by up to 1.5e-7 (Float32) and
+    # 9.8e-4 (Float16)
+    ws = Real[]
+    record!(i, coords, s, w) = (push!(ws, w); nothing)
+    for T in (Float32, Float16), (integrator, opt) in (
+        (BeamTracking.order_four_integrator!, false), (BeamTracking.order_four_integrator!, true),
+        (BeamTracking.order_six_integrator!, false), (BeamTracking.order_six_integrator!, true),
+        (BeamTracking.order_eight_integrator!, false), (BeamTracking.order_eight_integrator!, true),
+        (BeamTracking.order_ten_integrator!, false))
+      empty!(ws)
+      integrator(1, Bunch(zeros(T, 1, 6)).coords, record!, (), nothing, one(T), 1, Val(opt), one(T))
+      @test all(w -> w isa T, ws)
+      @test sum(big, ws) == 1
+    end
+  end
 end

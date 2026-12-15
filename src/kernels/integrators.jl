@@ -49,6 +49,20 @@ end
                           kcoords)
 end
 
+# The weights c of an integrator in Float32/Float16: c[1] is used once per step, the others m
+# times (NaN: unused). Rounded separately, the weights of a step did not sum to 1 (Float32: off by
+# up to 1.5e-7, so every element was that much too short or long; ESR tunes -5e-6 and -1e-5). The
+# weight of the finest ulp (times m) is set to 1 minus the others (exact in Float64): the sum is
+# then exactly 1 in every scheme (tested for each); that weight moves by at most 1.2e-7 (Float32)
+function _weights_summing_to_one(T, c, m)
+  c = T.(c)
+  mult(i) = i == 1 ? 1 : m
+  n = count(!isnan, c)
+  k = argmin(i -> eps(c[i])*mult(i), 1:n)
+  ck = T((1 - sum(i -> i == k ? 0.0 : mult(i)*Float64(c[i]), 1:n))/mult(k))
+  return ntuple(i -> i == k ? ck : c[i], length(c))
+end
+
 @inline @generated function order_four_integrator!(i, coords::Coords{<:Any,V}, ker, params, photon_params, ds_step, n_steps, ::Val{use_optimized_schemes}, L, kcoords=_without_callbacks(coords)) where {V, use_optimized_schemes}
   if use_optimized_schemes
     c = (
@@ -64,7 +78,7 @@ end
 
   T = ForwardDiff.valtype(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, use_optimized_schemes ? 4 : 2)
   end
   return quote
     if use_optimized_schemes
@@ -106,7 +120,7 @@ end
 
   T = ForwardDiff.valtype(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     if use_optimized_schemes
@@ -163,7 +177,7 @@ end
 
   T = ForwardDiff.valtype(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     if use_optimized_schemes
@@ -218,7 +232,7 @@ end
   )
   T = ForwardDiff.valtype(eltype(V))
   if T == Float16 || T == Float32
-    c = T.(c)
+    c = _weights_summing_to_one(T, c, 2)
   end
   return quote
     w0 = $(c[1]) * ds_step

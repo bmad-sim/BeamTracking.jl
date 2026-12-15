@@ -55,8 +55,22 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   closed forms assume `beta_0` and `tilde_m` of the same reference (1/γ0² = tilde_m² β0²). Float64
   is not bitwise: z moves ≤ 9e-13 after 10 ESR turns, towards BigFloat. ESR numbers: core,
   "Environment"; the largest remaining Float32 error is py (MatrixKick quadrupoles and sextupoles,
-  ~7e-9 per element; not investigated). Cost: to be measured (indicative, shared machine: exact bend
-  +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+  ~7e-9 per element before the weight fix below, which made ESR py 1.9x (one turn) and 2.6x (10
+  turns) smaller; the rest not investigated). Cost: to be measured (indicative, shared machine:
+  exact bend +16-23% Float64, +30% Float32; an ESR turn +2.6% / +3.2%).
+- Float32/Float16 integrator weights (`_weights_summing_to_one` in `integrators.jl`): rounded one
+  by one, the weights of a step summed to 1 − 1.2e-7 (order 4 standard; up to ±1.5e-7 by scheme),
+  so every element was that much too short or long: ESR small-amplitude tunes −4.9e-6 (a) and
+  −9.7e-6 (b) from the kernels, besides +1.6e-6 from the Float32 lattice parameters. The weight of
+  the finest ulp is now 1 minus the others: exact sums for every order and scheme (Float32 and
+  Float16), at no cost; it moves by ≤ 1.2e-7, which leaves the higher-order conditions as exact as
+  plain rounding did (Σc³ as far from exact as before, ≤ 2e-6): the error it adds is O(ds³) per
+  step (Float64 tracking with these weights: shrinks as 1/n_steps², ~100x from 1 to 10 steps)
+  instead of O(ds). ESR Float32 tunes after: +2.7e-6 / −2.6e-6 (total); 100 particles (amplitudes
+  ~1e-4) over 1000 turns: rms y, py errors 3-4x smaller, x equal. The products w = c·ds_step
+  still round: (Σw − ds)/ds is unbiased, rms 2.5-17e-8 per element (order 4 standard 7.7e-8); a
+  middle substep ds_step − 4w1 at run time would be exact for order 4 optimized and every ds
+  (Sterbenz; not done: one more op per element).
 - **When time dependent parameters are evaluated** (Dec 8 2026, maintainer): at the particle's time
   at the entrance of the element (of each slice: each slice is its own chain), once for every
   kernel of the chain and every transform of its callbacks (`entrance_time` in `src/kernel.jl`,

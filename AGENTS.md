@@ -38,10 +38,11 @@ with `HardEdge(cylindrical_dipole)`).
   0.15 s); kernels on one queue run in order, and Metal waits before host access (IBS statistics).
 - GPU (Apple silicon): an environment with Metal.jl; track a Float32 `Bunch(MtlArray(v))` and compare 
   with the same Bunch on the CPU; both should be about equally far from a Float64 run (ESR, 10^4
-  particles of rms 1e-4, prepared, Dec 14 2026: rms of Float32 - Float64 after one turn x 2.9e-9,
-  py 3.4e-8, z 1.7e-9; after 10 turns x 2.7e-8, py 4.7e-7, z 1.1e-8, spin max |dq| 2e-4 (100
-  particles); Metal the same; before the Float32 fixes z 2.0e-5 and 5.3e-5, spin 1.9e-2; Float32
-  rules in `agents/kernels.md`). Test with `spin=true` too. 
+  particles of rms 1e-4, prepared, Dec 14 2026: rms of Float32 - Float64 after one turn x 2.0e-9,
+  py 1.8e-8, z 1.8e-9; after 10 turns x 1.6e-8, py 1.8e-7, z 1.1e-8, spin max |dq| 1.9e-4 (100
+  particles); Metal the same; before the integrator weight fix x 3.0e-9, py 3.5e-8 and 2.7e-8,
+  4.7e-7; before the Float32 fixes z 2.0e-5 and 5.3e-5, spin 1.9e-2; Float32 rules in
+  `agents/kernels.md`). Test with `spin=true` too. 
   Metal has no Float64, so any Float64 constant reaching a kernel fails ("unsupported use of double 
   value"). Integer division is one: `1/2` and `sgn/2` are Float64. Write `x/2`, or for a standalone 
   constant a `@generated` function returning the literal in the coordinate precision, like 
