@@ -598,21 +598,29 @@ SCH_LIMIT(::Type{Float32}) = prevfloat(88.72284f0)
 @inline sch_out(x::T) where {T<:Union{Float32,Float64}} = abs(x) > SCH_LIMIT(T)
 over_th(::Type{Float64}) = 18.714973875
 over_th(::Type{Float32}) = 18.714973875f0
-@inline _sinh(x::Vec, fm) = base_lanes(sinh_core, x, fm, sch_out, Base.sinh)
-@inline function sinh_core(x::V, fm) where {N,T,V<:Vec{N,T}}
+# expk2 and its reciprocal before the test of base_lanes, on the common path: sinh and cosh of one
+# argument then compute them once (in the cores, each behind its own test, LLVM did not share them)
+@inline function _sinh(x::V, fm) where {N,T,V<:Vec{N,T}}
   u = abs(x)
   d = expk2(Double(u, zero(V)), fm)
-  d = dsub(d, drec(d, fm))
+  r = drec(d, fm)
+  return base_lanes((x, fm) -> sinh_core(d, r, x), x, fm, sch_out, Base.sinh)
+end
+@inline function sinh_core(d, r, x::V) where {N,T,V<:Vec{N,T}}
+  d = dsub(d, r)
   u = val(d) * T(0.5)
   u = flipsign(u, x)
   u = vifelse(isnan(x), V(NaN), u)
   return u
 end
-@inline _cosh(x::Vec, fm) = base_lanes(cosh_core, x, fm, sch_out, Base.cosh)
-@inline function cosh_core(x::V, fm) where {N,T,V<:Vec{N,T}}
+@inline function _cosh(x::V, fm) where {N,T,V<:Vec{N,T}}
   u = abs(x)
   d = expk2(Double(u, zero(V)), fm)
-  d = dadd(d, drec(d, fm))
+  r = drec(d, fm)
+  return base_lanes((x, fm) -> cosh_core(d, r, x), x, fm, sch_out, Base.cosh)
+end
+@inline function cosh_core(d, r, x::V) where {N,T,V<:Vec{N,T}}
+  d = dadd(d, r)
   u = val(d) * T(0.5)
   u = vifelse(isnan(x), V(NaN), u)
   return u
