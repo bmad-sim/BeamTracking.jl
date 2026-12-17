@@ -254,6 +254,12 @@ end
 @inline vecs(d::NTuple{N,VecElement{T}}, ::Vec{N}) where {N,T} = Vec{N,T}(d)
 @inline vecs(d::NTuple{M,VecElement{T}}, ::Vec{N}) where {M,N,T} =
   Vec{N,T}(ntuple(i -> d[i], Val(N))), Vec{N,T}(ntuple(i -> d[N+i], Val(N)))
+# The same with the test after the core, where x stays live to the end anyway (sincos: sin(-0)):
+# the core on the common path, so that LLVM computes identical calls once (ForwardDiff's sin and
+# cos of a Dual each call sincos)
+@inline base_lanes_after(r, x, m::M, f::F) where {M,F} =
+  vecs(any(m(x)) ? _base_lanes_after(r, x, m, f) : datas(r), x)
+@noinline _base_lanes_after(r, x, m::M, f::F) where {M,F} = datas(merge_lanes(r, x, m, f))
 @inline merge_lanes(r::Vec{N}, x::Vec{N}, m::M, f::F) where {N,M,F} =
   Vec(ntuple(i -> m(x[i]) ? f(x[i]) : r[i], Val(N)))
 @inline function merge_lanes(r::Tuple{Vec{N},Vec{N}}, x::Vec{N}, m::M, f::F) where {N,M,F}
@@ -421,7 +427,7 @@ end
   u = vifelse(q & Int32(2) == Int32(0), -u, u)
   return u
 end
-@inline _sincos(d::Vec, fm) = base_lanes(sincos_core, d, fm, trig_out, base_sincos)
+@inline _sincos(d::Vec, fm) = base_lanes_after(sincos_core(d, fm), d, trig_out, base_sincos)
 @inline function sincos_core(d::Vec{N,T}, fm) where {N,T}
   s, q = reduce_sincos(d)
   t = s
