@@ -11,14 +11,15 @@
 #
 # Sources: SLEEFPirates 0.6.46 (SLEEF's u10 algorithms: src/trig.jl, hyp.jl, log.jl, priv.jl)
 # and VectorizationBase 0.21.74 (src/special/double.jl, exp.jl), which SIMDMathFunctions 0.1.3
-# called; SLEEF's xexpf (sleefsimdsp.c) for Float32 exp. Each helper names what it ports.
+# called; SLEEF's xexp and xexpf (sleefsimddp.c, sleefsimdsp.c) for exp. Each helper names what
+# it ports.
 #
 # Decisions:
 # - Strict IEEE operations, no fast-math flags (VectorizationBase's carry `nsz contract`, so
 #   LLVM fused some of their error terms). `muladd` (fused where the CPU clone has FMA) where
 #   today's code fused: the polynomials, the low parts of the double-double products and
-#   reciprocals, the last product of the quotient in tanh, the quadrants and the exp index; also
-#   in exact products of the reductions (the same either way).
+#   reciprocals, the last product of the quotient in tanh and the quadrants; also in exact
+#   products of the reductions (the same either way).
 # - Polynomials by Horner: SLEEFPirates' `estrin` is Horner for a vector wider than a register
 #   (Vec{8,Float64} on AVX2), Estrin otherwise (the narrower remainder lanes, AVX-512).
 # - Exact products by `fma` where the CPU clone has FMA, otherwise by VectorizationBase's
@@ -29,7 +30,7 @@
 #   reduction exceeds 1 ulp, take Base's functions per lane (NaN for ±Inf, where Base throws).
 # Deviations from the results of SIMDMathFunctions on x86 with AVX2 and FMA (Vec{8,Float64},
 # Vec{16,Float32}), measured against MPFR (Float64) and Base's Float64 functions (Float32):
-# - Bitwise equal apart from Float32 exp and the cases below: Float64 on dense sets (>= 2^24
+# - Bitwise equal apart from exp and the cases below: Float64 on dense sets (>= 2^24
 #   points per function; for the trig functions also 2^22 near the quadrant ties), Float32 on
 #   all 2^32 inputs; Julia 1.10 and 1.13 on the CPUs measured (AMD EPYC 7763 and 9V74, Intel
 #   i7-8700B). SIMDMathFunctions' Float32 asin changed with the CPU (25 of 2^32 lanes apart on
@@ -40,8 +41,10 @@
 # - Float32 exp is SLEEF's u10 xexpf (<= 0.99 ulp; VectorizationBase's was 2.63 ulp). Where both
 #   are normal they differ in 1.4% of the inputs in (-104, 89) (12-23% per unit interval with
 #   1 <= |x| <= 88, 0.5% in (-1, 1)), by at most 3 ulp. Below x = -87.3366, where
-#   VectorizationBase returned 0, the results are subnormal (<= 0.751 ulp). Float64 exp stays
-#   VectorizationBase's algorithm (<= 1.25 ulp; 1.248 measured).
+#   VectorizationBase returned 0, the results are subnormal (<= 0.751 ulp).
+# - Float64 exp is SLEEF's u10 xexp (<= 0.86 ulp with and without FMA; VectorizationBase's was
+#   1.248 ulp). They differ in 27% of the inputs in (EXP_MIN, EXP_MAX) (0.001% for |x| <= 1e-3),
+#   by 1 ulp; the subnormal results (Base's) are unchanged.
 # - The narrower vectors (remainder lanes) ran Estrin in SLEEFPirates (Float64 sin, cos, sinh,
 #   cosh, asin, acos, atan; Float32 asin, acos, atan): up to 2.6% of the lanes (cos) differed
 #   there from the full width, by 1 ulp, all below 1 ulp. Here every width, one lane included,
@@ -223,10 +226,11 @@ end
   Double(c, (((one(x.hi) - u.hi) - u.lo) - c * x.lo) * c)
 end
 # VectorizationBase fast_fma (src/special/exp.jl): without FMA, a*b + c in double-double
-# rounded (twice, so not always as fma)
+# rounded (twice, so not always as fma). For |c| >= |a*b| (Float64 exp): c is added first
+# (VectorizationBase added it second: there as inaccurate as a muladd, 1.13 ulp in exp)
 @inline fast_fma(a, b, c, ::Val{true}) = fma(a, b, c)
 @inline fast_fma(a::V, b, c::V, ::Val{false}) where {V<:Vec} =
-  val(dadd(dmul(a, V(b), Val(false)), c))
+  val(dadd(c, dmul(a, V(b), Val(false))))
 
 # Horner (SLEEFPirates' evalpoly), coefficients from the lowest order
 @inline horner(x, p::Tuple{Any}) = only(p)
@@ -492,11 +496,11 @@ end
 
 # exp
 
-# Float64: VectorizationBase's vexp_generic(x, Val(ℯ)) (src/special/exp.jl, x86 without
-# AVX-512; not a SLEEF algorithm): 2^(j/256) from a table, a polynomial of degree 4. Beyond
-# EXP_MIN and EXP_MAX (VectorizationBase: 0 and Inf) as Base: 0 and Inf beyond its MIN_EXP and
-# MAX_EXP, Base per lane between (subnormal results, the last finite float)
-const J_TABLE = Float64[2.0^(big(j - 1) / 256) for j = 1:256]
+# Float64: SLEEF's xexp (u10; sleefsimddp.c, R_LN2, L2U, L2L of misc.h), its polynomial by Horner
+# (SLEEF: Estrin). Its vmla is an fma where the CPU has one: muladd; its vfma is an fma on every
+# CPU: fast_fma (as muladds without FMA: 1.13 ulp). Beyond EXP_MIN and EXP_MAX (SLEEF: Inf beyond
+# log(floatmax), 0 below -1000) as Base: 0 and Inf beyond its MIN_EXP and MAX_EXP, Base per lane
+# between (subnormal results, the last finite float)
 const EXP_MAX = 709.782712893383996732   # log(floatmax) (rounded down: exp is finite)
 const EXP_MIN = -708.396418532264106335  # log(2^-1022)
 const EXP_INF = 709.7827128933841        # exp is Inf from here
@@ -510,23 +514,22 @@ const EXP_ZERO = -745.1332191019412      # exp is 0 up to here
   res = vifelse(x >= EXP_INF, V(Inf), res)
   return datas(any(exp_base(x)) ? merge_lanes(res, x, exp_base, Base.exp) : res)
 end
-@inline expm1b_kernel(x) = x * muladd(muladd(muladd(0.04166666762124105, x,
-  0.1666666704849642), x, 0.49999999999999983), x, 0.9999999999999998)
 @inline _exp(x::Vec{N,Float64}, fm) where {N} =
   vecs(any(exp_out(x)) ? exp_edge(x, fm) : datas(exp_core(x, fm)), x)
-@inline function exp_core(x::Vec{N,Float64}, fm) where {N}
-  N_float = muladd(x, 369.3299304675746, 6.755399441055744e15) # (fused before too)
-  n = reinterpret(Vec{N,UInt64}, N_float) # (VectorizationBase: its low 32 bits, the same j, k)
-  N_float = N_float - 6.755399441055744e15
-  r = fast_fma(N_float, -0.0027076061740622863, x, fm)
-  r = fast_fma(N_float, -9.058776616587108e-20, r, fm)
-  js = @inbounds vgather(J_TABLE, reinterpret(Vec{N,Int}, n & 0x00000000000000ff) + 1)
-  k = n >> 0x0000000000000008
-  small_part = reinterpret(Vec{N,UInt64}, muladd(js, expm1b_kernel(r), js))
-  twopk = k << 0x0000000000000034
-  res = reinterpret(Vec{N,Float64}, twopk + small_part)
-  res = vifelse(isnan(x), x, res)
-  return res
+@inline function exp_core(d::V, fm) where {N,V<:Vec{N,Float64}}
+  u = round(d * 1.442695040888963407359924681001892137426645954152985934135449406931)
+  q = unsafe_trunc(Int32, u)
+  s = muladd(u, -0.69314718055966295651160180568695068359375, d)
+  s = muladd(u, -0.28235290563031577122588448175013436025525412068e-12, s)
+  p = horner(s, (0.1666666666666669072e+0, 0.4166666666666602598e-1, 0.8333333333314938210e-2,
+    0.1388888888914497797e-2, 0.1984126989855865850e-3, 0.2480158687479686264e-4,
+    0.2755723402025388239e-5, 0.2755762628169491192e-6, 0.2511210703042288022e-7,
+    0.2081276378237164457e-8))
+  p = fast_fma(p, s, V(0.5), fm)
+  p = fast_fma(p, s, V(1.0), fm)
+  p = fast_fma(p, s, V(1.0), fm)
+  p = ldexp2k(p, q)
+  return vifelse(isnan(d), d, p)
 end
 
 # SLEEFPirates pow2i, ldexp2k (src/priv.jl): x * 2^e as two factors

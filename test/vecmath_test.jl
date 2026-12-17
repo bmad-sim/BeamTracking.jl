@@ -43,7 +43,9 @@ vm_atan(T) = [vm_uni(T, -10, 10); vm_log(T, T == Float64 ? 1e-300 : 1e-38,
   T == Float64 ? 1e300 : 1e38); vm_specials(T)]
 vm_exp(T) = T == Float64 ?
   [vm_uni(T, -1, 1); vm_uni(T, -708.39, 709.78); vm_uni(T, -745.1, -708.4); vm_specials(T);
-   T[709.782712893384, 709.79, -746]] :
+   T[709.782712893384, 709.79, -746];
+   # (1.09-1.12 ulp without FMA if fast_fma added c last)
+   T[0.34705340370879956, -0.9863240398535591, 50.28575229868966, -245.00105860378488]] :
   [vm_uni(T, -1, 1); vm_uni(T, -103, 88.72); vm_uni(T, -103, -87.4); vm_specials(T)]
 vm_sch(T) = [vm_uni(T, -1, 1); vm_uni(T, -20, 20); vm_log(T, 20, VM.SCH_LIMIT(T));
   vm_log(T, T == Float64 ? 1e-300 : 1e-38, 1e-3); vm_specials(T)]
@@ -71,9 +73,8 @@ const VM_BASE = Dict("sin" => sin, "cos" => cos, "sincos (sin)" => x -> sincos(x
   "exp" => exp, "sinh" => sinh, "cosh" => cosh, "tanh" => tanh, "log" => log)
 # Max ulp: SLEEF's u10 class (1 ulp), lower where less was measured (on dense sets, Float32
 # exhaustively, with and without FMA): Float64 asin 0.88, acos 0.90, atan 0.87, log 0.73, cosh
-# 0.53; Float32 log 0.63. Float64 exp 1.248 (VectorizationBase's algorithm); Float32 tanh
-# 1.000000019 for tiny arguments (as SLEEFPirates')
-const VM_MAXULP = Dict(("exp", Float64) => 1.25, ("tanh", Float32) => 1.001,
+# 0.53; Float32 log 0.63. Float32 tanh 1.000000019 for tiny arguments (as SLEEFPirates')
+const VM_MAXULP = Dict(("tanh", Float32) => 1.001,
   ("asin", Float64) => 0.9, ("acos", Float64) => 0.92, ("atan", Float64) => 0.9,
   ("log", Float64) => 0.8, ("log", Float32) => 0.7, ("cosh", Float64) => 0.6)
 vm_maxulp(name, T) = get(VM_MAXULP, (name, T), 1.0)
