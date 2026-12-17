@@ -164,8 +164,7 @@ vm_same(a::Vec, b::Vec) = all(i -> isequal(a[i], b[i]), 1:length(a))
 
   @testset "Special values, $T" for T in (Float64, Float32)
     vv(x) = Vec{8,T}(T(x))
-    z = T == Float64 ? -0.0 : 0f0 # (Float32: +0 as before, -0 cost 2%)
-    @test sin(vv(-0.0))[1] === z && sincos(vv(-0.0))[1][1] === z
+    @test sin(vv(-0.0))[1] === -zero(T) && sincos(vv(-0.0))[1][1] === -zero(T)
     @test asin(vv(0))[1] === zero(T) && atan(vv(0))[1] === zero(T)
     @test sinh(vv(0))[1] === zero(T) && tanh(vv(0))[1] === zero(T)
     @test acos(vv(0))[1] === acos(zero(T)) && acos(vv(-0.0))[1] === acos(zero(T))

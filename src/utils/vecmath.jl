@@ -56,10 +56,10 @@
 # - Beyond the trig limits, today's results were wrong (NaN, or far outside [-1, 1]: Float64
 #   sin(1e20) = -6.3e54, Float32 sin(2.7e11) = 4.4e28).
 # - Special values (as Base): asin, atan, sinh, tanh of +0 are +0 (were -0); acos(±0) = pi/2
-#   (was -pi/2); atan(±Inf) = ±pi/2 (was NaN); tanh(NaN) = NaN (was ±1); Float64 sin(-0) = -0
-#   (was +0; Float32 keeps +0); Float64 exp with subnormal results (was 0) and sinh, cosh between
-#   SLEEF's overflow and the real one (were Inf) from Base per lane (up to 1.91 ulp Float64, 2.42
-#   Float32, 2.71 without FMA: Base's own error).
+#   (was -pi/2); atan(±Inf) = ±pi/2 (was NaN); tanh(NaN) = NaN (was ±1); sin(-0) = -0 (was
+#   +0); Float64 exp with subnormal results (was 0) and sinh, cosh between SLEEF's overflow and
+#   the real one (were Inf) from Base per lane (up to 1.91 ulp Float64, 2.42 Float32, 2.71
+#   without FMA: Base's own error).
 # - atan(y, x) is new (BeamTracking's atan2 of vectors was atan(y/x) shifted by ±pi: up to 1.6
 #   ulp, +pi for atan(-0, x < 0), +0 for atan(-0, +0) and atan(±0, -0), NaN for atan(±Inf,
 #   ±Inf)); zeros, infinities and NaN as Base.
@@ -408,8 +408,7 @@ end
   w = sincos_kernel(s)
   u = val(dmul(t, dadd(one(T), dmul(w, s, fm)), fm))
   u = vifelse(q & Int32(1) != Int32(0), -u, u)
-  # sin(-0) = -0 (SLEEF's; SLEEFPirates gives +0). Not for Float32: 2% slower (Vec{16}, Zen3)
-  T === Float64 && (u = vifelse(d == zero(T), d, u))
+  u = vifelse(d == zero(T), d, u) # sin(-0) = -0 (SLEEF's; SLEEFPirates gives +0)
   return u
 end
 @inline _cos(x::Vec, fm) = base_lanes(cos_core, x, fm, trig_out, base_cos)
@@ -437,7 +436,7 @@ end
   rx, ry = vifelse(odd, ry, rx), vifelse(odd, rx, ry)
   rx = vifelse(q & Int32(2) != Int32(0), -rx, rx)
   ry = vifelse((q + Int32(1)) & Int32(2) != Int32(0), -ry, ry)
-  T === Float64 && (rx = vifelse(d == zero(T), d, rx)) # sin(-0) = -0 (see _sin)
+  rx = vifelse(d == zero(T), d, rx) # sin(-0) = -0 (see _sin)
   return rx, ry
 end
 
