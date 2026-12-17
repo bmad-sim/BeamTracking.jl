@@ -1,5 +1,5 @@
-# Vector math: sin, cos, sincos, asin, acos, atan, exp, sinh, cosh, tanh and log of
-# SIMD.Vec{N,Float64} and SIMD.Vec{N,Float32}, as methods of Base's functions, so that the
+# Vector math: sin, cos, sincos, asin, acos, atan (also atan(y, x)), exp, sinh, cosh, tanh and log
+# of SIMD.Vec{N,Float64} and SIMD.Vec{N,Float32}, as methods of Base's functions, so that the
 # transcendental functions of the kernels run vectorized for every lane width and CPU.
 #
 # Why: SIMDMathFunctions (SLEEFPirates on VectorizationBase) decided in Julia code, from
@@ -11,8 +11,8 @@
 #
 # Sources: SLEEFPirates 0.6.46 (SLEEF's u10 algorithms: src/trig.jl, hyp.jl, log.jl, priv.jl)
 # and VectorizationBase 0.21.74 (src/special/double.jl, exp.jl), which SIMDMathFunctions 0.1.3
-# called; SLEEF's xexp and xexpf (sleefsimddp.c, sleefsimdsp.c) for exp. Each helper names what
-# it ports.
+# called; SLEEF's xexp and xexpf (sleefsimddp.c, sleefsimdsp.c) for exp, xatan2_u1 and xatan2f_u1
+# for atan(y, x). Each helper names what it ports.
 #
 # Decisions:
 # - Strict IEEE operations, no fast-math flags (VectorizationBase's carry `nsz contract`, so
@@ -60,6 +60,9 @@
 #   (was +0; Float32 keeps +0); Float64 exp with subnormal results (was 0) and sinh, cosh between
 #   SLEEF's overflow and the real one (were Inf) from Base per lane (up to 1.91 ulp Float64, 2.42
 #   Float32, 2.71 without FMA: Base's own error).
+# - atan(y, x) is new (BeamTracking's atan2 of vectors was atan(y/x) shifted by ±pi: up to 1.6
+#   ulp, +pi for atan(-0, x < 0), +0 for atan(-0, +0) and atan(±0, -0), NaN for atan(±Inf,
+#   ±Inf)); zeros, infinities and NaN as Base.
 # - SIMDMathFunctions also had tan, asinh, acosh, atanh, log1p, expm1, cbrt, exp10 and hypot (now
 #   Base's per lane, NaN where Base throws) and ^, exp2, log2, log10 (now SIMD.jl's: LLVM
 #   intrinsics, the C library per lane). If SIMDMathFunctions is loaded too, its methods (for
@@ -492,6 +495,28 @@ end
   u = vifelse(abs(x) == T(Inf), V(MDPI2(T).hi), u) # (SLEEF's; commented out in SLEEFPirates)
   return flipsign(u, x)
 end
+# atan(y, x) (SLEEF's xatan2_u1, xatan2f_u1); zeros, infinities and NaN as Base. Both scaled up
+# where min(|x|, |y|) < ATAN2_TINY (SLEEF: where |x| < 1/floatmax, by 2^53 and 2^24), so that
+# the low parts in atan2k's quotient, ~ min(|x|, |y|)*eps, stay normal (with SLEEF's scaling up
+# to 1.6 ulp, 1e9 ulp without FMA). Where max(|x|, |y|)*ATAN2_SCALE overflows, the quotient is
+# below the smallest subnormal and the cases of infinities give the result
+ATAN2_TINY(::Type{Float64}) = 2.0^-960
+ATAN2_TINY(::Type{Float32}) = 2f0^-100
+ATAN2_SCALE(::Type{Float64}) = 2.0^110
+ATAN2_SCALE(::Type{Float32}) = 2f0^50
+@inline function _atan2(y::V, x::V, fm) where {N,T,V<:Vec{N,T}}
+  o = (abs(x) < ATAN2_TINY(T)) | (abs(y) < ATAN2_TINY(T))
+  x = vifelse(o, x * ATAN2_SCALE(T), x)
+  y = vifelse(o, y * ATAN2_SCALE(T), y)
+  u = flipsign(val(atan2k(Double(abs(y), zero(V)), Double(x, zero(V)), fm)), x)
+  hpi = V(T(pi)/2)
+  pi_x = vifelse(signbit(x), V(T(pi)), zero(V)) # atan(+0, x)
+  u = vifelse(x == zero(T), hpi, u)
+  u = vifelse(isinf(x), pi_x, u)
+  u = vifelse(isinf(y), vifelse(isinf(x), vifelse(signbit(x), V(3*T(pi)/4), V(T(pi)/4)), hpi), u)
+  u = vifelse(y == zero(T), pi_x, u)
+  return vifelse(isnan(x) | isnan(y), x + y, flipsign(u, y))
+end
 
 
 # exp
@@ -684,6 +709,7 @@ end
 
 # The path without FMA behind a call: compiled once per function and type, not at every call site
 @noinline nofma(f::F, x) where {F} = f(x, Val(false))
+@noinline nofma(f::F, y, x) where {F} = f(y, x, Val(false))
 
 # Methods of Base's functions. The signature Vec{N,T} with T in a Union is less specific than
 # SIMDMathFunctions' Vec{N,Float64} and Vec{N,Float32} (its methods are not overwritten if it is
@@ -693,6 +719,8 @@ for f in (:sin, :cos, :asin, :acos, :atan, :exp, :sinh, :cosh, :tanh, :log)
   @eval @inline Base.$f(x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} =
     _has_fma(T) ? $_f(x, Val(true)) : nofma($_f, x)
 end
+@inline Base.atan(y::Vec{N,T}, x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} =
+  _has_fma(T) ? _atan2(y, x, Val(true)) : nofma(_atan2, y, x)
 # (Float16 in the Union: SIMDMathFunctions' sincos has the signature Vec{N,<:Union{Float32,
 # Float64}})
 @inline Base.sincos(x::Vec{N,T}) where {N,T<:Union{Float16,Float32,Float64}} =
@@ -724,6 +752,7 @@ const HypotT = Union{Float16,Float32,Float64}
 for T in (Float32, Float64), N in (64 ÷ sizeof(T), 32 ÷ sizeof(T)),
     f in (sin, cos, sincos, asin, acos, atan, exp, sinh, cosh, tanh, log)
   precompile(f, (Vec{N,T},))
+  f === atan && precompile(atan, (Vec{N,T}, Vec{N,T}))
 end
 
 end

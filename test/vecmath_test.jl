@@ -67,6 +67,23 @@ const VM_CASES = [
   "cosh" => ((x, fm) -> VM._cosh(x, fm), cosh, vm_sch),
   "tanh" => ((x, fm) -> VM._tanh(x, fm), tanh, vm_tanh),
   "log" => ((x, fm) -> VM._log(x, fm), log, vm_logp)]
+# atan(y, x): |y|, |x| log-uniform in [a, b] (independent sequences) in the four quadrants; x
+# near ±y; |y/x| from 1e-30 to 1e30; both tiny (scaled in _atan2); one near floatmax
+function vm_atan2(::Type{T}) where {T}
+  a, b, t = T == Float64 ? (1e-300, 1e300, 1e-300) : (1e-38, 1e38, 1e-36)
+  vm_log2(a, b) = [T((-1)^(i ÷ 2)*exp(log(a) + (log(b) - log(a))*vm_frac(i, 0.5698402909980532)))
+                   for i in 1:2000]
+  u, d = vm_uni(T, -10, 10), vm_log2(eps(T), 0.01)
+  ys = [vm_log(T, a, b); u; u; u; vm_log(T, nextfloat(T(0)), t);
+        vm_log(T, floatmax(T)/1000, floatmax(T)); vm_log2(a, b)]
+  xs = [vm_log2(a, b); u .* (1 .+ d); -u .* (1 .+ d); u .* vm_log2(1e-30, 1e30);
+        vm_log2(nextfloat(T(0)), t); vm_log2(a, b); vm_log2(floatmax(T)/1000, floatmax(T))]
+  return ys, xs
+end
+# f(y, x) in vectors of W lanes (vm_lanes of the indices)
+vm_lanes2(f, ys::Vector{T}, xs, w::Val{W}) where {T,W} = vm_lanes(T.(eachindex(ys)), w) do i
+  f(Vec{W,T}(ntuple(j -> ys[Int(i[j])], w)), Vec{W,T}(ntuple(j -> xs[Int(i[j])], w)))
+end
 # The Base methods of the same
 const VM_BASE = Dict("sin" => sin, "cos" => cos, "sincos (sin)" => x -> sincos(x)[1],
   "sincos (cos)" => x -> sincos(x)[2], "asin" => asin, "acos" => acos, "atan" => atan,
@@ -89,8 +106,8 @@ vm_same(a::Vec, b::Vec) = all(i -> isequal(a[i], b[i]), 1:length(a))
                                        log, tan, asinh, acosh, atanh, log1p, expm1, cbrt, exp10)
       @test which(f, (Vec{8,T},)).module === VM
     end
-    for T in (Float32, Float64)
-      @test which(hypot, (Vec{8,T}, Vec{8,T})).module === VM
+    for T in (Float32, Float64), f in (atan, hypot)
+      @test which(f, (Vec{8,T}, Vec{8,T})).module === VM
     end
     # dadd2_exact's products are exact only up to this limit
     @test VM.TRIG_LIMIT_F32 <= 2f0^15
@@ -160,6 +177,35 @@ vm_same(a::Vec, b::Vec) = all(i -> isequal(a[i], b[i]), 1:length(a))
     @test vm_same(sinh(Vec{8,T}(Tuple(xs))), Vec{8,T}(Tuple(sinh.(xs))))
     @test vm_same(cosh(Vec{8,T}(Tuple(xs))), Vec{8,T}(Tuple(cosh.(xs))))
     T == Float64 && @test vm_same(exp(Vec{8,T}(Tuple(xs))), Vec{8,T}(Tuple(exp.(xs))))
+  end
+
+  @testset "atan(y, x), $T" for T in (Float64, Float32)
+    W = T == Float64 ? 8 : 16
+    # Zeros, infinities and NaN as Base (signs of zeros included); the other pairs by ulp below
+    sv = T[0, -0.0, nextfloat(T(0)), -nextfloat(T(0)), floatmin(T), -floatmin(T), 1, -1,
+           floatmax(T), -floatmax(T), Inf, -Inf, NaN]
+    gy, gx = [y for y in sv for x in sv], [x for y in sv for x in sv]
+    ex = .!isfinite.(gy) .| .!isfinite.(gx) .| iszero.(gy) .| iszero.(gx)
+    for f in (atan, (y, x) -> VM._atan2(y, x, Val(false))), w in (Val(W), Val(1))
+      @test isequal(vm_lanes2(f, gy[ex], gx[ex], w), atan.(gy[ex], gx[ex]))
+    end
+    ys, xs = vm_atan2(T)
+    ys, xs = [ys; gy[.!ex]], [xs; gx[.!ex]]
+    setprecision(BigFloat, 256) do
+      refs = [atan(big(y), big(x)) for (y, x) in zip(ys, xs)]
+      for fm in (Val(true), Val(false))
+        zs = vm_lanes2((y, x) -> VM._atan2(y, x, fm), ys, xs, Val(W))
+        err = maximum(vm_ulps(z, r) for (z, r) in zip(zs, refs))
+        @test err <= 1 || (@show T fm err; false)
+      end
+    end
+    # Equal bits for every lane width, on each path
+    for f in (atan, (y, x) -> VM._atan2(y, x, Val(false)))
+      z8 = vm_lanes2(f, ys, xs, Val(8))
+      for w in (1, 2, 4, 16)
+        @test isequal(vm_lanes2(f, ys, xs, Val(w)), z8) || (@show T f w; false)
+      end
+    end
   end
 
   # Functions not ported: Base's per lane (or SIMD.jl's LLVM intrinsics), never an exception

@@ -105,25 +105,9 @@ end
 atanc(x::TPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
 
 
+# (Vecs of Float32, Float64: VecMath's atan(y, x))
 function atan2(y, x)
   return atan(y, x)
-end
-
-
-@generated function atan2(y::SIMD.Vec{N, T}, x::SIMD.Vec{N, T}) where {N, T}
-  p = T(pi)
-  hp = T(pi/2)
-  n = T(NaN)
-  return quote
-    arctan = atan(y/x)
-    return vifelse(x > 0, arctan,
-           vifelse((x < 0)  & (y >= 0),  arctan + SIMD.Vec{N, T}($p),
-           vifelse((x < 0)  & (y < 0),   arctan - SIMD.Vec{N, T}($p),
-           vifelse((x == 0) & (y > 0),   SIMD.Vec{N, T}($hp),
-           vifelse((x == 0) & (y < 0),   SIMD.Vec{N, T}(-$hp),
-           vifelse((x == 0) & (y == 0),  SIMD.Vec{N, T}(0), 
-           SIMD.Vec{N, T}($n)))))))
-  end
 end
 
 
