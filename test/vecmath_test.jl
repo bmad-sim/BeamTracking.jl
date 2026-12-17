@@ -90,8 +90,8 @@ const VM_BASE = Dict("sin" => sin, "cos" => cos, "sincos (sin)" => x -> sincos(x
   "exp" => exp, "sinh" => sinh, "cosh" => cosh, "tanh" => tanh, "log" => log)
 # Max ulp: SLEEF's u10 class (1 ulp), lower where less was measured (on dense sets, Float32
 # exhaustively, with and without FMA): Float64 asin 0.88, acos 0.90, atan 0.87, log 0.73, cosh
-# 0.53; Float32 log 0.63. Float32 tanh 1.000000019 for tiny arguments (as SLEEFPirates')
-const VM_MAXULP = Dict(("tanh", Float32) => 1.001,
+# 0.53, exp 0.86; Float32 log 0.63. Float32 tanh 1.000000019 for tiny arguments (as SLEEFPirates')
+const VM_MAXULP = Dict(("tanh", Float32) => 1.001, ("exp", Float64) => 0.9,
   ("asin", Float64) => 0.9, ("acos", Float64) => 0.92, ("atan", Float64) => 0.9,
   ("log", Float64) => 0.8, ("log", Float32) => 0.7, ("cosh", Float64) => 0.6)
 vm_maxulp(name, T) = get(VM_MAXULP, (name, T), 1.0)
