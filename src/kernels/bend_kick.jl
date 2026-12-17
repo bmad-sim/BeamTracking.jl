@@ -193,10 +193,12 @@ Tracks a particle through a sector bend via exact tracking.
   dxi = vifelse(!good_gp | pos_cplus, dxi1, dxi2)
 
   # phi1 - thetap = 2*sgn*(atan2(xi, negative_Lcv) - atan2(xi0, sgn*Ls)) - asin_arg, where
-  # sgn*atan2(xi0, sgn*Ls) = theta/2, with the difference of the two angles as one atan2
+  # sgn*atan2(xi0, sgn*Ls) = theta/2, with the difference of the two angles as one atan2. At
+  # L = 0 both of its arguments are zeros, the second +0 also for L = -0 (atan2(±0, -0) = ±pi):
+  # dphi = -asin_arg
   negative_Lcv = sgn*(Ls + v[i,XI]*sin_theta)
-  dphi = 2*atan2_s(Ls*dxi - v[i,XI]*sin_theta*xi0, Ls*(Ls + v[i,XI]*sin_theta) + xi*xi0) -
-         asin_arg
+  dphi = 2*atan2_s(Ls*dxi - v[i,XI]*sin_theta*xi0,
+                   vifelse(sgn == 0, zero(Ls), Ls*(Ls + v[i,XI]*sin_theta) + xi*xi0)) - asin_arg
   thetap = phi1 - dphi
   chord = sqrt(negative_Lcv*negative_Lcv + xi*xi)
   one_sinc_thetap = one_sincu(thetap/2)
