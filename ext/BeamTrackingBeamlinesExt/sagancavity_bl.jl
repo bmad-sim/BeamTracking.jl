@@ -225,27 +225,31 @@ end
   L_active <= L * (1 + eps(L)) || error("Cavity $ele_name, cannot have L_active ($L_active) greater than L ($L)." )
   t_ref = 0    # bunch.t_ref ## Relative time tracking assumed for now.
   a = gyromagnetic_anomaly(species)
+  # The backend of the random numbers of the radiation fluctuations, or nothing without them (as
+  # photon_params of the other methods: none for TPS or Dual coordinates)
+  fluctuations = isprimitivetype(eltype(bunch.coords.v)) && ele.universalparams.rad_fluctuations
+  rad_fluct_backend = fluctuations ? get_backend(bunch.coords.v) : nothing
 
   #
 
   if L == 0
     if isnothing(bmultipoleP)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_zero_L!,
-                   (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), mass, q, P0c, dE_ref,
+                   (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, mass, q, P0c, dE_ref,
                    t_ref, Val{false}(), SA{Int32}[], SA{Int32}[], SA{Int32}[], a, q*rfP.voltage, rf_omega, t_phi0, design_params)))
     else
       m_order = bmultipoleP.order
       KnL, KsL = get_integrated_strengths(bmultipoleP, L, p0q, ele.ref.field_scale)
       has_mult = (length(m_order) > 0)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_zero_L!, 
-                   (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), mass, q, P0c, dE_ref,
+                   (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, mass, q, P0c, dE_ref,
                    t_ref, Val{has_mult}(), m_order, KnL.*p0q, KsL.*p0q, a, q*rfP.voltage, rf_omega, t_phi0, design_params)))
     end
 
   elseif L_active == 0
     if isnothing(bmultipoleP)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_zero_L_active!,
-                   (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), mass, q, P0c, dE_ref,
+                   (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, mass, q, P0c, dE_ref,
                    t_ref, Val{false}(), Val{false}(), SA{Int32}[], SA{Int32}[], SA{Int32}[], a, q*rfP.voltage, rf_omega, t_phi0, L, design_params)))
     else
       m_order = bmultipoleP.order
@@ -253,14 +257,14 @@ end
       has_mult = (length(m_order) > 0)
       has_sol = (has_mult && m_order[1] == 0)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_zero_L_active!, 
-                   (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), mass, q, P0c, dE_ref,
+                   (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, mass, q, P0c, dE_ref,
                    t_ref, Val{has_mult}(), Val{has_sol}(), m_order, Kn.*p0q, Ks.*p0q, a, q*rfP.voltage, rf_omega, t_phi0, L, design_params)))
     end
 
   else
     if isnothing(bmultipoleP)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_thick!, 
-                (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), Val{rfP.traveling_wave}(), 
+                (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, Val{rfP.traveling_wave}(),
                 mass, q, P0c, dE_ref, t_ref, n_cells, Val{false}(), Val{false}(), SA{Int32}[], SA{Int32}[], SA{Int32}[], 
                 a, q*rfP.voltage/L_active, rf_omega, t_phi0, L_active, L, design_params)))
     else
@@ -269,7 +273,7 @@ end
       has_mult = (length(m_order) > 0)
       has_sol = (has_mult && m_order[1] == 0)
       return push(kc, make_kernel_call(BeamTracking.sagan_cavity_thick!, 
-                (Val{ele.universalparams.rad_damping}(), Val{ele.universalparams.rad_fluctuations}(), Val{rfP.traveling_wave}(), 
+                (Val{ele.universalparams.rad_damping}(), rad_fluct_backend, Val{rfP.traveling_wave}(),
                 mass, q, P0c, dE_ref, t_ref, n_cells, Val{has_mult}(), Val{has_sol}(), m_order, Kn.*p0q, Ks.*p0q, a,
                 q*rfP.voltage/L_active, rf_omega, t_phi0, L_active, L, design_params)))
     end
