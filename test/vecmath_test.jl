@@ -112,13 +112,16 @@ vm_same(a::Vec, b::Vec) = all(i -> isequal(a[i], b[i]), 1:length(a))
     end
   end
 
+  # (isequal: the sign of a NaN from sin and sincos of NaN may differ, see vecmath.jl)
   @testset "Equal bits for every lane width, $T" for T in (Float64, Float32)
-    for (name, (_, _, pts)) in VM_CASES
+    for (name, (f, _, pts)) in VM_CASES
       xs = pts(T)
-      f = VM_BASE[name]
-      y8 = vm_lanes(f, xs, Val(8))
-      for W in (1, 2, 4, 16)
-        @test isequal(vm_lanes(f, xs, Val(W)), y8) || (@show name T W; false)
+      # each path against itself: the Base methods (this CPU's path), the formulas without FMA
+      for g in (VM_BASE[name], x -> f(x, Val(false)))
+        y8 = vm_lanes(g, xs, Val(8))
+        for W in (1, 2, 4, 16)
+          @test isequal(vm_lanes(g, xs, Val(W)), y8) || (@show name T g W; false)
+        end
       end
     end
   end

@@ -44,10 +44,12 @@
 #   VectorizationBase's algorithm (<= 1.25 ulp; 1.248 measured).
 # - The narrower vectors (remainder lanes) ran Estrin in SLEEFPirates (Float64 sin, cos, sinh,
 #   cosh, asin, acos, atan; Float32 asin, acos, atan): up to 2.6% of the lanes (cos) differed
-#   there from the full width, by 1 ulp, all below 1 ulp. Here every width gives the results of
-#   the full width. With AVX-512 the full width was Estrin too, Float64 exp another algorithm
-#   (<= 1.12 ulp), and log (NaN from 1.5*2^127 and 1.5*2^1023) and Float32 exp (wrong beyond
-#   |x| ~ 8e7) were broken.
+#   there from the full width, by 1 ulp, all below 1 ulp. Here every width, one lane included,
+#   gives the results of the full width on the same CPU (on each path: with FMA, and without,
+#   whose results differ), but for the sign of a NaN from Float64 sin and sincos of NaN (LLVM
+#   leaves the quadrant of NaN open). With AVX-512 the full width was Estrin too, Float64 exp
+#   another algorithm (<= 1.12 ulp), and log (NaN from 1.5*2^127 and 1.5*2^1023) and Float32
+#   exp (wrong beyond |x| ~ 8e7) were broken.
 # - Beyond the trig limits, today's results were wrong (NaN, or far outside [-1, 1]: Float64
 #   sin(1e20) = -6.3e54, Float32 sin(2.7e11) = 4.4e28).
 # - Special values (as Base): asin, atan, sinh, tanh of +0 are +0 (were -0); acos(±0) = pi/2
