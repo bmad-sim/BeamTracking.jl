@@ -230,12 +230,24 @@ end
 @inline horner(x, p::Tuple{Any}) = only(p)
 @inline horner(x, p::Tuple) = muladd(horner(x, Base.tail(p)), x, p[1])
 
-# The lanes where m holds take Base's f (evaluated once per lane), out of line; m is evaluated
-# again there, so that the common path does not keep the mask for the call
-@inline base_lanes(r, x, m::M, f::F) where {M,F} = any(m(x)) ? _base_lanes(r, x, m, f) : r
-@noinline _base_lanes(r::Vec{N}, x::Vec{N}, m::M, f::F) where {N,M,F} =
+# The lanes where m holds take Base's f (evaluated once per lane), out of line. m is tested
+# before core(x, fm) runs, and the rare path runs the core itself, so that the common path is
+# the core alone (tested after it, x stayed live through the core: spills on AVX2). The paths
+# merge as one raw vector (datas: NTuple{N,VecElement}, sincos' pair as one of 2N): a merge of
+# Vec structs goes through memory, and LLVM then sinks the core into the copy out of order
+@inline base_lanes(core::C, x, fm, m::M, f::F) where {C,M,F} =
+  vecs(any(m(x)) ? _base_lanes(core, x, fm, m, f) : datas(core(x, fm)), x)
+@noinline _base_lanes(core::C, x, fm, m::M, f::F) where {C,M,F} =
+  datas(merge_lanes(core(x, fm), x, m, f))
+@inline datas(r::Vec) = r.data
+@inline datas((a, b)::Tuple{Vec{N},Vec{N}}) where {N} =
+  ntuple(i -> i <= N ? a.data[i] : b.data[i-N], Val(2N))
+@inline vecs(d::NTuple{N,VecElement{T}}, ::Vec{N}) where {N,T} = Vec{N,T}(d)
+@inline vecs(d::NTuple{M,VecElement{T}}, ::Vec{N}) where {M,N,T} =
+  Vec{N,T}(ntuple(i -> d[i], Val(N))), Vec{N,T}(ntuple(i -> d[N+i], Val(N)))
+@inline merge_lanes(r::Vec{N}, x::Vec{N}, m::M, f::F) where {N,M,F} =
   Vec(ntuple(i -> m(x[i]) ? f(x[i]) : r[i], Val(N)))
-@noinline function _base_lanes(r::Tuple{Vec{N},Vec{N}}, x::Vec{N}, m::M, f::F) where {N,M,F}
+@inline function merge_lanes(r::Tuple{Vec{N},Vec{N}}, x::Vec{N}, m::M, f::F) where {N,M,F}
   y = ntuple(i -> m(x[i]) ? f(x[i]) : (r[1][i], r[2][i]), Val(N))
   return Vec(ntuple(i -> y[i][1], Val(N))), Vec(ntuple(i -> y[i][2], Val(N)))
 end
@@ -379,7 +391,8 @@ end
   0.0416666641831398010253906f0, -0.00138888787478208541870117f0,
   2.47990446951007470488548f-05, -2.71811842367242206819355f-07))
 
-@inline function _sin(d::Vec{N,T}, fm) where {N,T}
+@inline _sin(d::Vec, fm) = base_lanes(sin_core, d, fm, trig_out, base_sin)
+@inline function sin_core(d::Vec{N,T}, fm) where {N,T}
   s, q = reduce_sin(d)
   t = s
   s = dsqu(s, fm)
@@ -388,18 +401,20 @@ end
   u = vifelse(q & Int32(1) != Int32(0), -u, u)
   # sin(-0) = -0 (SLEEF's; SLEEFPirates gives +0). Not for Float32: 2% slower (Vec{16}, Zen3)
   T === Float64 && (u = vifelse(d == zero(T), d, u))
-  return base_lanes(u, d, trig_out, base_sin)
+  return u
 end
-@inline function _cos(x::Vec{N,T}, fm) where {N,T}
+@inline _cos(x::Vec, fm) = base_lanes(cos_core, x, fm, trig_out, base_cos)
+@inline function cos_core(x::Vec{N,T}, fm) where {N,T}
   s, q = reduce_cos(abs(x))
   t = s
   s = dsqu(s, fm)
   w = sincos_kernel(s)
   u = val(dmul(t, dadd(one(T), dmul(w, s, fm)), fm))
   u = vifelse(q & Int32(2) == Int32(0), -u, u)
-  return base_lanes(u, x, trig_out, base_cos)
+  return u
 end
-@inline function _sincos(d::Vec{N,T}, fm) where {N,T}
+@inline _sincos(d::Vec, fm) = base_lanes(sincos_core, d, fm, trig_out, base_sincos)
+@inline function sincos_core(d::Vec{N,T}, fm) where {N,T}
   s, q = reduce_sincos(d)
   t = s
   s = dsqu(s, fm)
@@ -414,7 +429,7 @@ end
   rx = vifelse(q & Int32(2) != Int32(0), -rx, rx)
   ry = vifelse((q + Int32(1)) & Int32(2) != Int32(0), -ry, ry)
   T === Float64 && (rx = vifelse(d == zero(T), d, rx)) # sin(-0) = -0 (see _sin)
-  return base_lanes((rx, ry), d, trig_out, base_sincos)
+  return rx, ry
 end
 
 
@@ -486,14 +501,18 @@ const EXP_INF = 709.7827128933841        # exp is Inf from here
 const EXP_ZERO = -745.1332191019412      # exp is 0 up to here
 @inline exp_out(x) = (x <= EXP_MIN) | (x >= EXP_MAX)
 @inline exp_base(x) = ((EXP_ZERO < x) & (x <= EXP_MIN)) | ((EXP_MAX <= x) & (x < EXP_INF))
-@noinline function exp_edge(res::V, x::V) where {V<:Vec}
+# (tested before exp_core runs, as base_lanes)
+@noinline function exp_edge(x::V, fm) where {V<:Vec}
+  res = exp_core(x, fm)
   res = vifelse(x <= EXP_ZERO, zero(V), res)
   res = vifelse(x >= EXP_INF, V(Inf), res)
-  return base_lanes(res, x, exp_base, Base.exp)
+  return datas(any(exp_base(x)) ? merge_lanes(res, x, exp_base, Base.exp) : res)
 end
 @inline expm1b_kernel(x) = x * muladd(muladd(muladd(0.04166666762124105, x,
   0.1666666704849642), x, 0.49999999999999983), x, 0.9999999999999998)
-@inline function _exp(x::Vec{N,Float64}, fm) where {N}
+@inline _exp(x::Vec{N,Float64}, fm) where {N} =
+  vecs(any(exp_out(x)) ? exp_edge(x, fm) : datas(exp_core(x, fm)), x)
+@inline function exp_core(x::Vec{N,Float64}, fm) where {N}
   N_float = muladd(x, 369.3299304675746, 6.755399441055744e15) # (fused before too)
   n = reinterpret(Vec{N,UInt64}, N_float) # (VectorizationBase: its low 32 bits, the same j, k)
   N_float = N_float - 6.755399441055744e15
@@ -505,7 +524,7 @@ end
   twopk = k << 0x0000000000000034
   res = reinterpret(Vec{N,Float64}, twopk + small_part)
   res = vifelse(isnan(x), x, res)
-  return any(exp_out(x)) ? exp_edge(res, x) : res
+  return res
 end
 
 # SLEEFPirates pow2i, ldexp2k (src/priv.jl): x * 2^e as two factors
@@ -577,22 +596,24 @@ SCH_LIMIT(::Type{Float32}) = prevfloat(88.72284f0)
 @inline sch_out(x::T) where {T<:Union{Float32,Float64}} = abs(x) > SCH_LIMIT(T)
 over_th(::Type{Float64}) = 18.714973875
 over_th(::Type{Float32}) = 18.714973875f0
-@inline function _sinh(x::V, fm) where {N,T,V<:Vec{N,T}}
+@inline _sinh(x::Vec, fm) = base_lanes(sinh_core, x, fm, sch_out, Base.sinh)
+@inline function sinh_core(x::V, fm) where {N,T,V<:Vec{N,T}}
   u = abs(x)
   d = expk2(Double(u, zero(V)), fm)
   d = dsub(d, drec(d, fm))
   u = val(d) * T(0.5)
   u = flipsign(u, x)
   u = vifelse(isnan(x), V(NaN), u)
-  return base_lanes(u, x, sch_out, Base.sinh)
+  return u
 end
-@inline function _cosh(x::V, fm) where {N,T,V<:Vec{N,T}}
+@inline _cosh(x::Vec, fm) = base_lanes(cosh_core, x, fm, sch_out, Base.cosh)
+@inline function cosh_core(x::V, fm) where {N,T,V<:Vec{N,T}}
   u = abs(x)
   d = expk2(Double(u, zero(V)), fm)
   d = dadd(d, drec(d, fm))
   u = val(d) * T(0.5)
   u = vifelse(isnan(x), V(NaN), u)
-  return base_lanes(u, x, sch_out, Base.cosh)
+  return u
 end
 @inline function _tanh(x::V, fm) where {N,T,V<:Vec{N,T}}
   u = abs(x)
