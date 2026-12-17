@@ -355,14 +355,9 @@ can be used in arithmetic operations for mapping integer indices
 of particles to a given element in a batch.
 """
 function lane2vec(lane::SIMD.VecRange{N}) where {N}
-  # Try to match with vector register size, but 
-  # only up to UInt32 -> ~4.3 billion particles, 
-  # probably max on CPU...
-  if Int(pick_vector_width(UInt32)) == N
-    return SIMD.Vec{N,UInt32}(ntuple(i->lane.i+i-1, Val{N}()))
-  else
-    return SIMD.Vec{N,UInt64}(ntuple(i->lane.i+i-1, Val{N}()))
-  end
+  # UInt64 on every CPU: the width of the particle index (no limit on the number of particles)
+  # and of the Int indices beval gathers with
+  return SIMD.Vec{N,UInt64}(ntuple(i->lane.i+i-1, Val{N}()))
 end
 
 # === THIS BLOCK WAS PARTIALLY WRITTEN BY CLAUDE ===

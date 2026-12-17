@@ -32,7 +32,7 @@ function sincu(x)
   # and its derivatives (ForwardDiff) stay accurate where those of sin(x)/x cancel
   x2 = x*x
   s = 1 - x2/6*(1 - x2/20*(1 - x2/42*(1 - x2/72)))
-  all(abs(x) < one(x)/10) && return s  # (a Vec: sin runs lane by lane)
+  all(abs(x) < one(x)/10) && return s  # (a Vec: without the vector sin)
   return vifelse(abs(x) < one(x)/10, s, sin(x)/x)
 end
 
@@ -135,9 +135,9 @@ end
 end
 
 
-# The exact bend evaluates asin, sincos, atan2 and sin per particle step, which do not vectorize
-# (SIMD Vecs run them lane by lane). When the argument of every particle is small, a Taylor series
-# is used instead (truncation below 1e-16 relative; one compare, plus one reduction for a Vec).
+# The exact bend evaluates asin, sincos, atan2 and sin per particle step. When the argument of
+# every particle is small, a Taylor series is used instead (truncation below 1e-16 relative; one
+# compare, plus one reduction for a Vec).
 # Only for floats and Vecs of them: TPS and Duals keep the functions, whose derivatives of every
 # order are exact (a series truncated at x^11 gives wrong high-order TPS coefficients)
 const SeriesTypes = Union{AbstractFloat, SIMD.Vec{<:Any,<:AbstractFloat}}

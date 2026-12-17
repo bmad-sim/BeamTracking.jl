@@ -219,9 +219,8 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   o = BeamTracking.LaunchOptions(bunch.coords; kwargs...)
   N = size(bunch.coords.v, 1)
   # Chunks of len particles (the last takes the rest), len a multiple of M:
-  # - of the SIMD lanes of launch! (max(native width, 64 bytes), powers of two), so that every
-  #   particle takes the same path (SIMD lanes, native lanes or single) as without chunks, and the
-  #   results are bitwise the same. The max with the native width covers wide SVE (e.g. 2048 bits);
+  # - of the SIMD lanes of launch! (64 bytes), so that every particle takes the same path (SIMD
+  #   lanes, narrower lanes or single) as without chunks, and the results are bitwise the same;
   # - of 128 bytes per coordinate, a multiple of every common cache line (64 B on x86 and most ARM,
   #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate
   #   (when its column starts on a line: N*sizeof(T) a multiple of the line size).
@@ -229,8 +228,7 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   #   each chunk writes the state in its own copy instead, below)
   # Nothing is detected at load or precompile time
   T = eltype(bunch.coords.v)
-  M = max(T <: BeamTracking.SIMD.ScalarTypes ? Int(BeamTracking.pick_vector_width(T)) : 1,
-          isbitstype(T) ? 128 ÷ sizeof(T) : 1)
+  M = isbitstype(T) ? max(1, 128 ÷ sizeof(T)) : 1
   len = M*cld(cld(N, n_chunks), M)
   multithreaded = o isa BeamTracking.LaunchOptions{false,<:Any,true}
   # In chunks if there are several, the coordinates are isbits and there is no IBS (the flags are

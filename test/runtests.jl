@@ -17,7 +17,6 @@ using BeamTracking: Coords, KernelCall, make_kernel_call, Q0, QX, QY, QZ, STATE_
       quat_mul, quat_rotate, gaussian_random
 using Beamlines: isactive
 
-@show BeamTracking.REGISTER_SIZE
 @show Sys.ARCH
 @show Threads.nthreads()
 
@@ -221,7 +220,8 @@ const TEST_GROUPS = Dict(
              "callback_test.jl",
              "ImplicitTracking_test.jl",
              "RungeKuttaTracking_test.jl",
-             "performance_test.jl"],
+             "performance_test.jl",
+             "vecmath_test.jl"],
   # By far the longest-running group; kept on its own so it does not set the
   # wall-clock floor for everything else.
   "symplectic" => ["BeamlinesExt_symplectic_test.jl"],
