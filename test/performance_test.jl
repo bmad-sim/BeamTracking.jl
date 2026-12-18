@@ -18,7 +18,7 @@ using Random
     return Bunch(1e-4 .* randn(N, 6); species=e, p_over_q_ref=(bl === sliced_line ? -10.0 : ring.p_over_q_ref))
   end
   function allocations(bl, N; kw...)
-    b = bunch(bl, N)
+    local b = bunch(bl, N)
     track!(b, bl; notify=false, kw...)
     track!(b, bl; kw...)
     return @allocations track!(b, bl; kw...)
@@ -75,7 +75,7 @@ using Random
   # particles, and for one particle much faster than track! (0.14x on Apple M4)
   chains = ext.prepare(bunch(ring, 1), ring; notify=false)
   function prepared_allocations(N)
-    b = bunch(ring, N)
+    local b = bunch(ring, N)
     track!(b, chains)
     return @allocations track!(b, chains)
   end
@@ -91,7 +91,7 @@ using Random
   for upd in (false, true)
     rchains = ext.prepare(bunch(ramp_ring, 1), ramp_ring; notify=false, ramp_update_each_particle=upd)
     function ramp_allocations(N)
-      b = bunch(ramp_ring, N)
+      local b = bunch(ramp_ring, N)
       track!(b, rchains)
       return @allocations track!(b, rchains)
     end

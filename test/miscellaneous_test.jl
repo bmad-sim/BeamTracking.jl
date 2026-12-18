@@ -277,10 +277,10 @@ import BeamTracking as BT
     @test BT.asin_s(d) === asin(d) && BT.sincos_s(d) === sincos(d) && BT.atan2_s(d, 2d) === BT.atan2(d, 2d)
   end
 
-  # Float16 particles are tracked one at a time, not in SIMD lanes: SIMDMathFunctions and SIMD.jl
-  # have no sinh, atan, sincos, ... for Vecs of Float16 (a MethodError before). Elements that call
+  # Float16 particles are tracked one at a time, not in SIMD lanes: VecMath and SIMD.jl
+  # have no sinh, atan, ... for Vecs of Float16 (a MethodError before). Elements that call
   # them: a strong quadrupole (sinh, cosh), bends (atan), spin in a solenoid and exact bends
-  # (sincos). Protons: γ0² of a GeV electron overflows Float16
+  # (sincos, which SIMDMathFunctions lacked too). Protons: γ0² of a GeV electron overflows Float16
   @testset "Float16 Bunch of several particles" begin
     p = Species("proton"); E0 = 3e9; R = Beamlines.E_to_R(p, E0)
     he = (fringe_in=HardEdge(), fringe_out=HardEdge())

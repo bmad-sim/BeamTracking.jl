@@ -913,13 +913,18 @@ zf_mn4  = [ 0., 3.140908277834687e-8, -3.1503450227072763e-8, 3.140908186274627e
       @test e[5] < 8
     end
 
-    # L = 0: unchanged (z was NaN: chord + chord0 = 0; px was -px: atan2(0, 0) = 0)
-    v0 = [1e-3 2e-3 3e-4 4e-4 5e-4 6e-4]
-    for (g, k0) in ((0.0, 0.0), (0.0, 1e-3), (1e-3, 1e-3))
+    # L = 0: unchanged (z was NaN: chord + chord0 = 0; px was -px: atan2(0, 0) = 0); also
+    # L = -0 and particles at x = ±0, alone and in SIMD lanes (y, z were NaN: atan2(±0, -0) = ±pi)
+    v1 = [1e-3 2e-3 3e-4 4e-4 5e-4 6e-4]
+    v9 = [v1; [-0.0 -1e-3 0 0 0 0]; [0 0 0 0 0 0]; [-0.0 0 -0.0 0 1e-4 0];
+          [-0.0 2e-3 1e-3 0 0 0]; [0 -0.0 0 1e-3 0 1e-4]; [1e-3 0 0 0 0 0];
+          [-0.0 -0.0 -0.0 -0.0 -0.0 -0.0]; v1]
+    for v0 in (v1, v9), L in (0.0, -0.0), (g, k0) in ((0.0, 0.0), (0.0, 1e-3), (1e-3, 1e-3),
+                                                      (-1e-3, 1e-3))
       v = copy(v0)
       BeamTracking.launch!(Bunch(v).coords, make_kernel_call(BeamTracking.exact_bend!,
-                           (0.0, g, k0, m, beta_0, nothing, 0.0)))
-      @test v == v0
+                           (g*L, g, k0, m, beta_0, nothing, L)))
+      @test v == v0 || (@show L g k0 v; false)
     end
 
     # The quantities of the step passed as bc (computed once per element by the Beamlines

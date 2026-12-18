@@ -1,6 +1,3 @@
-
-const REGISTER_SIZE = register_size()
-
 # This is here in case kernel chain needs to be run 
 # but is not fully filled. It does nothing
 blank_kernel!(args...) = nothing
@@ -366,7 +363,7 @@ end
 @inline function launch!(
   coords::Coords{<:Any,V},
   kc::KernelChain;
-  groupsize::Union{Nothing,Integer}=nothing, #backend isa CPU ? floor(Int,REGISTER_SIZE/sizeof(eltype(v))) : 256 
+  groupsize::Union{Nothing,Integer}=nothing,
   use_cpu_multithreading::Bool=false,
   use_KA::Bool=!(get_backend(coords.v) isa CPU && isnothing(groupsize)),
   use_explicit_SIMD::Bool=!use_KA, #&& (@static VERSION < v"1.11" || Sys.ARCH != :aarch64) # Default to use explicit SIMD on CPU, excepts for Macs above LTS bc SIMD.jl bug
@@ -386,13 +383,13 @@ end
   end
 =#
   if !use_KA
-    # Float16 particles one at a time: SIMDMathFunctions and SIMD.jl have no sinh, atan, sincos,
-    # ... for Vecs of Float16
+    # Float16 particles one at a time: VecMath and SIMD.jl have no sinh, atan, ... for Vecs of
+    # Float16
     if use_explicit_SIMD && V <: SIMD.FastContiguousArray && eltype(V) <: SIMD.ScalarTypes &&
-       eltype(V) != Float16 && pick_vector_width(eltype(V)) > 1 # do SIMD
-      # 64-byte vectors (8 Float64, 16 Float32) or the native width if wider. Longer than a NEON or
-      # AVX2 register: the CPU splits each operation into independent ones it can overlap
-      simd_lane_width = max(pick_vector_width(eltype(V)), 64 ÷ sizeof(eltype(V)))
+       eltype(V) != Float16 # do SIMD
+      # 64-byte vectors (8 Float64, 16 Float32) on every CPU. Longer than a NEON or AVX2
+      # register: the CPU splits each operation into independent ones it can overlap
+      simd_lane_width = 64 ÷ sizeof(eltype(V))
       lane = SIMD.VecRange{Int(simd_lane_width)}(0)
       rmn = rem(l - f + 1, simd_lane_width)
       N_SIMD = l - rmn
@@ -407,19 +404,17 @@ end
           _generic_kernel!(lane+i, coords, kc)
         end
       end
-      # The remainder: native-width vectors, then one particle at a time (a remainder of up to 15
-      # Float32 particles one at a time was up to 1.9x slower than the native width)
-      native_lane_width = pick_vector_width(eltype(V))
-      N_native = N_SIMD
-      if native_lane_width < simd_lane_width
-        native_lane = SIMD.VecRange{Int(native_lane_width)}(0)
-        N_native = l - rem(l - N_SIMD, native_lane_width)
-        for i in N_SIMD+1:native_lane_width:N_native
-          @assert last(i) <= N_particle "Out of bounds!"
-          _generic_kernel!(native_lane+i, coords, kc)
-        end
+      # The remainder: half-width vectors (4 Float64, 8 Float32), then one particle at a time (a
+      # remainder of up to 15 Float32 particles one at a time was up to 1.9x slower than 8-wide
+      # vectors)
+      half_lane_width = simd_lane_width ÷ 2
+      half_lane = SIMD.VecRange{Int(half_lane_width)}(0)
+      N_half = l - rem(l - N_SIMD, half_lane_width)
+      for i in N_SIMD+1:half_lane_width:N_half
+        @assert last(i) <= N_particle "Out of bounds!"
+        _generic_kernel!(half_lane+i, coords, kc)
       end
-      for i in N_native+1:l
+      for i in N_half+1:l
         @assert last(i) <= N_particle "Out of bounds!"
         _generic_kernel!(i, coords, kc)
       end
