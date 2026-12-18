@@ -17,7 +17,7 @@
 # Decisions:
 # - Strict IEEE operations, no fast-math flags (VectorizationBase's carry `nsz contract`, so
 #   LLVM fused some of their error terms). `muladd` (fused where the CPU clone has FMA) where
-#   today's code fused: the polynomials, the low parts of the double-double products and
+#   SIMDMathFunctions fused: the polynomials, the low parts of the double-double products and
 #   reciprocals, the last product of the quotient in tanh and the quadrants; also in exact
 #   products of the reductions (the same either way).
 # - Polynomials by Horner: SLEEFPirates' `estrin` is Horner for a vector wider than a register
@@ -44,7 +44,7 @@
 #   VectorizationBase returned 0, the results are subnormal (<= 0.751 ulp).
 # - Float64 exp is SLEEF's u10 xexp (<= 0.86 ulp with and without FMA; VectorizationBase's was
 #   1.248 ulp). They differ in 27% of the inputs in (EXP_MIN, EXP_MAX) (0.001% for |x| <= 1e-3),
-#   by 1 ulp; the subnormal results (Base's) are unchanged.
+#   by 1 ulp. At 709.782712893384, its largest finite result, VectorizationBase's was Inf.
 # - The narrower vectors (remainder lanes) ran Estrin in SLEEFPirates (Float64 sin, cos, sinh,
 #   cosh, asin, acos, atan; Float32 asin, acos, atan): up to 2.6% of the lanes (cos) differed
 #   there from the full width, by 1 ulp, all below 1 ulp. Here every width, one lane included,
@@ -53,8 +53,8 @@
 #   leaves the quadrant of NaN open). With AVX-512 the full width was Estrin too, Float64 exp
 #   another algorithm (<= 1.12 ulp), and log (NaN from 1.5*2^127 and 1.5*2^1023) and Float32
 #   exp (wrong beyond |x| ~ 8e7) were broken.
-# - Beyond the trig limits, today's results were wrong (NaN, or far outside [-1, 1]: Float64
-#   sin(1e20) = -6.3e54, Float32 sin(2.7e11) = 4.4e28).
+# - Beyond the trig limits, SIMDMathFunctions' results were wrong (NaN, or far outside [-1, 1]:
+#   Float64 sin(1e20) = -6.3e54, Float32 sin(2.7e11) = 4.4e28).
 # - Special values (as Base): asin, atan, sinh, tanh of +0 are +0 (were -0); acos(±0) = pi/2
 #   (was -pi/2); atan(±Inf) = ±pi/2 (was NaN); tanh(NaN) = NaN (was ±1); sin(-0) = -0 (was
 #   +0); Float64 exp with subnormal results (was 0) and sinh, cosh between SLEEF's overflow and
@@ -65,8 +65,10 @@
 #   ±Inf)); zeros, infinities and NaN as Base.
 # - SIMDMathFunctions also had tan, asinh, acosh, atanh, log1p, expm1, cbrt, exp10 and hypot (now
 #   Base's per lane, NaN where Base throws) and ^, exp2, log2, log10 (now SIMD.jl's: LLVM
-#   intrinsics, the C library per lane). If SIMDMathFunctions is loaded too, its methods (for
-#   Vec{N,Float64} and Vec{N,Float32}) take precedence over these.
+#   intrinsics, the C library per lane). VecMath and SIMDMathFunctions are not meant to be
+#   loaded in one session: SIMDMathFunctions' methods (Vec{N,Float64}, Vec{N,Float32}) are more
+#   specific than these, and its sincos and hypot have the same signatures (the package loaded
+#   last defines them).
 module VecMath
 
 using SIMD
@@ -211,8 +213,8 @@ end
   u = dmul(c, y.hi, Val(false))
   Double(c, ((((x.hi - u.hi) - u.lo) + x.lo) - c * y.lo) * invy)
 end
-# val(ddiv(x, y)) (tanh): with FMA the last product of ddiv fused into the sum (as today's code
-# did)
+# val(ddiv(x, y)) (tanh): with FMA the last product of ddiv fused into the sum (as
+# SIMDMathFunctions' did)
 @inline function ddiv_val(x::Double, y::Double, ::Val{true})
   invy = one(y.hi) / y.hi
   zhi = x.hi * invy
@@ -341,7 +343,7 @@ end
   return s, unsafe_trunc(Int32, ql)
 end
 # Float32: VectorizationBase dadd2(x, y) and dadd2(x::Double, y) for y = q*c, fused into each
-# use of y by muladd (today's code did not fuse them: 5-10% slower). Exact, so the same with or
+# use of y by muladd (SIMDMathFunctions did not fuse them: 5-10% slower). Exact, so the same with or
 # without FMA: PI_AF, PI_BF, PI_CF have <= 9 significant bits and q <= 15 bits for |x| <= 2^15
 # (also the 2x finer q of cos and sincos), checked below. Beyond 2^15 the cos and sincos results
 # would be wrong
@@ -716,9 +718,7 @@ end
 @noinline nofma(f::F, x) where {F} = f(x, Val(false))
 @noinline nofma(f::F, y, x) where {F} = f(y, x, Val(false))
 
-# Methods of Base's functions. The signature Vec{N,T} with T in a Union is less specific than
-# SIMDMathFunctions' Vec{N,Float64} and Vec{N,Float32} (its methods are not overwritten if it is
-# loaded too) and more specific than SIMD.jl's (LLVM intrinsics, per lane)
+# Methods of Base's functions, more specific than SIMD.jl's (LLVM intrinsics, per lane)
 for f in (:sin, :cos, :asin, :acos, :atan, :exp, :sinh, :cosh, :tanh, :log)
   _f = Symbol(:_, f)
   @eval @inline Base.$f(x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} =
@@ -726,11 +726,8 @@ for f in (:sin, :cos, :asin, :acos, :atan, :exp, :sinh, :cosh, :tanh, :log)
 end
 @inline Base.atan(y::Vec{N,T}, x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} =
   _has_fma(T) ? _atan2(y, x, Val(true)) : nofma(_atan2, y, x)
-# (Float16 in the Union: SIMDMathFunctions' sincos has the signature Vec{N,<:Union{Float32,
-# Float64}})
-@inline Base.sincos(x::Vec{N,T}) where {N,T<:Union{Float16,Float32,Float64}} =
-  T === Float16 ? (sin(x), cos(x)) :
-                  _has_fma(T) ? _sincos(x, Val(true)) : nofma(_sincos, x)
+@inline Base.sincos(x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} =
+  _has_fma(T) ? _sincos(x, Val(true)) : nofma(_sincos, x)
 
 # Functions that SIMDMathFunctions provided too and SIMD.jl does not have (it has exp2, log2,
 # log10 and ^, LLVM intrinsics per lane): Base's per lane, NaN where Base throws a DomainError
@@ -746,8 +743,7 @@ end
 for f in (:tan, :asinh, :acosh, :atanh, :log1p, :expm1, :cbrt, :exp10)
   @eval @inline Base.$f(x::Vec{N,T}) where {N,T<:Union{Float32,Float64}} = per_lane($f, x)
 end
-# (Float16: SIMDMathFunctions' hypot has the signature with Union{Float32,Float64})
-const HypotT = Union{Float16,Float32,Float64}
+const HypotT = Union{Float32,Float64}
 @inline Base.hypot(x::Vec{N,T}, y::Vec{N,T}) where {N,T<:HypotT} = per_lane(hypot, x, y)
 @inline Base.hypot(x::Vec{N,T}, y::T) where {N,T<:HypotT} = per_lane(hypot, x, Vec{N,T}(y))
 @inline Base.hypot(x::T, y::Vec{N,T}) where {N,T<:HypotT} = per_lane(hypot, Vec{N,T}(x), y)
