@@ -81,15 +81,17 @@ Base.broadcastable(a::PreParameter) = Ref(a)
 # lowering takes its general branch, which is right for any value at the call (the strength
 # checks only skip work: e.g. no rotation kernels for a zero tilt; no_skew_dipole then decides from
 # the stored values). Orderings are errors: a decision that depends on the call cannot be made
-# when preparing
+# when preparing. (With numbers only: methods for any other argument invalidated every comparison
+# inferred for an abstract type, in all packages loaded before. With other values, == falls back
+# to === (false); isapprox and the orderings are a MethodError)
 for op in (:(==), :isapprox)
   @eval Base.$op(::PreParameter, ::PreParameter; kw...) = false
-  @eval Base.$op(::PreParameter, ::Any; kw...) = false
-  @eval Base.$op(::Any, ::PreParameter; kw...) = false
+  @eval Base.$op(::PreParameter, ::Number; kw...) = false
+  @eval Base.$op(::Number, ::PreParameter; kw...) = false
 end
 for op in (:(<), :(<=), :isless)
-  @eval Base.$op(::PreParameter, ::Any; kw...) = error("A value that depends on the call cannot be compared when preparing")
-  @eval Base.$op(::Any, ::PreParameter; kw...) = error("A value that depends on the call cannot be compared when preparing")
+  @eval Base.$op(::PreParameter, ::Number; kw...) = error("A value that depends on the call cannot be compared when preparing")
+  @eval Base.$op(::Number, ::PreParameter; kw...) = error("A value that depends on the call cannot be compared when preparing")
 end
 # Lowered to the coordinates' number type at the call (as RefState fields and kernel arguments are)
 BeamTracking.num_lower(::Type, a::PreParameter) = (let ga = a.g; PreParameter(b -> num_lower(eltype(b.coords.v), ga(b))) end)

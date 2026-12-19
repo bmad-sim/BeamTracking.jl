@@ -22,7 +22,7 @@
   if !isnothing(ele.mapparams)
     # User-supplied map, which is in the coordinates of the reference species
     ele.universalparams.n_steps == 1 || error("Elements with n_steps > 1 are not compatible with MapParams (a map is one step). Try n_steps = 1 instead")
-    bunch.species == ele.ref.species_ref || error("Exact is not compatible with elements containing MapParams when the Bunch species ($(bunch.species)) differs from the reference species ($(ele.ref.species_ref))")
+    bunch.species == ele.ref.species_ref || error(lazy"Exact is not compatible with elements containing MapParams when the Bunch species ($(bunch.species)) differs from the reference species ($(ele.ref.species_ref))")
     return push(kc, make_kernel_call(BeamTracking.map!, (ele.mapparams.transport_map, ele.mapparams.transport_map_params, L)))
   end
 
