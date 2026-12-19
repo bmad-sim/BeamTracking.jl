@@ -30,7 +30,7 @@ function num_lower(::Type{T}, tf::TimeFunction) where {T<:Union{Float32,Float16}
   # the kernels evaluate it at times of type T (with a particle's values of captured batches)
   S = typeof(map_batches(b -> zero(eltype(b.batch)), tf)(zero(T)))
   if S != T
-    error("
+    error(lazy"
       Failure to lower TimeFunction with output type $S to $T: only the Float64 numbers it
       captures are converted to $T (e.g. not a Float64 literal in a function of t).
     ")
@@ -484,12 +484,12 @@ function check_kwargs(mac, kwargs...)
       pk = Pair(k.args...)
       idx = findfirst(t->t==pk[1], map(t->t[1], valid_kwargs))
       if isnothing(idx)
-        error("Unrecognized input to @$(mac) macro: $(pk[1])")
+        error(lazy"Unrecognized input to @$(mac) macro: $(pk[1])")
       elseif typeof(pk[2]) != valid_kwargs[idx][2]
-        error("Type for keyword argument `$(pk[1])` must be `$(valid_kwargs[idx][2])`")
+        error(lazy"Type for keyword argument `$(pk[1])` must be `$(valid_kwargs[idx][2])`")
       end
     else
-      error("Unrecognized input to @$(mac) macro: $k")
+      error(lazy"Unrecognized input to @$(mac) macro: $k")
     end
   end
 end
@@ -513,7 +513,7 @@ macro makekernel(args...)
 
   # Check if function body contains a return:
   MacroTools.postwalk(body) do x
-    !(@capture(x, return _)) || error("Return statement not permitted in a kernel function $(signature[1])")
+    !(@capture(x, return _)) || error(lazy"Return statement not permitted in a kernel function $(signature[1])")
   end
 
   check_kwargs(:makekernel, kwargs...)
