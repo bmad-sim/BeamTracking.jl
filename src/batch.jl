@@ -247,7 +247,7 @@ function _batch_atan2(batch_a, batch_b)
   elseif length(batch_a) == length(batch_b)
     return BatchParam(map((ai,bi)->atan2(ai, bi), batch_a, batch_b))
   else
-    error(lazy"Cannot perform operation ^ with two non-scalar BatchParams of differing 
+    error(lazy"Cannot perform operation atan2 with two non-scalar BatchParams of differing 
             lengths (received lengths $(length(batch_a)) and $(length(batch_b))).")
   end
 end
@@ -279,9 +279,9 @@ Base.promote_rule(::Type{BatchParam}, ::Type{<:TimeDependentParam}) = error("Una
 Base.promote_rule(::Type{<:TimeDependentParam}, ::Type{BatchParam}) = error("Unable to combine BatchParams with TimeDependentParams")
 Base.broadcastable(o::BatchParam) = Ref(o)
 
-Base.isapprox(b1::BatchParam, b2::BatchParam; kwargs...) = all(isapprox.(b1.batch, b2.batch, kwargs...))
-Base.isapprox(b::BatchParam, n::Number; kwargs...) = all(x->isapprox(x, n, kwargs...), b.batch)
-Base.isapprox(n::Number, b::BatchParam; kwargs...) = all(x->isapprox(n, x, kwargs...), b.batch)
+Base.isapprox(b1::BatchParam, b2::BatchParam; kwargs...) = all(isapprox.(b1.batch, b2.batch; kwargs...))
+Base.isapprox(b::BatchParam, n::Number; kwargs...) = all(x->isapprox(x, n; kwargs...), b.batch)
+Base.isapprox(n::Number, b::BatchParam; kwargs...) = all(x->isapprox(n, x; kwargs...), b.batch)
 for t = (:(<), :(<=), :isless, :(==))
 @eval begin
 

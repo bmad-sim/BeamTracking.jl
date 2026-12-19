@@ -82,7 +82,8 @@ Base.broadcastable(a::PreParameter) = Ref(a)
 # checks only skip work: e.g. no rotation kernels for a zero tilt; no_skew_dipole then decides from
 # the stored values). Orderings are errors: a decision that depends on the call cannot be made
 # when preparing. (With numbers only: methods for any other argument invalidated every comparison
-# inferred for an abstract type, in all packages loaded before; with others, == falls back to ===)
+# inferred for an abstract type, in all packages loaded before. With other values, == falls back
+# to === (false); isapprox and the orderings are a MethodError)
 for op in (:(==), :isapprox)
   @eval Base.$op(::PreParameter, ::PreParameter; kw...) = false
   @eval Base.$op(::PreParameter, ::Number; kw...) = false

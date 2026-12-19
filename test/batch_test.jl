@@ -198,6 +198,14 @@ end
   @test BatchParam(Float32[0.1, 0.1]) == 0.1 && 0.1 == BatchParam(Float32[0.1])
   @test !(BatchParam(Float32[0.1]) < 0.1) && BatchParam(Float32[0.1]) <= 0.1
   @test !(BatchParam([Float64(0.1f0)]) == 0.1) && BatchParam([0.1]) == 0.1
+  # isapprox passes its keywords on to every lane
+  @test isapprox(BatchParam([1.0, 1.1]), 1.05; atol=0.1) &&
+        !isapprox(BatchParam([1.0, 2.0]), 1.05; atol=0.1)
+  @test isapprox(1.05, BatchParam([1.0, 1.1]); atol=0.1)
+  @test isapprox(BatchParam([1.0, 2.0]), BatchParam([1.05, 2.05]); atol=0.1) &&
+        !isapprox(BatchParam([1.0, 2.0]), BatchParam([1.05, 2.05]))
+  @test_throws "operation atan2" BeamTracking.atan2(BatchParam([1.0, 2.0]),
+                                                    BatchParam([1.0, 2.0, 3.0]))
 
   # Subtracting a batch from scalar zero negates every lane:
   @test (0 - BatchParam([1.0, -2.0])).batch ≈ [-1.0, 2.0]
