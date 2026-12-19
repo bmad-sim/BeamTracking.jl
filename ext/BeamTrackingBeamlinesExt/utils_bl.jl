@@ -43,7 +43,7 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
   elseif unset(species_ref)
     species_ref = bunch.species
   elseif species_ref != bunch.species
-    unset(p_over_q_ref) && error("The Bunch species ($(bunch.species)) differs from the Beamline reference species ($species_ref), but the Beamline has no reference energy set, so its normalized fields have no physical value")
+    unset(p_over_q_ref) && error(lazy"The Bunch species ($(bunch.species)) differs from the Beamline reference species ($species_ref), but the Beamline has no reference energy set, so its normalized fields have no physical value")
     notify && println("Tracking $(bunch.species) through a Beamline with reference species $species_ref: the fields of the Beamline are held fixed")
   end
   field_scale = sign(chargeof(bunch.species)) == sign(chargeof(species_ref)) ? 1 : -1
@@ -62,7 +62,7 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
       setfield!(bunch, :p_over_q_ref, typeof(bunch.p_over_q_ref)(p0))
     end
   end
-  sign(bunch.p_over_q_ref) == sign(chargeof(bunch.species)) || error("bunch.p_over_q_ref = $(bunch.p_over_q_ref) has the wrong sign for species $(bunch.species)")
+  sign(bunch.p_over_q_ref) == sign(chargeof(bunch.species)) || error(lazy"bunch.p_over_q_ref = $(bunch.p_over_q_ref) has the wrong sign for species $(bunch.species)")
   # If both are set but differ, the Bunch is ramped to p_over_q_ref when entering the first element
 
   return TrackReference(species_ref, p_over_q_ref, field_scale)

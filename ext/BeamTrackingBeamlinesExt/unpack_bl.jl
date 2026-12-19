@@ -113,7 +113,7 @@ function _track!(
                      MapParams=>mapparams, RFParams=>rfparams, BeamlineParams=>beamlineparams, 
                      FourPotentialParams=>fourpotentialparams, EMultipoleParams=>emultipoleparams, 
                      EMFieldParams=>emfieldparams, IBSParams=>ibsparams, IgnoreParams=>ignoreparams)
-        isnothing(p) && nameof(G) in (protect::Beamlines.ProtectParams).protected_properties && error("Cannot get $G: parameter group is protected by ProtectParams. This can be unsafely-overridden using `unsafe_getparams`")
+        isnothing(p) && nameof(G) in (protect::Beamlines.ProtectParams).protected_properties && error(lazy"Cannot get $G: parameter group is protected by ProtectParams. This can be unsafely-overridden using `unsafe_getparams`")
       end
     end
     for (T, p) in pdict
@@ -170,7 +170,7 @@ function _track!(
   ibsparams = (IBSParams in ig || isnothing(ibsparams)) ? nothing : deval(ibsparams, context)
   # Same as ele.tracking_method, without another lookup through the parent element
   tm = isnothing(universalparams) ? nothing : universalparams.tracking_method
-  !isnothing(tm) || error("LatElement $(ele.name) has no tracking_method set")
+  !isnothing(tm) || error(lazy"LatElement $(ele.name) has no tracking_method set")
 
   universalparams = isactive(universalparams) ? universalparams : nothing
   alignmentparams = isactive(alignmentparams) ? alignmentparams : nothing
