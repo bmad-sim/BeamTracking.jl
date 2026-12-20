@@ -11,7 +11,9 @@ end
 See gaussian_random, but for SIMD vectors.
 """
 function gaussian_random(::CPU, sigma1::SIMD.Vec{N,T1}, sigma2::SIMD.Vec{N,T2}) where {N,T1,T2}
-  return SIMDMathFunctions.vmap((s1,s2)->(randn(T1)*s1, randn(T2)*s2), sigma1, sigma2)
+  # Per lane, in lane order (randn has no SIMD method)
+  r = ntuple(i -> (randn(T1)*sigma1[i], randn(T2)*sigma2[i]), Val(N))
+  return SIMD.Vec(ntuple(i -> r[i][1], Val(N))), SIMD.Vec(ntuple(i -> r[i][2], Val(N)))
 end
 
 

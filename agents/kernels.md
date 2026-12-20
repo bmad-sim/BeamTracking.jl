@@ -92,10 +92,11 @@ Forms (file: function; why; how a change shows):
   scalar part = Float64 ("Differentiable element length", bitwise by chance: see "Fewer
   divisions in the quadrupole kick"). **Not bitwise**: SIMD lanes and one particle at a time,
   wherever a kernel calls `sin`, `cos`, `atan`, `asin`, `exp`, `sinh`, ... of a `Vec`
-  (SIMD.jl/SIMDMathFunctions and Base round differently: up to 1 ulp, Float32 `exp` 3, at 4-26%
-  of arguments; Dec 15 2026: solenoids and bends 0.5-10 eps after one pass, quadrupole spin
-  after many), and `muladd` may fuse differently in lanes. A rewrite that treats `Vec` and
-  scalar, or TPS, Duals and numbers, differently breaks the equalities.
+  (VecMath, `src/utils/vecmath.jl`, and Base round differently; until Dec 2026, with
+  SIMDMathFunctions: up to 1 ulp, Float32 `exp` 3, at 4-26% of arguments; Dec 15 2026:
+  solenoids and bends 0.5-10 eps after one pass, quadrupole spin after many), and `muladd` may
+  fuse differently in lanes. A rewrite that treats `Vec` and scalar, or TPS, Duals and numbers,
+  differently breaks the equalities.
 
 ### Kernels (BeamTracking `src/`)
 
@@ -183,10 +184,10 @@ Forms (file: function; why; how a change shows):
   SIMD.jl rounds to the lane type, and RK4 and the `one_half` calls pass scalar types: bitwise
   unchanged.
 - Float16 particles are tracked one at a time on the CPU, never in SIMD lanes (Dec 15 2026,
-  maintainer): SIMDMathFunctions and SIMD.jl have no sinh, atan, sincos, ... for Vecs of Float16, so
-  34 of 52 element kinds x spin raised a MethodError with lanes. Methods of these Base functions
-  for `SIMD.Vec{N,Float16}` (lane by lane) were rejected: type piracy for a type without physics
-  use (eps 9.8e-4 per element; c, and γ0² of electrons above ~130 MeV, overflow Float16).
+  maintainer): SIMD.jl and VecMath (SIMDMathFunctions then) have no sinh, atan, ... for Vecs of
+  Float16, so 34 of 52 element kinds x spin raised a MethodError with lanes. Methods of these Base
+  functions for `SIMD.Vec{N,Float16}` (lane by lane) were rejected: type piracy for a type without
+  physics use (eps 9.8e-4 per element; c, and γ0² of electrons above ~130 MeV, overflow Float16).
 - Float32 range (Dec 16 2026, `radiation.jl`): no large powers of masses or energies in eV
   (maximum 3.4e38). mc2^7 and E_ref^5 of the fluctuations overflowed (electrons 9.1e39; NaN, every
   particle lost); in the damping coeff·q²/mc2^4 was subnormal for protons (1.2e-45: 13% off on
@@ -567,8 +568,8 @@ Forms (file: function; why; how a change shows):
   and rows.
   - Chunks: multiples of M = max(SIMD lane width of `launch!`, 128 B / sizeof(T)) rows (16
     Float64, 32 Float32), about cld(N, n_chunks), the last takes the rest. The lane width makes
-    every particle take the path it takes without chunks (SIMD lanes, native lanes, single); 128 B
-    is a multiple of every common cache line (64 B on x86 and most ARM, 128 B on Apple M and
+    every particle take the path it takes without chunks (SIMD lanes, half-width lanes, single);
+    128 B is a multiple of every common cache line (64 B on x86 and most ARM, 128 B on Apple M and
     POWER), so no two threads write one line of a coordinate (if its column starts on a line:
     N·sizeof(T) a multiple of the line size). Nothing is detected at load or precompile time
     (portable, not tuned to one machine). The `UInt8` state of a chunk of 16 rows is 16 B, so 4
@@ -595,7 +596,7 @@ Forms (file: function; why; how a change shows):
     rounds differently). The first chunk writes back `t_ref` and `p_over_q_ref`.
   - Tests (`beamlines_prepared_test.jl`): 45, 301 and 1001 particles in three chunks through
     `n_chunks = 3` (so also with one thread on CI; the last chunk of 45 and 301 Float64, 301 and
-    1001 Float32, has SIMD lanes, native lanes and a single particle): static, ramps,
+    1001 Float32, has SIMD lanes, half-width lanes and a single particle): static, ramps,
     `ramp_update_each_particle`, spin (`q` bitwise), Float32 (also with spin), muons, IBS, TPS
     (serial), the chunk ranges and `before_turn` calls, particles lost at the aperture in every
     chunk (state, and the losses `before_turn` sees per chunk and turn); negative controls: chunks

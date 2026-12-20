@@ -81,15 +81,17 @@ Base.broadcastable(a::PreParameter) = Ref(a)
 # lowering takes its general branch, which is right for any value at the call (the strength
 # checks only skip work: e.g. no rotation kernels for a zero tilt; no_skew_dipole then decides from
 # the stored values). Orderings are errors: a decision that depends on the call cannot be made
-# when preparing
+# when preparing. (With numbers only: methods for any other argument invalidated every comparison
+# inferred for an abstract type, in all packages loaded before. With other values, == falls back
+# to === (false); isapprox and the orderings are a MethodError)
 for op in (:(==), :isapprox)
   @eval Base.$op(::PreParameter, ::PreParameter; kw...) = false
-  @eval Base.$op(::PreParameter, ::Any; kw...) = false
-  @eval Base.$op(::Any, ::PreParameter; kw...) = false
+  @eval Base.$op(::PreParameter, ::Number; kw...) = false
+  @eval Base.$op(::Number, ::PreParameter; kw...) = false
 end
 for op in (:(<), :(<=), :isless)
-  @eval Base.$op(::PreParameter, ::Any; kw...) = error("A value that depends on the call cannot be compared when preparing")
-  @eval Base.$op(::Any, ::PreParameter; kw...) = error("A value that depends on the call cannot be compared when preparing")
+  @eval Base.$op(::PreParameter, ::Number; kw...) = error("A value that depends on the call cannot be compared when preparing")
+  @eval Base.$op(::Number, ::PreParameter; kw...) = error("A value that depends on the call cannot be compared when preparing")
 end
 # Lowered to the coordinates' number type at the call (as RefState fields and kernel arguments are)
 BeamTracking.num_lower(::Type, a::PreParameter) = (let ga = a.g; PreParameter(b -> num_lower(eltype(b.coords.v), ga(b))) end)
@@ -219,9 +221,8 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   o = BeamTracking.LaunchOptions(bunch.coords; kwargs...)
   N = size(bunch.coords.v, 1)
   # Chunks of len particles (the last takes the rest), len a multiple of M:
-  # - of the SIMD lanes of launch! (max(native width, 64 bytes), powers of two), so that every
-  #   particle takes the same path (SIMD lanes, native lanes or single) as without chunks, and the
-  #   results are bitwise the same. The max with the native width covers wide SVE (e.g. 2048 bits);
+  # - of the SIMD lanes of launch! (64 bytes), so that every particle takes the same path (SIMD
+  #   lanes, narrower lanes or single) as without chunks, and the results are bitwise the same;
   # - of 128 bytes per coordinate, a multiple of every common cache line (64 B on x86 and most ARM,
   #   128 B on Apple M and POWER), so that two threads do not write the same line of a coordinate
   #   (when its column starts on a line: N*sizeof(T) a multiple of the line size).
@@ -229,8 +230,7 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   #   each chunk writes the state in its own copy instead, below)
   # Nothing is detected at load or precompile time
   T = eltype(bunch.coords.v)
-  M = max(T <: BeamTracking.SIMD.ScalarTypes ? Int(BeamTracking.pick_vector_width(T)) : 1,
-          isbitstype(T) ? 128 ÷ sizeof(T) : 1)
+  M = isbitstype(T) ? max(1, 128 ÷ sizeof(T)) : 1
   len = M*cld(cld(N, n_chunks), M)
   multithreaded = o isa BeamTracking.LaunchOptions{false,<:Any,true}
   # In chunks if there are several, the coordinates are isbits and there is no IBS (the flags are

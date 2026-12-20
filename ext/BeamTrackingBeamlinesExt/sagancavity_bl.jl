@@ -35,12 +35,12 @@ function universal!(
                        nrm, nothing, nothing)
   L = ele.universalparams.L
   coords = bunch.coords
-  !isactive(mapparams) || error("SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")
-  !isactive(patchparams) || error("SaganCavity Tracking through element $(fullele.name) with PatchParams is undefined")
-  !isactive(bendparams) || error("SaganCavity Tracking through element $(fullele.name) with BendParams is undefined")
-  !isactive(fourpotentialparams) || error("SaganCavity Tracking through element $(fullele.name) with FourPotentialParams is undefined")
-  !isactive(emultipoleparams) || error("SaganCavity Tracking through element $(fullele.name) with EMultipoleParams is undefined")
-  isactive(rfparams) || error("SaganCavity Tracking through element $(fullele.name) without RFParams is undefined")
+  !isactive(mapparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) with MapParams is undefined")
+  !isactive(patchparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) with PatchParams is undefined")
+  !isactive(bendparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) with BendParams is undefined")
+  !isactive(fourpotentialparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) with FourPotentialParams is undefined")
+  !isactive(emultipoleparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) with EMultipoleParams is undefined")
+  isactive(rfparams) || error(lazy"SaganCavity Tracking through element $(fullele.name) without RFParams is undefined")
   universalparams.n_steps == 1 || error("SaganCavity is not compatible with elements with n_steps > 1 (its kicks are set by n_cells). Try n_steps = 1 instead")
 
   p_over_q_ref = ref.p_over_q_ref
@@ -222,7 +222,7 @@ end
   t_phi0 = rf_phi0_calc(rfP, beamlineP.beamline.species_ref) / rf_omega
 
   n_cells, L_active = rf_step_calc(tm.n_cells, tm.L_active, rf_omega, L)
-  L_active <= L * (1 + eps(L)) || error("Cavity $ele_name, cannot have L_active ($L_active) greater than L ($L)." )
+  L_active <= L * (1 + eps(L)) || error(lazy"Cavity $ele_name, cannot have L_active ($L_active) greater than L ($L)." )
   t_ref = 0    # bunch.t_ref ## Relative time tracking assumed for now.
   a = gyromagnetic_anomaly(species)
   # The backend of the random numbers of the radiation fluctuations, or nothing without them (as

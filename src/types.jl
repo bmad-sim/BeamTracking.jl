@@ -29,7 +29,7 @@ struct Coords{S,V,Q,W,T}
   callbacks::T  # Tuple of functions to evaluate inside kernels
   function Coords(state, v, q, weight, callbacks)
     if !isnothing(q) && eltype(v) != eltype(q)
-      error("Cannot initialize Coords with orbital coordinates of type $(eltype(v))
+      error(lazy"Cannot initialize Coords with orbital coordinates of type $(eltype(v))
              and quaternion coordinates of type $(typeof(q)).")
     end
     return new{typeof(state),typeof(v),typeof(q),typeof(weight),typeof(callbacks)}(state, v, q, weight, callbacks)
@@ -201,7 +201,7 @@ end
 function Bunch(v::AbstractVector, q=nothing, weight=nothing;
                p_over_q_ref=(float_type(eltype(v)))(NaN), t_ref=0.0, species=Species(),
                callbacks=())
-  length(v) == 6 || error("Bunch accepts a N x 6 matrix of N particle coordinates,
+  length(v) == 6 || error(lazy"Bunch accepts a N x 6 matrix of N particle coordinates,
                             or alternatively a single particle as a vector. Received 
                             a vector of length $(length(v))")
   return Bunch(reshape(v, (1,6)), q, weight; p_over_q_ref=p_over_q_ref, t_ref=t_ref, species=species, callbacks=callbacks)

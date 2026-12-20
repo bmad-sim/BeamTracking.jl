@@ -235,8 +235,10 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   and Rosetta timings would not show native x86 anyway. Register budget: AVX2 holds as many 
   64-byte vectors (16 x 32 B) as NEON (32 x 16 B), AVX-512 is unchanged (native 64 B), SSE-only 
   CPUs hold half. Batching (`lane2vec`) works for any width.
-  For an A/B on another machine: with `-C haswell` an AVX-512 machine runs AVX2 code, and
-  HostCPUFeatures reports the AVX2 width because it follows Julia's CPU target. GitHub's ubuntu
+  Since VecMath (Dec 2026, PR #425) the remainder takes half-width vectors (4 Float64, 8 Float32)
+  on every CPU, then single particles; `REGISTER_SIZE` and `pick_vector_width` are gone.
+  For an A/B on another machine: with `-C haswell` an AVX-512 machine runs AVX2 code (LLVM splits
+  the 64-byte lanes for the target, and VecMath's FMA path follows it). GitHub's ubuntu
   runners (Benchmark.yml) are x86 too.
   Don't use `-C haswell` under WSL: it recompiles every package for that target and killed WSL 
   (and HostCPUFeatures warned it kept stale feature flags).

@@ -25,6 +25,6 @@
   elseif order == 10
     return make_kernel_call(BeamTracking.order_ten_integrator!, (ker, params, photon_params, ds_step, n_steps, opt_scheme, L))
   else
-    error("Integration order $order not supported")
+    error(lazy"Integration order $order not supported")
   end
 end

@@ -123,8 +123,8 @@ end
   # electron line (the fixed field Bn0 bends it the other way with the same |g|), one kick in the
   # center (n_cells = 0), no active length (L_active = 0). Accelerating on crest by
   # dE_ref = voltage with 4 cells. SaganCavity needs a voltage: 1 V without acceleration (a kick
-  # of at most 1 eV, below the rounding of pz in Float32 and at most 1e-9 in Float64), and the
-  # reference before the cavity (a Branch)
+  # of at most 1 eV: lost in the rounding of the squared energy in Float32, at most 1e-9 of pz in
+  # Float64), and the reference before the cavity (a Branch)
   cavity(dE; kw...) = Branch([Marker(E_ref = E0, species_ref = e),
                               RFCavity(; dE_ref = dE, kw...)]).beamlines[2].line[1]
   cases = ((0.0, Float64, SaganCavity(n_cells = 4), e, false),

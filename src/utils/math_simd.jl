@@ -12,15 +12,6 @@
 @inline vifelse(v::Union{Bool,SIMD.Vec{N, Bool}}, v1, v2) where {N} = ifelse(v, v1, v2)
 
 
-# sinc/sincu is zero when the real part is Inf and imag is finite
-isinf_real(x::Real) = isinf(x)
-isinf_real(x::Number) = isinf(real(x)) && isfinite(imag(x))
-
-# sinhc/sinhcu is zero when the imag part is Inf and real is finite
-isinf_imag(x::Real) = false
-isinf_imag(x::Number) = isfinite(real(x)) && isinf(imag(x))
-
-
 """
     sincu(x)
 
@@ -32,7 +23,7 @@ function sincu(x)
   # and its derivatives (ForwardDiff) stay accurate where those of sin(x)/x cancel
   x2 = x*x
   s = 1 - x2/6*(1 - x2/20*(1 - x2/42*(1 - x2/72)))
-  all(abs(x) < one(x)/10) && return s  # (a Vec: sin runs lane by lane)
+  all(abs(x) < one(x)/10) && return s  # (a Vec: without the vector sin)
   return vifelse(abs(x) < one(x)/10, s, sin(x)/x)
 end
 
@@ -106,6 +97,7 @@ function atanc(x)
   x2 = x*x
   s = 1 - x2*(one(x)/3 - x2*(one(x)/5 - x2*(one(x)/7 - x2*(one(x)/9 - x2*(one(x)/11 -
       x2*(one(x)/13 - x2*(one(x)/15)))))))
+  all(abs(x) < one(x)/20) && return s  # (a Vec: without the vector atan)
   return vifelse(abs(x) < one(x)/20, s, atan(x)/x)
 end
 # Both branches above are computed, and GTPSA aborts dividing by a TPS with a zero scalar part.
@@ -113,31 +105,15 @@ end
 atanc(x::TPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
 
 
+# (Vecs of Float32, Float64: VecMath's atan(y, x))
 function atan2(y, x)
   return atan(y, x)
 end
 
 
-@generated function atan2(y::SIMD.Vec{N, T}, x::SIMD.Vec{N, T}) where {N, T}
-  p = T(pi)
-  hp = T(pi/2)
-  n = T(NaN)
-  return quote
-    arctan = atan(y/x)
-    return vifelse(x > 0, arctan,
-           vifelse((x < 0)  & (y >= 0),  arctan + SIMD.Vec{N, T}($p),
-           vifelse((x < 0)  & (y < 0),   arctan - SIMD.Vec{N, T}($p),
-           vifelse((x == 0) & (y > 0),   SIMD.Vec{N, T}($hp),
-           vifelse((x == 0) & (y < 0),   SIMD.Vec{N, T}(-$hp),
-           vifelse((x == 0) & (y == 0),  SIMD.Vec{N, T}(0), 
-           SIMD.Vec{N, T}($n)))))))
-  end
-end
-
-
-# The exact bend evaluates asin, sincos, atan2 and sin per particle step, which do not vectorize
-# (SIMD Vecs run them lane by lane). When the argument of every particle is small, a Taylor series
-# is used instead (truncation below 1e-16 relative; one compare, plus one reduction for a Vec).
+# The exact bend evaluates asin, sincos, atan2 and sin per particle step. When the argument of
+# every particle is small, a Taylor series is used instead (truncation below 1e-16 relative; one
+# compare, plus one reduction for a Vec).
 # Only for floats and Vecs of them: TPS and Duals keep the functions, whose derivatives of every
 # order are exact (a series truncated at x^11 gives wrong high-order TPS coefficients)
 const SeriesTypes = Union{AbstractFloat, SIMD.Vec{<:Any,<:AbstractFloat}}
@@ -180,26 +156,14 @@ end
 # the one of the scalar (Duals and Metal's Float32 have log1p)
 log1p_s(x) = log1p(x)
 function log1p_s(x::SeriesTypes)
-  all(abs(x) < one(x)/10) || return _log1p(x)
+  all(abs(x) < one(x)/10) || return log1p(x)
   s = x/(2 + x)
   s2 = s*s
   return 2*s*(1 + s2*(one(x)/3 + s2*(one(x)/5 + s2*(one(x)/7 + s2*(one(x)/9 +
          s2*(one(x)/11))))))
 end
-_log1p(x) = log1p(x)
-_log1p(x::SIMD.Vec{N}) where {N} = SIMD.Vec(ntuple(j -> log1p(x[j]), Val(N)))
 log1p_s(x::TPS) = (t = log(1 + x); t[0] = log1p(GTPSA.scalar(x)); t)
 
-
-# Copy-pasted from sincc in bmad-ecosystem
-function sincuc(x) 
-  c0 = 1//6
-  c1 = -1//120
-  c2 = 1//5040
-  c3 = -1//362880
-  x2 = x^2
-  return vifelse(abs(x) >= 1//10, (x-sin(x))/x^3, c0+x2*(c1+x2*(c2+x2*c3)))
-end
 
 """
     one_cos_norm(x)
@@ -209,72 +173,3 @@ This is useful if angle can be near zero where the direct evaluation of
 `(1 - cos(x)) / x^2` is inaccurate.
 """
 one_cos_norm(x) = sincu(x/2)^2/2
-
-#=
-"""
-This function computes J_0(sqrt(x)) and J_1(sqrt(x))/sqrt(x), which are 
-necessary for tracking through a cylindrical pillbox cavity.
-"""
-@inline function bessel01_RF(x)
-  threshold = 2.9e-7 # sqrt(64*eps(Float64))
-  sq = sqrt(x)
-  b0_out = besselj(0, sq)
-  b1 = besselj(1, sq)
-  b1 = b1/sq
-  b1_out = ifelse(x > threshold, b1, 1/2-x/16)
-  return b0_out, b1_out
-end
-
-
-"""
-This function computes J_0(sqrt(x)) and J_1(sqrt(x))/sqrt(x), which are 
-necessary for tracking through a cylindrical pillbox cavity.
-"""
-@inline function bessel01_RF(x::SIMD.Vec{N, T}) where {N, T}
-  threshold = 2.9e-7 # sqrt(64*eps(Float64))
-  sq = sqrt(x)
-  b0_out = SIMDMathFunctions.vmap(besselj0, sq)
-  b1 = SIMDMathFunctions.vmap(besselj1, sq)
-  b1 = b1/sq
-  b1_out = vifelse(x > threshold, b1, 1/2-x/16)
-  return b0_out, b1_out
-end
-
-
-"""
-This function computes J_0(sqrt(x)) and J_1(sqrt(x))/sqrt(x), which are 
-necessary for tracking through a cylindrical pillbox cavity.
-"""
-function bessel01_RF(x::TPS{T}) where {T}
-  ε = eps(T)
-  N_max = 100
-  N = 1
-  conv0 = false
-  conv1 = false
-  y = one(x)
-  prev0 = one(x)
-  prev1 = one(x)
-  result0 = one(x)
-  result1 = one(x)/2
-  @FastGTPSA begin
-    while !(conv0 && conv1) && N < N_max
-      y = -y*x/(4*N*N)
-      result0 = result0 + y
-      result1 = result1 + y/(2*(N + 1))
-      N += 1
-      if normTPS(result0 - prev0) < ε
-        conv0 = true
-      end
-      if normTPS(result1 - prev1) < ε
-        conv1 = true
-      end
-      prev0 = result0
-      prev1 = result1
-    end
-  end
-  if N == N_max
-    @warn "bessel01_RF convergence not reached in $N_max iterations"
-  end
-  return result0, result1
-end
-=#

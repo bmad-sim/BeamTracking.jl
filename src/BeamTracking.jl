@@ -3,8 +3,6 @@ using GTPSA,
       ReferenceFrameRotations,
       StaticArrays, 
       SIMD,
-      SIMDMathFunctions,
-      HostCPUFeatures,
       Unrolled,
       MacroTools,
       Adapt,
@@ -27,6 +25,7 @@ export Bunch, State, ParticleView, Time, TimeDependentParam, BatchParam
 export TrackPoint, transforms_out!, transforms_in!
 export track!
 
+include("utils/vecmath.jl")
 include("utils/float32.jl")
 include("utils/coord_transforms.jl")
 include("utils/math_simd.jl")
