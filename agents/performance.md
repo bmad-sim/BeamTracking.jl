@@ -413,3 +413,11 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
   every size).
 - `get_strengths` is `@inline` on purpose. Kernel setup runs once per element; it matters for many 
   elements with few particles (rings), kernels matter for many particles.
+- **Dynamic dispatch gets slower with the kernels compiled in the process (Dec 20 2026, #431).** The
+  per particle ramp of `track!` (ESR, one particle) took 4.7 ms in a fresh process and 10.6 ms after
+  the core tests (Julia 1.13, M4; 1.10 the same), with the same allocations and no garbage
+  collection; the static ring stayed within 8%. In a profile the method lookup (`sig_match_simple`,
+  `jl_typemap_entry_assoc_exact`: a search through the compiled variants of a method) grows from
+  ~27% to ~70% of the time without garbage collection. So timings of code with one dynamic call per
+  element need a fresh process: `performance_test.jl` runs first in its group. Not done: fewer
+  variants for this path.

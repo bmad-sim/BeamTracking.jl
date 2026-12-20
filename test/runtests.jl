@@ -209,7 +209,10 @@ end
 # BEAMTRACKING_TEST_GROUP. With the variable unset -- `Pkg.test()`, or running
 # this file directly -- every group runs, exactly as before.
 const TEST_GROUPS = Dict(
-  "core" => ["miscellaneous_test.jl",
+  # The timing ratios need a fresh process: the kernels that other tests compile make the dynamic
+  # dispatch slower (the per particle ramp of performance_test.jl takes 2x as long after them)
+  "core" => ["performance_test.jl",
+             "miscellaneous_test.jl",
              "sagan_cavity_tracking_test.jl",
              "BeamlinesExt_test.jl",
              "alignment_tracking_test.jl",
@@ -220,7 +223,6 @@ const TEST_GROUPS = Dict(
              "callback_test.jl",
              "ImplicitTracking_test.jl",
              "RungeKuttaTracking_test.jl",
-             "performance_test.jl",
              "vecmath_test.jl"],
   # By far the longest-running group; kept on its own so it does not set the
   # wall-clock floor for everything else.
