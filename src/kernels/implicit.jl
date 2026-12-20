@@ -64,7 +64,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
 
     if TPSAInterface.is_tps_type(eltype(v)) == TPSAInterface.IsTPSType()
       nn = TPSAInterface.ndiffs(v[i,1])
-      f = zeros(eltype(v), nn)
+      f = [zero(v[i, XI]) for _ in 1:nn]
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -128,6 +128,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
               0 1 0;
               0 0 1]
       Mxx = inv(id - A')
+      if all(iszero, A[3, :])
+        Mxx = setindex(Mxx, one(T), 3, 3)
+      end
       Mxp = Mxx * B
       Mpx = -C * Mxx
       Mpp = id - A - (C * Mxx * B)
@@ -218,6 +221,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
         A, B, C
       end
       Mpp = inv(id + A)
+      if all(iszero, A[3, :])
+        Mpp = setindex(Mpp, one(T), 3, 3)
+      end
       Mxp = B * Mpp
       Mpx = -Mpp * C
       Mxx = id + A' - (B * Mpp * C)
