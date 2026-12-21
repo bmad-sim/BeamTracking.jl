@@ -11,23 +11,26 @@ Float64), for bitwise equalities the tests rely on, or for speed that was measur
 algebraically ("simplify", hoist, merge divisions, reorder a sum) silently undoes that work: the
 tests still run and ESR still tracks, but errors grow coherently over turns. This register lists
 them; the details and numbers are in the dated bullets below and in `performance.md`. Whoever
-changes such a form, or a tool that rewrites expressions (`@FastGTPSA`, a macro, a code
+changes such a form, or a tool that rewrites expressions (`@FastTPSA`, a macro, a code
 formatter, an LLM refactor), must keep it or remeasure as the bullet says.
 
-**`@FastGTPSA` (GTPSA) is applied to code for every number type.** `@makekernel fastgtpsa=true`
-wraps a whole kernel body in it, and helpers use it directly (`quat_mul`, `exact_bend_constants`,
-`cavity!`, `omega_cavity`, fringes, radiation, Implicit, the quadrupole series, ...): Float64,
-Float32, Float16, `SIMD.Vec` lanes and ForwardDiff Duals all run through the rewritten code, not
-only TPS. For every type except TPS it must compute **exactly what is written**: the same
-operations, grouping, operand order and constant types. As of GTPSA 1.x and the v2 branch
-(6407a1f, Dec 2026) it does: in a block only assignment lines are rewritten; `a + b + c` and
-`a*b*c` are folded left as Julia does; `+ - * / ^` become `± ∓ ⨰ ⨱ ⤊`, which fall back to the
-same operator for non-TPS (`^` becomes `^(x, n)`, not `literal_pow`: bitwise the same as `x*x`
-and `x*x*x` for Float64/Float32, 10⁶ arguments, 1.10 and 1.13; only Sagan uses `^`); functions
-in its list (`sqrt, sin, ..., sincu, sinhcu, atan, abs, ...`) become `GTPSA.__t_f(a) = f(a)`, so a
-BeamTracking helper with such a name must be a method of GTPSA's function (`import GTPSA:
-sincu, sinhcu`), otherwise GTPSA's would be called; any other call (`muladd`, `vifelse`,
-`sincos_s`, `one_sincu`, `inv`, ...) and its arguments are left alone. A FastGTPSA change that
+**`@FastTPSA` (TPSAInterface) is applied to code for every number type.** `@makekernel
+fasttpsa=true` wraps a whole kernel body in it, and helpers use it directly (`quat_mul`,
+`exact_bend_constants`, `cavity!`, `omega_cavity`, fringes, radiation, Implicit, the quadrupole
+series, ...): Float64, Float32, Float16, `SIMD.Vec` lanes and ForwardDiff Duals all run through
+it, not only TPS. For every type except TPS it must compute **exactly what is written**: the
+same operations, grouping, operand order and constant types. TPSAInterface 0.4 does: each right
+hand side (of every assignment in a block, also `+=`) binds its leaves (variables, indexing, calls
+of other functions) first, from left to right, then is the expression as written; whether a leaf
+is a TPS is decided by the types at compile time, so float kernels contain no TPS code. The
+operations are `+ - * / ^` and the functions of `TPSAInterface.FAST_FUNCTIONS` (`sqrt, sin, ...,
+sincu, sinhcu, atan, abs, ...`) by the name they have where the macro is used (also qualified):
+BeamTracking's `sincu`, `sinhcu` and `asincu` are TPSAInterface's (BeamTracking adds the methods
+for `Vec`s), so a TPS gets its TPSA package's methods. `x^n` is `literal_pow` as written (GTPSA
+1's `@FastGTPSA` made it `^(x, n)`: bitwise the same for Float64/Float32, 10⁶ arguments, 1.10 and
+1.13; only Sagan uses `^`). GTPSA 1's macro called every operation through a non-inlined wrapper
+(`GTPSA.__t_f`); without them LLVM may fuse a `muladd` differently (Dual `expq`: a few ulps in
+0.3% of arguments, Dec 21 2026; floats and `Vec`s identical). A change of the macro that
 reorders, regroups, contracts (`a*b + c` into `muladd`/`fma`), splits `muladd`, replaces `a/b`
 by `a*inv(b)` (GTPSA's own TPS division works that way) or folds constants differently for
 non-TPS changes BeamTracking's results. Check an update with: the instruction mix of the
@@ -125,11 +128,24 @@ Forms (file: function; why; how a change shows):
   (`t = t_ref - τ/c` after `bmad_to_mad!`; `t_ref` is the slip, 0 for the same species).
 - `reference_momentum_shift!`/`reference_time_shift!` use `muladd` (never a local `fma` that 
   shadows `Base.fma`).
-- `sincu`/`sinhcu` (`src/utils/math_simd.jl`): Taylor series through `x^8` for `|x| < 0.1`, 
+- `sincu`/`sinhcu` (TPSAInterface's; the `Vec` methods in `src/utils/math_simd.jl`, the same
+  series lane by lane): Taylor series through `x^8` for `|x| < 0.1`, 
   `sin(x)/x` above, for every float type; within 1 eps (Float64, Float32) and ForwardDiff 
-  derivatives to ~1e-14 (those of `sin(x)/x` cancel near 0). TPS arguments use GTPSA's own 
-  `sincu`. A series to `x^2` below 0.004 had been off by up to 2e-12 (bends and coordinate 
+  derivatives to ~1e-14 (those of `sin(x)/x` cancel near 0). TPS arguments use the TPSA
+  package's `sincu`. A series to `x^2` below 0.004 had been off by up to 2e-12 (bends and coordinate 
   transforms with small angles; it made exact bends depend on `n_steps` at 1e-12).
+- Conditions compare `cmpval(x)` (`src/utils/math_simd.jl`): the number itself for floats and
+  `Vec`s (the same machine code), the value of a Dual (also nested), the scalar part of a TPS.
+  Duals (ForwardDiff 1.x) and TPSs (GTPSA v2) compare their derivatives on a tie of values, so
+  on a tie the kernels took another branch than the Float64 number (Dec 21 2026): a knob at zero
+  strength made `exact_bend!` invert a TPS with a zero scalar part (GTPSA error; a Dual got
+  infinite partials), and a particle grazing the exit face stayed alive. Every condition on
+  coordinates or strengths in a kernel (lost checks, safe denominators, series thresholds,
+  `sign(L)`) uses it. Not the host-side `has_face`/`exactly_zero`: a knob at zero keeps its code.
+- A `@generated` function's generator runs in the world of its definition, where no TPSA package
+  is loaded (BeamTracking does not depend on one): there `promote_type(TPS64, Float64)` gave
+  `Real` (`normalized_field`, Dec 21 2026). A generator recognizes a TPS by `<: AbstractTPS` and
+  leaves what needs the package's methods (promotion, `numtype`) to the generated body.
 - `TimeDependentParam{F<:TimeFunction}` is parametric, so operations on it build closures of known 
   types and evaluation is type stable (see "Performance rules").
 - Float32 tracking: `num_lower(T, ::TimeFunction)` rebuilds the closure tree with the 

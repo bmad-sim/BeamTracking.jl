@@ -1,4 +1,4 @@
-@makekernel fastgtpsa=true function elsep_rad!(i, coords::Coords, s, radiation_params, kE, beta_0, tilde_m, w, w_inv, a, L)
+@makekernel fasttpsa=true function elsep_rad!(i, coords::Coords, s, radiation_params, kE, beta_0, tilde_m, w, w_inv, a, L)
   if !isnothing(w)
     rotation!(i, coords, w, 0)
   end
@@ -20,7 +20,7 @@
 end
 
 
-@makekernel fastgtpsa=true function exact_elsep!(i, coords::Coords, kE, beta_0, tilde_m, a, L)
+@makekernel fasttpsa=true function exact_elsep!(i, coords::Coords, kE, beta_0, tilde_m, a, L)
   v = coords.v
   x = v[i,XI]
   px = v[i,PXI]
@@ -32,7 +32,7 @@ end
   tilde_m2 = tilde_m*tilde_m
   
   ps2 = rel_E*rel_E - tilde_m2 - px2 - py2
-  good_momenta = (ps2 > 0)
+  good_momenta = (cmpval(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -73,21 +73,21 @@ end
     p_perp2 = py2 + ps2
     factor = tilde_m2 + p_perp2
 
-    good_momenta = (p_perp2 > 0)
+    good_momenta = (cmpval(p_perp2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     p_perp = sqrt(vifelse(good_momenta, p_perp2, ps2_1))
 
     mgamma_i2 = factor + px2
-    good_momenta = (mgamma_i2 > 0)
+    good_momenta = (cmpval(mgamma_i2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     mgamma_i = sqrt(vifelse(good_momenta, mgamma_i2, ps2_1))
 
     mgamma_f2 = factor + v[i,PXI]*v[i,PXI]
-    good_momenta = (mgamma_f2 > 0)
+    good_momenta = (cmpval(mgamma_f2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -113,7 +113,7 @@ end
 end
 
 
-@makekernel fastgtpsa=true function deterministic_radiation_elsep!(i, coords::Coords, beta_0, tilde_m, q, mc2, E_ref, kE, L)
+@makekernel fasttpsa=true function deterministic_radiation_elsep!(i, coords::Coords, beta_0, tilde_m, q, mc2, E_ref, kE, L)
   e_vec = (c_light(eltype(coords.v))*kE, 0, 0)
   phi = -kE*coords.v[i,XI]
 
@@ -143,7 +143,7 @@ end
 
 
 function callback_electric!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, kE, w, ::Val{in}) where {in}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     # The field is along x in the frame rotated by w (see elsep_rad!), so the potential uses that x
     if isnothing(w)
       x = coords.v[i,XI]

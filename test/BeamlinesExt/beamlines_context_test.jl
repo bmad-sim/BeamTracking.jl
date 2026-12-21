@@ -4,8 +4,8 @@
   ele2 = Drift(L = 6)
   bl1 = Beamline([ele1], E_ref=18e9, species_ref=Species("electron"))
   bl2 = Beamline([ele2], E_ref=18e9, species_ref=Species("electron"))
-  b01 = Bunch(collect(transpose(@vars(D1))), nothing, p_over_q_ref=bl1.p_over_q_ref, species=Species("electron"))
-  b02 = Bunch(collect(transpose(@vars(D1))), nothing, p_over_q_ref=bl1.p_over_q_ref, species=Species("electron"))
+  b01 = Bunch(collect(transpose(vars(Val(D1)))), nothing, p_over_q_ref=bl1.p_over_q_ref, species=Species("electron"))
+  b02 = Bunch(collect(transpose(vars(Val(D1)))), nothing, p_over_q_ref=bl1.p_over_q_ref, species=Species("electron"))
   track!(b01, bl1)
   track!(b02, bl2)
   v1 = GTPSA.jacobian(b01.coords.v)
@@ -14,7 +14,7 @@
   # Now use contexts: the Beamline's own, with values tried temporarily (push!/pop!, withvalues)
   ele = Drift(L=DefExpr(c -> c.L))
   bl = Beamline([ele], E_ref=18e9, species_ref=Species("electron"), context=Context(L = 5))
-  newbunch() = Bunch(collect(transpose(@vars(D1))), nothing, p_over_q_ref=bl1.p_over_q_ref,
+  newbunch() = Bunch(collect(transpose(vars(Val(D1)))), nothing, p_over_q_ref=bl1.p_over_q_ref,
                      species=Species("electron"))
   jac(bunch) = GTPSA.jacobian(bunch.coords.v)
   b0 = newbunch(); track!(b0, bl)

@@ -19,7 +19,7 @@
 # both compiled 14-28% slower (and both orders in one GPU kernel cost registers)
 function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, sc, Ksol, Kn0, Ks0, mm, kn, ks, cyl,
                  nmax, end_)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     sgn = end_sign(end_)
     # The field in the wedge (only with face angles, i.e. BendParams)
@@ -80,13 +80,13 @@ end_sign(sgn) = sgn
 # -0.0 into 0.0)
 has_face(::Nothing) = false
 has_face(e) = !(e == 0)
-has_face(e::TPS) = !isequal(e, 0)
+has_face(e::AbstractTPS) = !isequal(e, 0)
 has_face(e::SIMD.Vec) = true
 
 # Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit); p0: see
 # fringe!
 @inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     x  = v[i,XI]
     px = v[i,PXI]
@@ -98,7 +98,7 @@ has_face(e::SIMD.Vec) = true
     alive = (coords.state[i] == STATE_ALIVE)
 
     ps2 = rel_p*rel_p - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     ps2_1 = one(ps2)
@@ -111,7 +111,7 @@ has_face(e::SIMD.Vec) = true
     inv_yp_factor = inv(1 + yp_2)
 
     y_sqrt2 = 1 + sgn*K*xp*yp*inv_ps*inv_yp_factor*2*y
-    good_sqrt = (y_sqrt2 > 0)
+    good_sqrt = (cmpval(y_sqrt2) > 0)
     coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     y_sqrt2_1 = one(y_sqrt2)
@@ -137,7 +137,7 @@ end
 # MAD-NG, see the tests); p0: see fringe!
 @inline function multipole_edge!(i, coords::Coords, rel_p, sgn, cyl, Kn0, Ks0, mm, kn, ks, nmax,
                                  p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     dipole_term = ((!isnothing(Kn0) && cyl) | !isnothing(Ks0)) && nmax >= 0
     apply = dipole_term
@@ -184,7 +184,7 @@ end
                               fy_over_rel_p, alphax, alphay, betax)
 
       delta = 1 - alphax*alphax - alphay*betax
-      good_delta = (delta > 0)
+      good_delta = (cmpval(delta) > 0)
       alive_at_start = (coords.state[i] == STATE_ALIVE)
       coords.state[i] = vifelse(!good_delta & alive_at_start, STATE_LOST, coords.state[i])
       alive = (coords.state[i] == STATE_ALIVE)
@@ -221,7 +221,7 @@ end
 # the vector potential (ax, ay) only in the body; p0: see fringe!
 @inline function edge_spin!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn,
                             before, p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     if isnothing(Ksol)
       ax = 0
@@ -274,7 +274,7 @@ end
   N = length(mm)
   return quote
     Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
-    @inbounds @FastGTPSA begin
+    @inbounds @FastTPSA begin
       $([quote
           n = mm[$j] - 1
           if (n >= 1) & (n <= nmax)
@@ -309,7 +309,7 @@ end
   N = length(mm)
   return quote
     Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
-    @inbounds @FastGTPSA begin
+    @inbounds @FastTPSA begin
       $([quote
           n = mm[$j] - 1
           if (n >= 1) & (n <= nmax)
@@ -337,7 +337,7 @@ end
 # (exact_bl.jl). Half of the rotation with E_z of the edge and the coordinates outside, half with
 # those inside (potential phi = -kE x), in the order the particle passes them
 function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     if !isnothing(coords.q)
       if !isnothing(w)
         rotation!(i, coords, w, 0)
@@ -371,7 +371,7 @@ end
 # The face (polar_Y!) and the wedge (exact_wedge!) turn the frame by theta about y, sc =
 # (sin(theta), cos(theta)); to_face (into the frame of the face): v[i,PXI] is px before and
 # px - sin(theta) after (see fringe!), else px + sin(theta) before and px after
-@makekernel fastgtpsa=true function exact_wedge!(i, coords::Coords, theta, sc, Kn0, tilde_m, beta_0,
+@makekernel fasttpsa=true function exact_wedge!(i, coords::Coords, theta, sc, Kn0, tilde_m, beta_0,
                                                  a, to_face)
   v = coords.v
   sin_theta, cos_theta = sc
@@ -384,7 +384,7 @@ end
   rel_p2 = rel_p*rel_p
 
   pt2 = rel_p2 - py_0*py_0
-  good_momenta = (pt2 > 0)
+  good_momenta = (cmpval(pt2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -392,7 +392,7 @@ end
   pt = sqrt(vifelse(good_momenta, pt2, pt2_1))
 
   ps2 = pt2 - px_0*px_0
-  good_momenta = (ps2 > 0)
+  good_momenta = (cmpval(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -408,7 +408,7 @@ end
   new_dpx = dP - Kn0*v[i,XI]*sin_theta
   new_px = P - Kn0*v[i,XI]*sin_theta
   new_ps2 = pt2 - new_px*new_px
-  good_momenta = (new_ps2 > 0)
+  good_momenta = (cmpval(new_ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -417,7 +417,7 @@ end
 
   xi_num = sin_theta*(2*v[i,XI]*px_0*cos_theta + (2*v[i,XI]*ps - Kn0*v[i,XI]*v[i,XI])*sin_theta)
   xi_den = new_ps + ps*cos_theta - px_0*sin_theta
-  good_xi = ((xi_den > 0) | (xi_den < 0))
+  good_xi = ((cmpval(xi_den) > 0) | (cmpval(xi_den) < 0))
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_xi & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -433,7 +433,7 @@ end
   # cancels). Lp/pt = angle/Kn0
   C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)*inv_xi_den + S)
   D = new_ps*S + new_px*P
-  good_D = (D > 0)
+  good_D = (cmpval(D) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_D & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -478,7 +478,7 @@ end
 end
 
 
-@makekernel fastgtpsa=true function polar_Y!(i, coords::Coords, theta, sc, tilde_m, beta_0, a,
+@makekernel fasttpsa=true function polar_Y!(i, coords::Coords, theta, sc, tilde_m, beta_0, a,
                                              to_face)
   v = coords.v
   rel_p = 1 + v[i,PZI]
@@ -489,7 +489,7 @@ end
   px = v[i,PXI] + px_ref
 
   ps2 = rel_p*rel_p - px*px - v[i,PYI]*v[i,PYI]
-  good_momenta = (ps2 > 0)
+  good_momenta = (cmpval(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -505,7 +505,7 @@ end
   abs_denom = abs(denom)
   denom_1 = one(denom)
   denom_0 = zero(denom)
-  good_denom = (abs_denom > denom_0)
+  good_denom = (cmpval(abs_denom) > cmpval(denom_0))
   coords.state[i] = vifelse(!good_denom & alive, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
   denom = vifelse(good_denom, denom, denom_1)

@@ -4,7 +4,7 @@ This function computes the integrated spin-precession vector using the magnetic 
 coefficients kn and ks indexed by mm.
 """
 function omega_multipole(i, coords::Coords, a, g, tilde_m, mm, kn, ks, excluding, L)
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
 
     # Vector potential is (ax, ay, does-not-matter)
@@ -39,7 +39,7 @@ coefficients KnL and KsL indexed by mm.
 Any solenoid component is ignored.
 """
 function omega_multipole(i, coords::Coords, a, g, tilde_m, mm, KnL, KsL, excluding)
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
 
     bx, by = normalized_field(mm, KnL, KsL, v[i,XI], v[i,YI], excluding)
@@ -74,7 +74,7 @@ This function computes the integrated spin-precession vector using the fields.
 - `omega_vec  3D Rotation tuple. 
 """
 function omega_field(i, coords::Coords, a, g, tilde_m, ax, ay, e_vec, b_vec, ::Val{include_curvature}, L) where {include_curvature}
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
     px = v[i,PXI] - ax
     py = v[i,PYI] - ay
@@ -85,7 +85,7 @@ function omega_field(i, coords::Coords, a, g, tilde_m, ax, ay, e_vec, b_vec, ::V
 
     pl2 = rel_p*rel_p - px*px - py*py
     pl2_0 = zero(pl2)
-    good_momenta = (pl2 > pl2_0)
+    good_momenta = (cmpval(pl2) > cmpval(pl2_0))
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -132,7 +132,7 @@ end
 """
 This function rotates particle i's quaternion according to the multipoles present.
 """
-@makekernel fastgtpsa=true function rotate_spin!(i, coords::Coords, a, g, tilde_m, mm, KnL, KsL, excluding)
+@makekernel fasttpsa=true function rotate_spin!(i, coords::Coords, a, g, tilde_m, mm, KnL, KsL, excluding)
   q2 = coords.q
   alive = (coords.state[i] == STATE_ALIVE)
   q1 = expq(omega_multipole(i, coords, a, g, tilde_m, mm, KnL, KsL, excluding), alive)
@@ -140,7 +140,7 @@ This function rotates particle i's quaternion according to the multipoles presen
   q2[i,Q0], q2[i,QX], q2[i,QY], q2[i,QZ] = q3
 end
 
-@makekernel fastgtpsa=true function rotate_spin!(i, coords::Coords, a, g, tilde_m, mm, Kn, Ks, excluding, L)
+@makekernel fasttpsa=true function rotate_spin!(i, coords::Coords, a, g, tilde_m, mm, Kn, Ks, excluding, L)
   q2 = coords.q
   alive = (coords.state[i] == STATE_ALIVE)
   q1 = expq(omega_multipole(i, coords, a, g, tilde_m, mm, Kn, Ks, excluding, L), alive)
@@ -151,7 +151,7 @@ end
 #---------------------------------------------------------------------------------------------------
 
 
-@makekernel fastgtpsa=true function rotate_spin_field!(i, coords::Coords, a, g, tilde_m, ax, ay, e_vec, b_vec, L)
+@makekernel fasttpsa=true function rotate_spin_field!(i, coords::Coords, a, g, tilde_m, ax, ay, e_vec, b_vec, L)
   q2 = coords.q
   alive = (coords.state[i] == STATE_ALIVE)
   q1 = expq(omega_field(i, coords, a, g, tilde_m, ax, ay, e_vec, b_vec, Val{true}(), L), alive)

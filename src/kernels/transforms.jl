@@ -8,14 +8,14 @@ as the particle drifts from beginning to end.
 ## Arguments
 - `L`:       element length, in meters
 """
-@makekernel fastgtpsa=true function isochronous_drift!(i, coords::Coords, L)
+@makekernel fasttpsa=true function isochronous_drift!(i, coords::Coords, L)
   v = coords.v
 
   rel_p = 1 + v[i,PZI]
   P_t2 = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
   P_s2 = rel_p*rel_p - P_t2
 
-  good_momenta = (P_s2 > 0)
+  good_momenta = (cmpval(P_s2) > 0)
   alive = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -42,7 +42,7 @@ Transform phase-space particle coordinates when the coordinate system is transla
 - `dr`:      coordinate system translation.
 - `z0`       The particle longitudinal distance from the center of rotation. 
 """
-@makekernel fastgtpsa=true function translation!(i, coords::Coords, dr, z0)
+@makekernel fasttpsa=true function translation!(i, coords::Coords, dr, z0)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
 
@@ -71,11 +71,11 @@ Particle coordinate rotation. This rotates both `(x, y)` and `(px, py, pz)` phas
               of a misaligned element).
 """
 @inline function rotation!(i, coords::Coords, q_inv, z_0) 
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
     rel_p = 1 + v[i,PZI]
     ps_02 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
-    good_momenta = (ps_02 > 0)
+    good_momenta = (cmpval(ps_02) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

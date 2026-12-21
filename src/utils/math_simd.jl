@@ -11,14 +11,18 @@
 # Fallback for type unstable:
 @inline vifelse(v::Union{Bool,SIMD.Vec{N, Bool}}, v1, v2) where {N} = ifelse(v, v1, v2)
 
+# What the conditions of the kernels compare: the number itself (floats, SIMD lanes), the value of
+# a Dual (also nested) and the scalar part of a TPS. Duals and TPSs compare their derivatives on a
+# tie of values (ForwardDiff, GTPSA v2), so e.g. a knob at zero strength or a particle exactly on
+# an aperture would take another branch than the number it carries (and a TPS divide by zero)
+@inline cmpval(x) = x
+@inline cmpval(x::ForwardDiff.Dual) = cmpval(ForwardDiff.value(x))
+@inline cmpval(x::AbstractTPS) = TPSAInterface.scalar(x)
 
-"""
-    sincu(x)
 
-Compute the unnormalized sinc function ``\\operatorname{sincu}(x) = \\sin(x) / (x)`` 
-with accuracy near the origin.
-"""
-function sincu(x)
+# sincu and sinhcu are TPSAInterface's (numbers and TPSs); here their methods for SIMD vectors,
+# with the same series as the numbers' lane by lane
+function sincu(x::SIMD.Vec)
   # Taylor series through x^8 for |x| < 0.1: its error x^10/39916800 is below eps(Float64)/2,
   # and its derivatives (ForwardDiff) stay accurate where those of sin(x)/x cancel
   x2 = x*x
@@ -39,26 +43,21 @@ function one_sincu(x)
   # and Float32): at most 1.7 eps in the series, 0.9 above 2. When every |x| < 1/4 (bends,
   # particle angles) through x^12 (error below 1e-18 relative)
   x2 = x*x
-  all(abs(x) < one(x)/4) && return x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*
+  all(abs(cmpval(x)) < one(x)/4) && return x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*
     (1 - x2*(one(x)/72)*(1 - x2*(one(x)/110)*(1 - x2*(one(x)/156))))))
   s = x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*(1 - x2*(one(x)/72)*
       (1 - x2*(one(x)/110)*(1 - x2*(one(x)/156)*(1 - x2*(one(x)/210)*(1 - x2*(one(x)/272)*
       (1 - x2*(one(x)/342)*(1 - x2*(one(x)/420)*(1 - x2*(one(x)/506)*(1 - x2*(one(x)/600))))))))))))
-  all(abs(x) < 2*one(x)) && return s
-  return vifelse(abs(x) < 2*one(x), s, 1 - sin(x)/x)
+  all(abs(cmpval(x)) < 2*one(x)) && return s
+  return vifelse(abs(cmpval(x)) < 2*one(x), s, 1 - sin(x)/x)
 end
 # As atanc: both branches are computed, and a truncated series gives wrong high-order coefficients.
 # The scalar part of 1 - sincu(x) cancels as above: it is the one of the scalar
-one_sincu(x::TPS) = (t = 1 - sincu(x); t[0] = one_sincu(GTPSA.scalar(x)); t)
+one_sincu(x::AbstractTPS) =
+  (t = 1 - sincu(x); TPSAInterface.seti!(t, one_sincu(TPSAInterface.scalar(x)), 0); t)
 
 
-"""
-    sinhcu(x)
-
-Compute the unnormalized sinhc function ``\\operatorname{sinhcu}(x) = \\sinh(x) / (x)`` 
-with accuracy near the origin.
-"""
-function sinhcu(x)
+function sinhcu(x::SIMD.Vec)
   # Taylor series through x^8 for |x| < 0.1, as in sincu
   x2 = x*x
   s = 1 + x2/6*(1 + x2/20*(1 + x2/42*(1 + x2/72)))
@@ -76,15 +75,16 @@ function one_sinhcu(x)
   # As one_sincu, with the signs of sinh (cancels by a factor 6.7 at 1, 2.2 at 2; against BigFloat
   # at most 1.9 eps in the series, 2.6 above 2)
   x2 = x*x
-  all(abs(x) < one(x)/4) && return -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*
+  all(abs(cmpval(x)) < one(x)/4) && return -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*
     (1 + x2*(one(x)/72)*(1 + x2*(one(x)/110)*(1 + x2*(one(x)/156))))))
   s = -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*(1 + x2*(one(x)/72)*
       (1 + x2*(one(x)/110)*(1 + x2*(one(x)/156)*(1 + x2*(one(x)/210)*(1 + x2*(one(x)/272)*
       (1 + x2*(one(x)/342)*(1 + x2*(one(x)/420)*(1 + x2*(one(x)/506)*(1 + x2*(one(x)/600))))))))))))
-  all(abs(x) < 2*one(x)) && return s
-  return vifelse(abs(x) < 2*one(x), s, 1 - sinh(x)/x)
+  all(abs(cmpval(x)) < 2*one(x)) && return s
+  return vifelse(abs(cmpval(x)) < 2*one(x), s, 1 - sinh(x)/x)
 end
-one_sinhcu(x::TPS) = (t = 1 - sinhcu(x); t[0] = one_sinhcu(GTPSA.scalar(x)); t)
+one_sinhcu(x::AbstractTPS) =
+  (t = 1 - sinhcu(x); TPSAInterface.seti!(t, one_sinhcu(TPSAInterface.scalar(x)), 0); t)
 
 
 """
@@ -97,12 +97,12 @@ function atanc(x)
   x2 = x*x
   s = 1 - x2*(one(x)/3 - x2*(one(x)/5 - x2*(one(x)/7 - x2*(one(x)/9 - x2*(one(x)/11 -
       x2*(one(x)/13 - x2*(one(x)/15)))))))
-  all(abs(x) < one(x)/20) && return s  # (a Vec: without the vector atan)
-  return vifelse(abs(x) < one(x)/20, s, atan(x)/x)
+  all(abs(cmpval(x)) < one(x)/20) && return s  # (a Vec: without the vector atan)
+  return vifelse(abs(cmpval(x)) < one(x)/20, s, atan(x)/x)
 end
 # Both branches above are computed, and GTPSA aborts dividing by a TPS with a zero scalar part.
-# For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with GTPSA's asin(x)/x
-atanc(x::TPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
+# For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with TPSAInterface's asin(x)/x
+atanc(x::AbstractTPS) = (r = sqrt(1 + x*x); asincu(x/r)/r)
 
 
 # (Vecs of Float32, Float64: VecMath's atan(y, x))
@@ -152,8 +152,8 @@ end
 
 # log(1 + x) without the cancellation of 1 + x near 0 (log1p, for a Vec lane by lane). As asin_s,
 # a series when every |x| < 0.1: 2*atanh(s), s = x/(2 + x), through s^11 (truncation below 4e-17
-# relative; BigFloat: 1.8 eps). A TPS takes GTPSA's log(1 + x), whose scalar part cancels: it is
-# the one of the scalar (Duals and Metal's Float32 have log1p)
+# relative; BigFloat: 1.8 eps). A TPS takes log(1 + x), whose scalar part cancels: it is the one
+# of the scalar (Duals and Metal's Float32 have log1p)
 log1p_s(x) = log1p(x)
 function log1p_s(x::SeriesTypes)
   all(abs(x) < one(x)/10) || return log1p(x)
@@ -162,7 +162,8 @@ function log1p_s(x::SeriesTypes)
   return 2*s*(1 + s2*(one(x)/3 + s2*(one(x)/5 + s2*(one(x)/7 + s2*(one(x)/9 +
          s2*(one(x)/11))))))
 end
-log1p_s(x::TPS) = (t = log(1 + x); t[0] = log1p(GTPSA.scalar(x)); t)
+log1p_s(x::AbstractTPS) =
+  (t = log(1 + x); TPSAInterface.seti!(t, log1p(TPSAInterface.scalar(x)), 0); t)
 
 
 """

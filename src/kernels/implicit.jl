@@ -12,7 +12,7 @@
 # s0 is the s of the entrance of the integration within the element (nonzero for a slice of an 
 # element), so that the potential is evaluated at s (and t) from the element entrance
 function implicit_integrator!(i, coords::Coords, s, radiation_params, beta_0, tilde_m, a, g, w, w_inv, potential_and_jac::U, potential_params, p_over_q_ref, normalized, implicit_use_newton, s0, L) where {U}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     s = s + L / 2 + s0
 
     if !isnothing(w)
@@ -62,9 +62,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     p_new::NTuple{3,T} = (v_new[PXI], v_new[PYI], v_new[PZI]) .- (ds/2 .* x_deriv)
     v_new = (v_new[XI], p_new[1], v_new[YI], p_new[2], v_new[ZI], p_new[3])
 
-    if TPSAInterface.is_tps_type(eltype(v)) == TPSAInterface.IsTPSType()
+    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
       nn = TPSAInterface.ndiffs(v[i,1])
-      f = zeros(eltype(v), nn)
+      f = [zero(v[i,1]) for j in 1:nn]
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -87,16 +87,10 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
       f[PYI] = f[PYI] - v_new[PYI] - d1[2]
       f[PZI] = f[PZI] - v_new[PZI] - d1[3]
 
-      f2 = zero(f)
-      inds = zeros(Cint, nn)
-      inds[XI] = 1
-      inds[YI] = 1
-      inds[ZI] = 1
-      # Long term solution would be to move pminv! into TPSAInterface,
-      # For now use GTPSA directly
-      GTPSA.pminv!(nn, f, 6, f2, inds)
+      f2 = zero.(f)
+      TPSAInterface.pminv!(f2, f, (XI, YI, ZI))
 
-      f3 = zero(f)
+      f3 = zero.(f)
       for j in 1:6
         f3[j] = TPSAInterface.cutord(v[i,j], 0)
       end
@@ -104,9 +98,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
         TPSAInterface.clear!(f3[j])
         TPSAInterface.seti!(f3[j], one(T), j)
       end
-      # Uses GTPSA's compose ∘, long term solution would be to move 
-      # to TPSAInterface
-      v_final = Tuple(v_new .+ (f2 ∘ f3)[1:6])
+      f4 = zero.(f)
+      TPSAInterface.compose!(f4, f2, f3)
+      v_final = Tuple(v_new .+ f4[1:6])
     elseif eltype(v) <: ForwardDiff.Dual
       A, B, C = let vx = v_new[XI],
                     vy = v_new[YI],
@@ -161,7 +155,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     x_new = (v_new[XI], v_new[YI], v_new[ZI]) .+ (ds/2 .* p_deriv)
     v_new = (x_new[1], v_new[PXI], x_new[2], v_new[PYI], x_new[3], v_new[PZI])
 
-    if TPSAInterface.is_tps_type(eltype(v)) == TPSAInterface.IsTPSType()
+    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -182,14 +176,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
       f[PYI] = f[PYI] - v_orig[PYI] + d1[2]
       f[PZI] = f[PZI] - v_orig[PZI] + d1[3]
 
-      inds[XI]  = 0
-      inds[PXI] = 1
-      inds[YI]  = 0
-      inds[PYI] = 1
-      inds[ZI]  = 0
-      inds[PZI] = 1
-      # For now use GTPSA's pminv!, long term should use TI
-      GTPSA.pminv!(nn, f, 6, f2, inds)
+      TPSAInterface.pminv!(f2, f, (PXI, PYI, PZI))
 
       for j in 1:6
         f3[j] = TPSAInterface.cutord(v_final[j], 0)
@@ -198,8 +185,8 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
         TPSAInterface.clear!(f3[j])
         TPSAInterface.seti!(f3[j], one(T), j)
       end
-      # For now use GTPSA's compose, long term should use TI
-      v_final = Tuple(v_new .+ (f2 ∘ f3)[1:6])
+      TPSAInterface.compose!(f4, f2, f3)
+      v_final = Tuple(v_new .+ f4[1:6])
     elseif eltype(v) <: ForwardDiff.Dual
       A, B, C = let vx = v_orig[XI],
                     vy = v_orig[YI],
@@ -262,13 +249,13 @@ function find_root_x_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
     x::NTuple{3,T}  = (v[XI], v[YI], v[ZI])
     x0::NTuple{3,T} = (v[XI], v[YI], v[ZI])
     norm_x = sqrt(x[1]*x[1] + x[2]*x[2] + x[3]*x[3])
-    conv = (ε*norm_x < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (cmpval(ε*norm_x) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (x[1], v[PXI], x[2], v[PYI], x[3], v[PZI])
       x_new = x0 .+ (ds .* dH_dp(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())[1])
       diff = x_new .- x
       norm_diff = sqrt(diff[1]*diff[1] + diff[2]*diff[2] + diff[3]*diff[3])
-      conv = ((norm_diff < ε*norm_x) | (norm_diff < ε))
+      conv = ((cmpval(norm_diff) < cmpval(ε*norm_x)) | (cmpval(norm_diff) < ε))
       x = x_new
       N += 1
     end
@@ -287,13 +274,13 @@ function find_root_p_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
     p::NTuple{3,T}  = (v[PXI], v[PYI], v[PZI])
     p0::NTuple{3,T} = (v[PXI], v[PYI], v[PZI])
     norm_p = sqrt(p[1]*p[1] + p[2]*p[2] + p[3]*p[3])
-    conv = (ε*norm_p < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (cmpval(ε*norm_p) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (v[XI], p[1], v[YI], p[2], v[ZI], p[3])
       p_new = p0 .- (ds .* dH_dx(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())[1])
       diff = p_new .- p
       norm_diff = sqrt(diff[1]*diff[1] + diff[2]*diff[2] + diff[3]*diff[3])
-      conv = ((norm_diff < ε*norm_p) | (norm_diff < ε))
+      conv = ((cmpval(norm_diff) < cmpval(ε*norm_p)) | (cmpval(norm_diff) < ε))
       p = p_new
       N += 1
     end
@@ -312,7 +299,7 @@ function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
     x::NTuple{3,T}  = (v[XI], v[YI], v[ZI])
     x0::NTuple{3,T} = (v[XI], v[YI], v[ZI])
     norm_x = sqrt(x[1]*x[1] + x[2]*x[2] + x[3]*x[3])
-    conv = (ε*norm_x < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (cmpval(ε*norm_x) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (x[1], v[PXI], x[2], v[PYI], x[3], v[PZI])
       hess, p_deriv = mixed_hessian_and_dH_dp(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())
@@ -323,7 +310,7 @@ function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       norm_F = sqrt(F[1]*F[1] + F[2]*F[2] + F[3]*F[3])
       sol = solve_3x3_cramer(J, -1 .* F)
       norm_sol = sqrt(sol[1]*sol[1] + sol[2]*sol[2] + sol[3]*sol[3])
-      conv = ((norm_sol < ε*norm_x) | (norm_F < ε))
+      conv = ((cmpval(norm_sol) < cmpval(ε*norm_x)) | (cmpval(norm_F) < ε))
       x = x .+ sol
       N += 1
     end
@@ -342,7 +329,7 @@ function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
     p::NTuple{3,T}  = (v[PXI], v[PYI], v[PZI])
     p0::NTuple{3,T} = (v[PXI], v[PYI], v[PZI])
     norm_p = sqrt(p[1]*p[1] + p[2]*p[2] + p[3]*p[3])
-    conv = (ε*norm_p < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (cmpval(ε*norm_p) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (v[XI], p[1], v[YI], p[2], v[ZI], p[3])
       hess, x_deriv = mixed_hessian_and_dH_dx(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())
@@ -353,7 +340,7 @@ function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       norm_F = sqrt(F[1]*F[1] + F[2]*F[2] + F[3]*F[3])
       sol = solve_3x3_cramer(J, -1 .* F)
       norm_sol = sqrt(sol[1]*sol[1] + sol[2]*sol[2] + sol[3]*sol[3])
-      conv = ((norm_sol < ε*norm_p) | (norm_F < ε))
+      conv = ((cmpval(norm_sol) < cmpval(ε*norm_p)) | (cmpval(norm_F) < ε))
       p = p .+ sol
       N += 1
     end
@@ -398,7 +385,7 @@ function dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
@@ -438,7 +425,7 @@ function dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     dH_dpx =  h*px/ps
@@ -489,7 +476,7 @@ function mixed_hessian_H(v, s, beta_0, tilde_m, g, potential_and_jac::U, potenti
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -555,7 +542,7 @@ function mixed_hessian_and_dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -627,7 +614,7 @@ function mixed_hessian_and_dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -688,7 +675,7 @@ Returns normalized transverse vector potential and electromagnetic fields for
 implicit integrators.
 """
 function implicit_fields(x, y, s, t, g, potential_and_jac::U, potential_params, p_over_q_ref, ::Val{normalized}) where {U, normalized}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     h = 1 + g*x
     potential, derivatives = potential_and_jac(x, y, s, t, potential_params)
     phi, ax, ay, _ = potential
@@ -727,7 +714,7 @@ end
 Rotates spins and applies radiation damping kicks for implicit integrators.
 """
 function deterministic_radiation_and_spin_implicit!(i, coords, s, radiation_params, a, g, beta_0, tilde_m, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ::Val{rad_first}, L) where {U, rad_first}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -789,7 +776,7 @@ end
 
 
 function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potential_and_jac, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{in}) where {normalized,in}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (cur_s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -810,7 +797,7 @@ function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potent
 end
 
 
-scalar(x::TPS) = TPSAInterface.scalar(x)
+scalar(x::AbstractTPS) = TPSAInterface.scalar(x)
 scalar(x::ForwardDiff.Dual) = ForwardDiff.value(x)
 scalar(x) = x
 

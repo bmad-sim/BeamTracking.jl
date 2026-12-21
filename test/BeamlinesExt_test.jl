@@ -23,7 +23,7 @@
     
     # Patch:
     ele_patch = LatElement(dt=1e-9, dx=2.0, dy=3.0, dz=4.0, dx_rot=-5.0, dy_rot=6.0, dz_rot=7.0, L=-1.9458360380198412, tracking_method=Exact())
-    b0 = Bunch(collect(transpose(@vars(D10))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D10)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_patch], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
     v_expected = read_map("bmad_maps/patch.jl")
@@ -31,7 +31,7 @@
 
     # Drift: 
     ele_drift = LatElement(L=1.0, tracking_method=Exact())   
-    b0 = Bunch(collect(transpose(@vars(D10))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D10)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_drift], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
     v_expected = read_map("bmad_maps/drift.jl")
@@ -39,7 +39,7 @@
 
     # Thick solenoid:
     ele_sol = LatElement(L=1.0, Ksol=2.0, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
-    b0 = Bunch(collect(transpose(@vars(D10))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D10)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_sol], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
     v_expected = read_map("bmad_maps/solenoid.jl")
@@ -47,7 +47,7 @@
 
     # Thick pure bend:
     ele_bend = LatElement(L=0.5, g_ref=1, Kn0 = 1.001, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
     M_bend = [  0.8773527130168902E+00  0.4793669072377229E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00  0.1225248770305213E+00
@@ -61,7 +61,7 @@
 
     # Thick pure dipole:
     ele_thick_dipole = LatElement(L=0.5, Kn0 = 0.001, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_thick_dipole], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
     M_thick_dipole = [  0.1000000000000000E+01 0.5000000625000115E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00  0.1250000234375049E-03 
@@ -82,7 +82,7 @@
         0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00  0.0000000000000000E+00 0.0000000000000000E+00  0.1000000000000000E+01 ]
     ele_bend = LatElement(L=0.5, g_ref=-1, Kn0=-0.9, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps = [0.1, -7.5e-4, 0.1, -3e-4 , 0.1, -1e-3]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -98,7 +98,7 @@
         0.0000000000000000E+00  0.0000000000000000E+00 0.0000000000000000E+00  0.0000000000000000E+00 0.0000000000000000E+00  0.1000000000000000E+01 ]
     ele_bend = LatElement(L=0.5, g_ref=1, Kn0=1.001, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps2 = [0.9, 1.05, 0.9, 1.05, 0.9, 1.05]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps2)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps2)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -113,7 +113,7 @@
         0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ]
     ele_bend = LatElement(L=2, g_ref=2, Kn0=2, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps3 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps3)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps3)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -128,7 +128,7 @@
           0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ]
     ele_bend = LatElement(L=2, g_ref=0.25, tracking_method=Exact())
     ps4 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps4)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps4)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -143,7 +143,7 @@
          0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ]
     ele_bend = LatElement(L=2, g_ref=-0.1, tracking_method=Exact())
     ps5 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps5)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps5)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -158,7 +158,7 @@
         0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ]
     ele_bend = LatElement(L=2, Kn0=-0.3, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps6 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps6)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps6)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -174,7 +174,7 @@
          0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ] 
     ele_bend = LatElement(L=2, g_ref=0.3, tilt_ref=pi/3, tracking_method=Exact())
     ps7 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps7)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps7)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -189,7 +189,7 @@
          0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ] 
     ele_bend = LatElement(L=2, g_ref=0.1, Kn0=0.13, tilt_ref=-pi/2, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps8 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps8)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps8)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
@@ -205,19 +205,26 @@
         0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.0000000000000000E+00 0.1000000000000000E+01 ] 
     ele_bend = LatElement(L=2, Ks0=0.13, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     ps9 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    b0 = Bunch(collect(transpose(@vars(D1) + ps9)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)) + ps9)), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele_bend], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
     track!(b0, bl)
 
     @test GTPSA.jacobian(b0.coords.v) ≈ exact_bend_15
 
     # Particle lost (does not intersect exit face):
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     v_init = copy(b0.coords.v)
     ele_kick = LatElement(L=1.0, Kn0L=1.0, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
     track!(b0, Beamline([ele_kick], p_over_q_ref=p_over_q_ref, species_ref=Species("electron")))
     @test b0.coords.state[1] == STATE_LOST
     @test v_init == b0.coords.v
+    # Duals as well: on this tie (the reference particle grazes the exit face) the conditions
+    # compare values, not the derivatives, which Duals and TPSs compare on a tie of values
+    vd = [ForwardDiff.Dual{Nothing}(0.0, ntuple(j -> Float64(j == k), 6)...) for _ in 1:1, k in 1:6]
+    bd = Bunch(copy(vd), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    track!(bd, Beamline([ele_kick], p_over_q_ref=p_over_q_ref, species_ref=Species("electron")))
+    @test bd.coords.state[1] == STATE_LOST
+    @test isequal(vd, bd.coords.v)
 
     # Particle lost (abs(px) > pt):
     b0 = Bunch([0.1 0.2 0.3 0.4 0.5 -0.6], p_over_q_ref=p_over_q_ref, species=Species("electron"))
@@ -252,7 +259,7 @@
     @test v_init == b0.coords.v
 
     # Errors:
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=p_over_q_ref, species=Species("electron"))
     v_init = copy(b0.coords.v)
     ele_patch_bend = LatElement(L=1.0, g_ref=0.01, dy=3.0, dz_rot=0.3, tracking_method=Exact())
     ele_patch_sol = LatElement(L=1.0, Ksol=1.0, dt=1.0, tracking_method=Exact())

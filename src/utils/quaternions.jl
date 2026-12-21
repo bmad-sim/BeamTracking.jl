@@ -4,7 +4,7 @@ necessary for exponentiating a rotation vector into a quaternion.
 """
 @inline function sincos_quaternion(x)
   # (the series of sincos_quaternion_pm; the compiler drops its parts for -x)
-  all(abs(x) < 1) || return _sincos_quaternion(x)
+  all(abs(cmpval(x)) < 1) || return _sincos_quaternion(x)
   s, c = sincos_quaternion_pm(x)
   return s, c
 end
@@ -21,7 +21,7 @@ upright quadrupole): their series share the even and odd parts of their tails.
   # precision, below): only multiplies and adds, instead of sqrt, sin, cos, sinh and cosh per
   # particle, which do not vectorize. The test is one compare (and one reduction for a SIMD
   # vector)
-  if all(abs(x) < 1)
+  if all(abs(cmpval(x)) < 1)
     # s(x) = 1 + x*(-1/3! + x*R(x)) with R(x) = 1/5! - x/7! + ... - x^7/19! = R_e(x²) - x*R_o(x²),
     # so R(-x) = R_e + x*R_o; c(x) the same with even factorials. The last two Horner steps are
     # per sign (they set the accuracy: within 0.81 ulp with FMAs, 1.09 without; Float32 every
@@ -65,18 +65,18 @@ end
   return quote
     abs_x = abs(x)
     sq = sqrt(abs_x)
-    s = vifelse(x > 0, sin(sq), sinh(sq))
-    c = vifelse(x > 0, cos(sq), cosh(sq))
+    s = vifelse(cmpval(x) > 0, sin(sq), sinh(sq))
+    c = vifelse(cmpval(x) > 0, cos(sq), cosh(sq))
     s = s/sq
-    s_out = vifelse(abs_x > $threshold, s, 1 - x/6)
-    c_out = vifelse(abs_x > $threshold, c, 1 - x/2)
+    s_out = vifelse(cmpval(abs_x) > $threshold, s, 1 - x/6)
+    c_out = vifelse(cmpval(abs_x) > $threshold, c, 1 - x/2)
     return s_out, c_out
   end
 end
 
 # New GTPSA-native sincosq:
-sincos_quaternion(x::TPS) = sincosq(x)
-sincos_quaternion_pm(x::TPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
+sincos_quaternion(x::AbstractTPS) = TPSAInterface.sincosq(x)
+sincos_quaternion_pm(x::AbstractTPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
 
 #= OLD FUNCTION:
 """
@@ -95,7 +95,7 @@ function sincos_quaternion(x::TPS{T}) where {T}
   result_cos = one(x)
   #sq = one(x)
   # Using FastGTPSA! for the following makes other kernels run out of temps
-  @FastGTPSA begin
+  @FastTPSA begin
     if x < ε
       while !conv && N < N_max
         y = -y*x/((2*N)*(2*N - 1))
@@ -125,7 +125,7 @@ This function computes exp(-i/2 v⋅σ) as a quaternion, where σ is the
 vector of Pauli matrices. If compute is false, it returns the identity quaternion.
 """
 function expq(v, compute)
-  n2 = @FastGTPSA (v[1]*v[1] + v[2]*v[2] + v[3]*v[3])/4
+  n2 = @FastTPSA (v[1]*v[1] + v[2]*v[2] + v[3]*v[3])/4
   n2_0 = zero(n2)
   s, c = sincos_quaternion(vifelse(compute, n2, n2_0))
   s = vifelse(compute, s, n2_0)
@@ -169,7 +169,7 @@ the quaternions are particle (spin) coordinates and is needed with SIMD-parallel
 function quat_mul(q1, q2)
   a1, b1, c1, d1 = q1[Q0], q1[QX], q1[QY], q1[QZ]
   a2, b2, c2, d2 = q2[Q0], q2[QX], q2[QY], q2[QZ]
-  @FastGTPSA begin
+  @FastTPSA begin
     a3 = a1*a2 - b1*b2 - c1*c2 - d1*d2
     b3 = a1*b2 + b1*a2 + c1*d2 - d1*c2
     c3 = a1*c2 - b1*d2 + c1*a2 + d1*b2

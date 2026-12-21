@@ -19,7 +19,7 @@ kn: vector of normal multipole strengths scaled by Bρ0
 sn: vector of skew multipole strengths scaled by Bρ0
 L:  element length
 """
-@makekernel fastgtpsa=true function sks_multipole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, Ksol, mm, kn, ks, L)
+@makekernel fasttpsa=true function sks_multipole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, Ksol, mm, kn, ks, L)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
   knL = map(k -> k*(L / 2), kn)
@@ -54,7 +54,7 @@ L:  element length
 end 
 
 
-@makekernel fastgtpsa=true function exact_solenoid!(i, coords::Coords, ks, beta_0, gamsqr_0, tilde_m, a, L)
+@makekernel fasttpsa=true function exact_solenoid!(i, coords::Coords, ks, beta_0, gamsqr_0, tilde_m, a, L)
   v = coords.v
 
   # Recurring variables
@@ -64,7 +64,7 @@ end
   py_k = v[i,PYI] - v[i,XI] * ks / 2
   pt2 = px_k*px_k + py_k*py_k
   pr2 = rel_p2 - pt2
-  good_momenta = (pr2 > 0)
+  good_momenta = (cmpval(pr2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)

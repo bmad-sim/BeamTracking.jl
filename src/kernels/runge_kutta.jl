@@ -8,8 +8,8 @@ end
 # Factors shared by the field-query time and equations of motion at one RK stage.
 @inline function _rk_kinematics(pz, tilde_m)
   rel_p = 1 + pz
-  valid_rel_p = (rel_p > 0) & (rel_p < Inf)
-  inv_rel_p = inv(vifelse(rel_p > 0, rel_p, one(rel_p)))
+  valid_rel_p = (cmpval(rel_p) > 0) & (cmpval(rel_p) < Inf)
+  inv_rel_p = inv(vifelse(cmpval(rel_p) > 0, rel_p, one(rel_p)))
   energy_squared = rel_p^2 + tilde_m^2
   energy = sqrt(energy_squared)
   beta = rel_p / energy
@@ -32,8 +32,8 @@ end
 # Mechanical momenta must describe forward motion with nonzero longitudinal momentum.
 @inline function _valid_momentum(px, py, pz)
   rel_p = 1 + pz
-  inv_p = inv(vifelse(rel_p > 0, rel_p, one(rel_p)))
-  return (rel_p > 0) & (rel_p < Inf) & ((px * inv_p)^2 + (py * inv_p)^2 < 1)
+  inv_p = inv(vifelse(cmpval(rel_p) > 0, rel_p, one(rel_p)))
+  return (cmpval(rel_p) > 0) & (cmpval(rel_p) < Inf) & (cmpval((px * inv_p)^2 + (py * inv_p)^2) < 1)
 end
 
 """
@@ -67,7 +67,7 @@ returns zero derivatives (caller should mark particle as lost).
 
   # Check for unphysical momenta (branchless)
   vt2_1 = one(vt2)
-  good_momenta = (rel_p > 0) & (rel_p < Inf) & (vt2 < vt2_1)
+  good_momenta = (cmpval(rel_p) > 0) & (cmpval(rel_p) < Inf) & (cmpval(vt2) < cmpval(vt2_1))
   vt2_safe = vifelse(good_momenta, vt2, zero(vt2))
 
   # Particle beta and energy were computed before the field query.

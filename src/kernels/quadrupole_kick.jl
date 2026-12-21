@@ -17,7 +17,7 @@ kn: vector of normal multipole strengths scaled by Bρ0
 ks: vector of skew multipole strengths scaled by Bρ0
 L: element length
 """
-@makekernel fastgtpsa=true function mkm_quadrupole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, k1, ks1, mm, kn, ks, L)
+@makekernel fasttpsa=true function mkm_quadrupole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, k1, ks1, mm, kn, ks, L)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
   knl = map(k -> k*L/2, kn)
@@ -27,7 +27,7 @@ L: element length
   px = coords.v[i,PXI]
   py = coords.v[i,PYI]
   P_s2 = rel_p*rel_p - px*px - py*py
-  good_momenta = (P_s2 > 0)
+  good_momenta = (cmpval(P_s2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
 
@@ -82,7 +82,7 @@ k1:  g / Bρ0 = g / (p0 / q)
 ks1: skew strength Ks1, or `nothing` for an upright quadrupole (the planes are then separate)
 s: element length
 """
-@makekernel fastgtpsa=true function quadrupole_matrix!(i, coords::Coords, k1, ks1, s)
+@makekernel fasttpsa=true function quadrupole_matrix!(i, coords::Coords, k1, ks1, s)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
 
@@ -176,7 +176,7 @@ end
 # and a number for a TPS (whose products with numbers are cheaper than with constant TPS, and the
 # same bitwise)
 series_one(x) = one(x)
-series_one(x::TPS) = one(GTPSA.numtype(x))
+series_one(x::AbstractTPS) = one(TPSAInterface.numtype(x))
 
 """
     quadrupole_functions(q) -> (cm1_e, cm1_o, s_e, s_o)
@@ -190,16 +190,16 @@ closed forms, which do not cancel there.
 @inline function quadrupole_functions(q)
   # (o/n is a constant of the number type of q, a number for a TPS: multiplies, not divisions)
   o = series_one(q)
-  # (@FastGTPSA: a TPS gets temporaries for the intermediate results, as in the kernels)
-  cm1_e = @FastGTPSA q*(o/24)*(1 + q*(o/1680)*(1 + q*(o/11880)*(1 + q*(o/43680)*
+  # (@FastTPSA: a TPS gets temporaries for the intermediate results, as in the kernels)
+  cm1_e = @FastTPSA q*(o/24)*(1 + q*(o/1680)*(1 + q*(o/11880)*(1 + q*(o/43680)*
           (1 + q*(o/116280)*(1 + q*(o/255024))))))
-  cm1_o = @FastGTPSA -(o/2)*(1 + q*(o/360)*(1 + q*(o/5040)*(1 + q*(o/24024)*
+  cm1_o = @FastTPSA -(o/2)*(1 + q*(o/360)*(1 + q*(o/5040)*(1 + q*(o/24024)*
           (1 + q*(o/73440)*(1 + q*(o/175560))))))
-  s_e = @FastGTPSA 1 + q*(o/120)*(1 + q*(o/3024)*(1 + q*(o/17160)*(1 + q*(o/57120)*
+  s_e = @FastTPSA 1 + q*(o/120)*(1 + q*(o/3024)*(1 + q*(o/17160)*(1 + q*(o/57120)*
         (1 + q*(o/143640)))))
-  s_o = @FastGTPSA -(o/6)*(1 + q*(o/840)*(1 + q*(o/7920)*(1 + q*(o/32760)*(1 + q*(o/93024)*
+  s_o = @FastTPSA -(o/6)*(1 + q*(o/840)*(1 + q*(o/7920)*(1 + q*(o/32760)*(1 + q*(o/93024)*
         (1 + q*(o/212520))))))
-  small = (abs(q) < 16)
+  small = (abs(cmpval(q)) < 16)
   all(small) && return cm1_e, cm1_o, s_e, s_o
   # (lanes with a small q take the series: the closed forms lose accuracy there)
   lam = sqrt(vifelse(small, 16*one(q), q))
@@ -229,13 +229,13 @@ gamsqr_0: γ_0^2 = 1 + (βγ)_0^2 (not used: 1/γ_0^2 = tilde_m^2 β_0^2)
 tilde_m:  1 / (βγ)_0  # mc^2 / p0·c
 s: element length
 """
-@makekernel fastgtpsa=true function quadrupole_kick!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, s)
+@makekernel fasttpsa=true function quadrupole_kick!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, s)
   v = coords.v
 
   P      = 1 + v[i,PZI]             # [scaled] total momentum, P/P0 = 1 + δ
   PtSqr  = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]  # (transverse momentum)^2, P⟂^2 = (Px^2 + Py^2) / P0^2
   Ps2    = P*P - PtSqr        
-  good_momenta = (Ps2 > 0)
+  good_momenta = (cmpval(Ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   Ps2_1 = one(Ps2)
@@ -324,7 +324,7 @@ end
     py_1 = v[i,PYI]
 
     ps_1_2 = rel_p2 - px_1*px_1 - py_1*py_1
-    good_momenta = (ps_1_2 > 0)
+    good_momenta = (cmpval(ps_1_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -339,7 +339,7 @@ end
     py_2 = v[i,PYI]
 
     ps_2_2 = rel_p2 - px_2*px_2 - py_2*py_2
-    good_momenta = (ps_2_2 > 0)
+    good_momenta = (cmpval(ps_2_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -354,7 +354,7 @@ end
     py_3 = v[i,PYI]
 
     ps_3_2 = rel_p2 - px_3*px_3 - py_3*py_3
-    good_momenta = (ps_3_2 > 0)
+    good_momenta = (cmpval(ps_3_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

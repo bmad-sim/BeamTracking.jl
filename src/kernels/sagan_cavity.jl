@@ -32,7 +32,7 @@ end
 #---------------------------------------------------------------------------------------------------
 # Here L_active is zero and L is nonzero. Note: The case L_active > L is not allowed.
 
-@makekernel fastgtpsa=true function sagan_cavity_zero_L_active!(i, coords::Coords, 
+@makekernel fasttpsa=true function sagan_cavity_zero_L_active!(i, coords::Coords, 
                         val_rad_damping_on, rad_fluct_backend,
                         mass, q, P0c, dE_ref, t_ref, 
                         val_has_mult, val_has_sol, m_order, Bn, Bs, a, q_voltage, rf_omega, t_phi0, L, design_params=nothing)
@@ -66,7 +66,7 @@ end
 #---------------------------------------------------------------------------------------------------
 # Here both L_active and L are non-zero
 
-@makekernel fastgtpsa=true function sagan_cavity_thick!(i, coords::Coords, 
+@makekernel fasttpsa=true function sagan_cavity_thick!(i, coords::Coords, 
               val_rad_damping_on, rad_fluct_backend, val_traveling_wave,
               mass, q, P0c, dE_ref, t_ref, n_cells, 
               val_has_mult, val_has_sol, m_order, Bn, Bs, 
@@ -204,7 +204,7 @@ end
 
 #---------------------------------------------------------------------------------------------------
 
-@makekernel fastgtpsa=true function sagan_cavity_kick!(i, coords::Coords, 
+@makekernel fasttpsa=true function sagan_cavity_kick!(i, coords::Coords, 
                             a, q_voltage, rf_omega, t_phi0, t_ref, mass, P0c)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
@@ -247,7 +247,7 @@ end
 
 #---------------------------------------------------------------------------------------------------
 
-@makekernel fastgtpsa=true function rf_pondermotive_kick!(i, coords, q_gradient, a, mass, P0c, L)
+@makekernel fasttpsa=true function rf_pondermotive_kick!(i, coords, q_gradient, a, mass, P0c, L)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
   inv_rel_p = 1 / (1 + v[i,PZI])
@@ -267,7 +267,7 @@ Fringe kick due to forward traveling wave.
 
 edge = +1 => entering, edge = -1 => exiting
 """
-@makekernel fastgtpsa=true function sagan_cavity_fringe!(i, coords,
+@makekernel fasttpsa=true function sagan_cavity_fringe!(i, coords,
                                       a, q_gradient, rf_omega, t_phi0, t_ref, mass, P0c, edge)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
@@ -352,7 +352,7 @@ end
 
 Convert from `(z, pz)` to `(c(t_ref - t), E/P0c)` coords.
 """
-@makekernel fastgtpsa=true function to_energy_coords!(i, coords::Coords, beta)
+@makekernel fasttpsa=true function to_energy_coords!(i, coords::Coords, beta)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
   v[i,ZI]  = vifelse(alive, v[i,ZI]/ beta, v[i,ZI])
@@ -367,7 +367,7 @@ end
 Convert from `(c(t_ref - t), E/P0c)` to `(z, pz)` coords. `pz` is an input since it can be computed
 more accurately by the calling routine.
 """
-@makekernel fastgtpsa=true function to_momentum_coords!(i, coords::Coords, mass, P0c, pz)
+@makekernel fasttpsa=true function to_momentum_coords!(i, coords::Coords, mass, P0c, pz)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
 

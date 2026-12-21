@@ -71,7 +71,7 @@ import BeamTracking as BT
     xs = vcat(10 .^ range(-12, 0, length=1001)[1:end-1], 1 - 1e-12, range(1, 1.01, length=101),
               range(1, 3, length=101))
     xs = vcat(xs, -xs)
-    t = @vars(Descriptor(1, 3))[1]
+    t = vars(Val(Descriptor(1, 3)))[1]
     # (measured at these points, 10^5 in [1, 1.01] and 3*10^5 random ones in each of [1e-12, 2]
     # (log-uniform), [0.25, 2] and [2, 10]: at most 1.7 and 1.9 eps in the series; above 2, where
     # 1 - sin(x)/x and 1 - sinh(x)/x cancel by a factor 1.8 and 2.2, 0.9 and 2.6 eps, 1.3 at these
@@ -111,7 +111,7 @@ import BeamTracking as BT
     end
     @test maximum(x -> abs(ForwardDiff.derivative(BT.log1p_s, x) - 1/(1 + big(x)))*(1 + x), xs) <
           2*eps(Float64)
-    t = @vars(Descriptor(1, 3))[1]
+    t = vars(Val(Descriptor(1, 3)))[1]
     for x0 in (1e-10, 1e-3, -0.5, 2.0)
       y = BT.log1p_s(x0 + t)
       @test abs(y[0] - ref(x0)) < eps(Float64)*abs(ref(x0))

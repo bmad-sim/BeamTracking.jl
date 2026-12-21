@@ -22,7 +22,7 @@ Arguments
 - 'bc'       -- `exact_bend_constants(g*L, g, L)` computed once per element, or nothing
 - 'L'        -- length
 """
-@makekernel fastgtpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m,
+@makekernel fasttpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m,
                                                    beta_0, a, g, w, w_inv, k0, mm, kn, ks, bc, L)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
@@ -33,7 +33,7 @@ Arguments
   px = coords.v[i,PXI]
   py = coords.v[i,PYI]
   P_s2 = rel_p*rel_p - px*px - py*py
-  good_momenta = (P_s2 > 0)
+  good_momenta = (cmpval(P_s2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
 
@@ -85,12 +85,12 @@ computed by each particle. Where each particle computes them it is inlined at th
 line, the call returning them through memory made an order 4 bend ~10% slower on the CPU).
 """
 function exact_bend_constants(theta, g, L)
-  @FastGTPSA begin
+  @FastTPSA begin
     sinc_theta = sincu(theta)
     cosc_theta = one_cos_norm(theta)
     sin_theta = theta*sinc_theta
     cos_theta = 1 - theta*theta*cosc_theta
-    sgn = sign(L)
+    sgn = sign(cmpval(L))
     Ls = L*sinc_theta
     alpha0 = Ls*(2*sin_theta - g*Ls)
     xi0 = L*L*g*cosc_theta
@@ -117,7 +117,7 @@ Tracks a particle through a sector bend via exact tracking.
 - 'L'        -- length
 - 'bc'       -- `exact_bend_constants(theta, g, L)`
 """
-@makekernel fastgtpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0,
+@makekernel fasttpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0,
                                                 a, L, bc=@inline(exact_bend_constants(theta, g, L)))
   v = coords.v
   px_0 = v[i,PXI]
@@ -126,7 +126,7 @@ Tracks a particle through a sector bend via exact tracking.
   rel_p2 = rel_p*rel_p
 
   pt2 = rel_p2 - v[i,PYI]*v[i,PYI]
-  good_momenta = (pt2 > 0)
+  good_momenta = (cmpval(pt2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -143,7 +143,7 @@ Tracks a particle through a sector bend via exact tracking.
   abs_arg = abs(arg)
   arg_1 = one(arg)
   arg_0 = zero(arg)
-  good_arg = (abs_arg < arg_1)
+  good_arg = (cmpval(abs_arg) < cmpval(arg_1))
   coords.state[i] = vifelse(!good_arg & alive, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
 
@@ -159,7 +159,7 @@ Tracks a particle through a sector bend via exact tracking.
   alpha = alpha_helper*(2*splus - gp*alpha_helper)
 
   cond = cplus*cplus + gp*alpha
-  good_cond = (cond > 0)
+  good_cond = (cmpval(cond) > 0)
   coords.state[i] = vifelse(!good_cond & alive, STATE_LOST, coords.state[i]) # particle does not intersect the exit face
   alive = (coords.state[i] == STATE_ALIVE)
   cond_1 = one(cond)
@@ -167,11 +167,11 @@ Tracks a particle through a sector bend via exact tracking.
 
   gp_0 = zero(gp)
   abs_gp = abs(gp)
-  good_gp = (abs_gp > gp_0)
+  good_gp = (cmpval(abs_gp) > cmpval(gp_0))
   gp_1 = one(gp)
   gp_safe = vifelse(good_gp, gp, gp_1)
   inv_gp = inv(gp_safe)
-  pos_cplus = (cplus > 0)
+  pos_cplus = (cmpval(cplus) > 0)
   xi1 = alpha/(nasty_sqrt + cplus)
   xi2 = (nasty_sqrt - cplus)*inv_gp
   xi = vifelse(!good_gp | pos_cplus, xi1, xi2)
@@ -198,7 +198,7 @@ Tracks a particle through a sector bend via exact tracking.
   # dphi = -asin_arg
   negative_Lcv = sgn*(Ls + v[i,XI]*sin_theta)
   dphi = 2*atan2_s(Ls*dxi - v[i,XI]*sin_theta*xi0,
-                   vifelse(sgn == 0, zero(Ls), Ls*(Ls + v[i,XI]*sin_theta) + xi*xi0)) - asin_arg
+                   vifelse(cmpval(sgn) == 0, zero(Ls), Ls*(Ls + v[i,XI]*sin_theta) + xi*xi0)) - asin_arg
   thetap = phi1 - dphi
   chord = sqrt(negative_Lcv*negative_Lcv + xi*xi)
   one_sinc_thetap = one_sincu(thetap/2)
@@ -218,7 +218,7 @@ Tracks a particle through a sector bend via exact tracking.
   # (d/b large, |a| <= 2|d|) the difference itself
   d = (asin_arg - dphi)/2
   b = thetap/2
-  good_b = (abs(d) < abs(b))
+  good_b = (abs(cmpval(d)) < abs(cmpval(b)))
   sin_d4, cos_d4 = sincos_s(d/4)
   sin_c2 = sin_t4*cos_d4 + cos_t4*sin_d4
   one_sinc_d2 = one_sincu(d/2)
@@ -234,7 +234,7 @@ Tracks a particle through a sector bend via exact tracking.
   b0E2_pt2 = py_0*py_0 - v[i,PZI]*(2 + v[i,PZI])*tilde_m*tilde_m*beta_0*beta_0
 
   new_x = v[i,XI]*cos_theta + dxi
-  new_px = vifelse(sgn == 0, px_0, pt*sin_s(dphi))  # (L = 0: dphi = -asin_arg from atan2(0, 0))
+  new_px = vifelse(cmpval(sgn) == 0, px_0, pt*sin_s(dphi))  # (L = 0: dphi = -asin_arg from atan2(0, 0))
   new_y = v[i,YI] + v[i,PYI]*Lp*inv_pt
   new_z = v[i,ZI] - rel_p*(dLp + L*b0E2_pt2/(b0E*(b0E + pt)))*inv_pt
   v[i,XI]  = vifelse(alive, new_x,  v[i,XI])
@@ -246,7 +246,7 @@ Tracks a particle through a sector bend via exact tracking.
     q = coords.q
 
     ps2 = pt2 - px_0*px_0
-    good_momenta = (ps2 > 0)
+    good_momenta = (cmpval(ps2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

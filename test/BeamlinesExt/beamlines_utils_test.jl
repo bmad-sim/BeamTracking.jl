@@ -109,7 +109,7 @@ end
     @test dual ≈ (trk(1.0 + h; n_slices) .- trk(1.0 - h; n_slices)) ./ (2h) rtol=1e-7
   end
   d = Descriptor(1, 1)
-  tps = trk(1.0 + TPS64(@vars(d)[1]))
+  tps = trk(1.0 + TPS64(vars(Val(d))[1]))
   @test GTPSA.scalar.(tps) == trk(1.0)
   @test [t[1] for t in tps] ≈ ForwardDiff.derivative(trk, 1.0) rtol=1e-12
 end
