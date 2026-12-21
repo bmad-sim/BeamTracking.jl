@@ -188,6 +188,15 @@ Forms (file: function; why; how a change shows):
   Float16, so 34 of 52 element kinds x spin raised a MethodError with lanes. Methods of these Base
   functions for `SIMD.Vec{N,Float16}` (lane by lane) were rejected: type piracy for a type without
   physics use (eps 9.8e-4 per element; c, and γ0² of electrons above ~130 MeV, overflow Float16).
+- Float32 range (Dec 16 2026, `radiation.jl`): no large powers of masses or energies in eV
+  (maximum 3.4e38). mc2^7 and E_ref^5 of the fluctuations overflowed (electrons 9.1e39; NaN, every
+  particle lost); in the damping coeff·q²/mc2^4 was subnormal for protons (1.2e-45: 13% off on
+  the CPU, 0 on backends that flush subnormals, e.g. Metal) and 0 for Pb82+, E_ref^3 overflowed
+  above 7 TeV. Single precision now uses γ0 = E_ref/mc2 (γ0^3, q²/mc2, q²/mc2²; γ0^5 is not
+  grouped: alone it overflows for electrons above 26 TeV); Float64 (and TPS) keep main's
+  expressions. The γ0 form in Float64 would differ by ~1.5 ulp on average (max 11) in sigma2 and
+  ~1 ulp (max 7) in K (an exact emulation of the operation order over 10^5 energies, fields and
+  species).
 - Float32 accuracy (Dec 14 2026): no difference of two L-sized or angle-sized terms in a kernel
   (each loses eps·L, eps·angle): write the difference in closed form. The exact bend's z subtracted
   rel_p·Lp/pt and L·rel_p/b0E (1.8e-6 m per bend in Float32, 679 bends per ESR turn); now Lp − L and
@@ -640,6 +649,13 @@ Forms (file: function; why; how a change shows):
     Test: no `Float64` in the chain types of a Float32 Bunch. Open: a SaganCavity without
     multipoles fails on Metal (an empty `SVector` becomes `SVector{0,Union{}}` through Adapt);
     whether SaganCavity's own `universal!` shifts an off-reference Bunch is not checked.
+- SaganCavity radiation fluctuations (Dec 16 2026): with multipoles they never ran (MethodError:
+  `multipole_kick_with_rad!` called `stochastic_radiation!` without `s` and `backend`). The
+  builder now passes, in place of `Val{rad_fluctuations}`, the backend of the random numbers or
+  `nothing` (none for TPS/Dual coordinates, as `photon_params` elsewhere). Test: the pz variance
+  against the textbook quantum excitation (4 cells, n_cells = 0, L_active = 0, Float32, spin, a
+  positron Bunch), also accelerating: each cell kicks at its own reference, rescaled by P_k/P1 to
+  the exit (without the rescaling the expectation is 17.5% high).
 - Decided against: the per-particle ramp's shift kernels reading the bunch reference and 
   `beta_gamma_exit` from the `RefState` (a new field); the `PreParameter` arguments already prepare 
   it fully. `ramp_update_each_particle` stays `false` by default (prepared per-particle ramp 1.7 vs 

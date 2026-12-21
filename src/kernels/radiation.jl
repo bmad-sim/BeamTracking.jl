@@ -97,6 +97,15 @@ is in the horizontal plane.
   coeff = 1/(4*pi*EPS_0) * 2/3
   if T == Float16 || T == Float32
     coeff = T(coeff)
+    # In Float32 mc2^4 and E_ref^3 leave the range (protons: coeff*q^2/mc2^4 = 1.2e-45 is
+    # subnormal, 13% off on the CPU and 0 where subnormals are flushed; E_ref^3 overflows above
+    # 7 TeV), the reference gamma^3 does not (Float16: neither fits)
+    K_def = quote
+      gamma0 = E_ref/mc2
+      K = -pl * $coeff * (q*q)/mc2 * (gamma0*gamma0*gamma0) * field_2 * L
+    end
+  else
+    K_def = :(K = -pl * $coeff * (q*q)/(mc2*mc2*mc2*mc2) * (E_ref*E_ref*E_ref) * field_2 * L)
   end
   return quote
     @inbounds begin @FastGTPSA begin
@@ -119,7 +128,7 @@ is in the horizontal plane.
       field = radiation_field(e_vec, b_vec, beta)
       field_2 = field[1]*field[1] + field[2]*field[2] + field[3]*field[3]
 
-      K = -pl * $coeff * (q*q)/(mc2*mc2*mc2*mc2) * (E_ref*E_ref*E_ref) * field_2 * L
+      $K_def
       new_pz = (v[i,PZI] + rel_p*K)/(1 - rel_p*K)
       v[i,PZI] = vifelse(alive, new_pz, v[i,PZI])
 
@@ -173,6 +182,20 @@ is in the horizontal plane.
   if T == Float16 || T == Float32
     coeff = T(coeff)
     coeff2 = T(coeff2)
+    # In Float32 mc2^7 and E_ref^5 overflow (electrons: 9.1e39, and 1.9e51 at 18 GeV, above the
+    # maximum 3.4e38; sigma2 = 0*Inf = NaN), the reference gamma does not (Float16: neither fits).
+    # gamma0^5 is not grouped: alone it would overflow for electrons above 26 TeV
+    sigma2_def = quote
+      gamma0 = E_ref/mc2
+      sigma2 = dt_ds * $coeff * q2/(mc2*mc2) * gamma0*gamma0*gamma0*gamma0*gamma0 * rel_p4 *
+               field_3 * L
+    end
+  else
+    sigma2_def = quote
+      mc27 = mc2*mc2*mc2*mc2*mc2*mc2*mc2
+      E_ref5 = E_ref*E_ref*E_ref*E_ref*E_ref
+      sigma2 = dt_ds * $coeff * q2/mc27 * E_ref5 * rel_p4 * field_3 * L
+    end
   end
   return quote
     @inbounds begin
@@ -210,12 +233,10 @@ is in the horizontal plane.
 
       dt_ds = h*rel_p/pl
 
-      mc27 = mc2*mc2*mc2*mc2*mc2*mc2*mc2
-      E_ref5 = E_ref*E_ref*E_ref*E_ref*E_ref
       rel_p4 = rel_p*rel_p*rel_p*rel_p
       q2 = q*q
 
-      sigma2 = dt_ds * $coeff * q2/mc27 * E_ref5 * rel_p4 * field_3 * L
+      $sigma2_def
       sigma2_1 = one(sigma2)
       sigma = sqrt(vifelse(alive, sigma2, sigma2_1)) 
 
