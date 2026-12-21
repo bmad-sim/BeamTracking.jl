@@ -22,7 +22,11 @@ it, not only TPS. For every type except TPS it must compute **exactly what is wr
 same operations, grouping, operand order and constant types. TPSAInterface 0.4 does: each right
 hand side (of every assignment in a block, also `+=`) binds its leaves (variables, indexing, calls
 of other functions) first, from left to right, then is the expression as written; whether a leaf
-is a TPS is decided by the types at compile time, so float kernels contain no TPS code. The
+is a TPS is decided by the types at compile time, so float kernels contain no TPS code. A `+` or
+`*` of 5 or more operands is nested from the left (the order of Base): Base's `afoldl` is not
+inlined for `Vec`s and Duals, and the 8 factors of `dipole_edge!`'s `y_sqrt2` cost +4.6%
+instructions and +9% cycles per ESR bend, +3% per turn (before TPSAInterface a9ad3fc, Dec 21 2026; GTPSA
+1's macro nested too). Outside of the macro, group long products of `Vec`s by hand. The
 operations are `+ - * / ^` and the functions of `TPSAInterface.FAST_FUNCTIONS` (`sqrt, sin, ...,
 sincu, sinhcu, atan, abs, ...`) by the name they have where the macro is used (also qualified):
 BeamTracking's `sincu`, `sinhcu` and `asincu` are TPSAInterface's (BeamTracking adds the methods
