@@ -19,6 +19,12 @@
 @inline cmpval(x::ForwardDiff.Dual) = cmpval(ForwardDiff.value(x))
 @inline cmpval(x::AbstractTPS) = TPSAInterface.scalar(x)
 
+# x where c, else one or zero: the one or zero of a TPS is only made if it is needed
+@inline vifelse_one(c, x) = vifelse(c, x, one(x))
+@inline vifelse_one(c::Bool, x::AbstractTPS) = c ? x : one(x)
+@inline vifelse_zero(c, x) = vifelse(c, x, zero(x))
+@inline vifelse_zero(c::Bool, x::AbstractTPS) = c ? x : zero(x)
+
 
 # sincu and sinhcu are TPSAInterface's (numbers and TPSs); here their methods for SIMD vectors,
 # with the same series as the numbers' lane by lane

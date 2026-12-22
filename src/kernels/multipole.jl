@@ -25,14 +25,15 @@ properties, though I've not seen a proof of that claim.
    For example, if ms[j] = 3, then knl[j] denotes the normal integrated sextupole strength scaled by Bρo.
    Moreover, and this is essential, the multipole coefficients must appear in ascending order.
 """
-@makekernel fasttpsa=true function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
+@makekernel function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
   bx, by = normalized_field(ms, knl, ksl, v[i,XI], v[i,YI], excluding)
-  bx_0 = zero(bx)
-  by_0 = zero(by)
-  v[i,PXI] -= vifelse(alive, by, by_0)                   
-  v[i,PYI] += vifelse(alive, bx, bx_0)
+  # (the new momenta into the TPSs of the field, see exact_drift!)
+  @FastTPSA! by = v[i,PXI] - vifelse_zero(alive, by)
+  v[i,PXI] = by
+  @FastTPSA! bx = v[i,PYI] + vifelse_zero(alive, bx)
+  v[i,PYI] = bx
 end # function multipole_kick!()
 
 
@@ -63,25 +64,24 @@ end # function multipole_kick!()
   istps = any(t -> t <: AbstractTPS, argtypes)
   istps && (T = :(promote_type($(argtypes...))))
   quote
+    add = (ms[$N] != excluding && ms[$N] > 0)
     $(if istps
         # Get output type in a GTPSA-friendly way
         # Needed bc if dynamic descriptor resolution then don't know which 
+        # Only by, bx and t are made: the steps below write into them (and so may the caller)
         quote
-          on = one(first(knl))*one(first(ksl))*one(x)*one(y)
-          zer = zero(on)
+          by::$T = @FastTPSA vifelse_zero(add, knl[$N])*one(first(knl))*one(first(ksl))*one(x)*one(y)
+          bx::$T = @FastTPSA vifelse_zero(add, ksl[$N])*one(first(knl))*one(first(ksl))*one(x)*one(y)
         end
       else
         quote
           on = one($T)
-          zer = zero($T)
+          by::$T = vifelse_zero(add, knl[$N] * on)
+          bx::$T = vifelse_zero(add, ksl[$N] * on)
         end
       end
     )
-    knl_0::$T = zer
-    ksl_0::$T = zer
-    add = (ms[$N] != excluding && ms[$N] > 0)
-    by::$T = vifelse(add, knl[$N] * on, knl_0)
-    bx::$T = vifelse(add, ksl[$N] * on, ksl_0)
+    t = zero(by)
     # Each run of steps from one coefficient to the next multiplies by z (and f by m) and divides
     # by f = (ms[j+1]-1)!/(ms[j]-1)! once at its end, before the coefficient is added (the final
     # steps by (ms[1]-1)!, unless 1; with order 0, ms[1] == 0, the first run carries its
@@ -89,19 +89,19 @@ end # function multipole_kick!()
     f = one($R)
 
     $([quote
-        curknl = knl[$j] * on
-        curksl = ksl[$j] * on
+        curknl = $(istps ? :(knl[$j]) : :(knl[$j] * on))
+        curksl = $(istps ? :(ksl[$j]) : :(ksl[$j] * on))
         for m in ms[$(j+1)]-1:-1:max(ms[$j], 1)
-          t  = by * x - bx * y
-          bx = by * y + bx * x
-          by = t
+          @FastTPSA! t  = by * x - bx * y
+          @FastTPSA! bx = by * y + bx * x
+          by, t = t, by
           f *= m
           if m == ms[$j]
-            bx /= f
-            by /= f
+            @FastTPSA! bx /= f
+            @FastTPSA! by /= f
             f = one($R)
-            by += vifelse(ms[$j] != excluding, curknl, knl_0)
-            bx += vifelse(ms[$j] != excluding, curksl, ksl_0)
+            @FastTPSA! by += vifelse_zero(ms[$j] != excluding, curknl)
+            @FastTPSA! bx += vifelse_zero(ms[$j] != excluding, curksl)
           end
         end
     end for j in N-1:-1:1]...)
@@ -109,14 +109,14 @@ end # function multipole_kick!()
 
     # final recurrence from ms[1] down to 1
     for m in ms[1]-1:-1:1
-      t  = by * x - bx * y
-      bx = by * y + bx * x
-      by = t
+      @FastTPSA! t  = by * x - bx * y
+      @FastTPSA! bx = by * y + bx * x
+      by, t = t, by
       f *= m
     end
     if f != one($R)
-      bx /= f
-      by /= f
+      @FastTPSA! bx /= f
+      @FastTPSA! by /= f
     end
 
     return bx, by

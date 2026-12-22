@@ -246,4 +246,77 @@
       @test abs(c.v[1, 3] - y - real(u*(y + im*a*x))) < 4*eps(x)
     end
   end
+
+  @testset "TPSs made by the drift and the kicks, and saved coordinates" begin
+    D = Descriptor(7, 3)
+    x = vars(Val(D))
+    coefs(t) = [t[i] for i in 0:GTPSA.numcoefs(t)-1]
+    tcoords(v=[1e-3*k + x[k] for k in 1:6]) = Coords([STATE_ALIVE], reshape(v, 1, 6), nothing, nothing, ())
+    # Allocations in units of those of one TPS (two arrays before Julia 1.11)
+    function made(ker, args...)
+      c = tcoords()
+      ker(1, c, args...)
+      return (@allocations ker(1, c, args...)) / (@allocations zero(c.v[1]))
+    end
+    drift = (0, 0.9, 5.0, 0.5, 0.7)
+    qkick = (0.9, 5.0, 0.5, 0.7)
+    if Base.JLOptions().code_coverage == 0
+      @test made(BeamTracking.exact_drift!, drift...) <= 6
+      @test made(BeamTracking.quadrupole_kick!, qkick...) <= 5
+      for (ms, excluding) in ((SA[1], -1), (SA[3], -1), (SA[1, 2, 3], 2), (SA[0, 2, 6], -1))
+        kn, ks = 0.3 .* ms, 0.2 .* ms
+        @test made(BeamTracking.multipole_kick!, ms, kn, ks, excluding) <= 3
+      end
+    end
+
+    # The kernels write into TPSs they made: not into those of the coordinates before (which a user
+    # or a callback may have stored) nor of the strengths, also of a lost particle
+    ms = SA[1, 2, 3]
+    kn, ks = SA[0.1 + x[7], 0.2 + x[7], 0.3 + x[7]], SA[0.3 - x[7], 0.2 - x[7], 0.1 - x[7]]
+    for px in (2e-3, 2.0)
+      v0 = [1e-3*k + x[k] for k in 1:6]
+      v0[2] += px
+      c = tcoords(copy(v0))
+      stored, values = [v0; kn; ks], coefs.([v0; kn; ks])
+      for (ker, args) in ((BeamTracking.exact_drift!, (0, 0.9, 5.0, 0.5, 0.7 + x[7])),
+                          (BeamTracking.quadrupole_kick!, (0.9, 5.0, 0.5, 0.7 + x[7])),
+                          (BeamTracking.multipole_kick!, (ms, kn, ks, -1)),
+                          (BeamTracking.multipole_kick!, (ms, kn, ks, 3)),
+                          (BeamTracking.exact_drift!, drift))
+        ker(1, c, args...)
+        append!(stored, c.v)
+        append!(values, coefs.(c.v))
+      end
+      @test (c.state[1] == STATE_ALIVE) == (px < 1)
+      @test isequal(coefs.(stored), values)
+      # (and no two coordinates in the same TPS)
+      @test allunique(objectid(t.m) for t in c.v)
+    end
+
+    # The coordinates a callback stores, and the initial ones, through a line
+    line = Beamline([Quadrupole(L=0.5, Kn1=0.3), Drift(L=1.0), Sextupole(L=0.2, Kn2=2.0, Ks1=0.1),
+                     SBend(L=1.0, g=0.01, e1=0.01, fringe_in=HardEdge()),
+                     Quadrupole(L=0.5, Kn1=-0.3, Kn2=1.0, tilt=0.1, x_offset=1e-3, n_steps=2),
+                     Solenoid(L=0.5, Ksol=0.1), Kicker(L=0.0, Kn0L=1e-4, Ks0L=1e-4), 
+                     RFCavity(L=0.5, voltage=1e6, rf_frequency=5e8), Drift(L=1.0, n_steps=3)];
+                    species_ref=Species("electron"), E_ref=1e9)
+    for spin in (false, true)
+      v0 = reshape([1e-3 + x[k] for k in 1:6], 1, 6)
+      q0 = spin ? eltype(v0)[1 0 0 0] : nothing
+      stored, values = eltype(v0)[], Vector{Float64}[]
+      function store!(i, coords, p)
+        for a in (coords.v, coords.q)
+          isnothing(a) && continue
+          append!(stored, a)
+          append!(values, coefs.(a))
+        end
+      end
+      append!(stored, v0)
+      append!(values, coefs.(v0))
+      b = Bunch(copy(v0), q0; species=line.species_ref, p_over_q_ref=line.p_over_q_ref, callbacks=(store!,))
+      track!(b, line)
+      @test length(stored) > 6*length(line.line)
+      @test isequal(coefs.(stored), values)
+    end
+  end
 end

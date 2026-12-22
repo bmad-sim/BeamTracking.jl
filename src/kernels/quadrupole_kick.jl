@@ -229,24 +229,31 @@ gamsqr_0: γ_0^2 = 1 + (βγ)_0^2 (not used: 1/γ_0^2 = tilde_m^2 β_0^2)
 tilde_m:  1 / (βγ)_0  # mc^2 / p0·c
 s: element length
 """
-@makekernel fasttpsa=true function quadrupole_kick!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, s)
+@makekernel function quadrupole_kick!(i, coords::Coords, beta_0, gamsqr_0, tilde_m, s)
   v = coords.v
 
-  P      = 1 + v[i,PZI]             # [scaled] total momentum, P/P0 = 1 + δ
-  PtSqr  = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]  # (transverse momentum)^2, P⟂^2 = (Px^2 + Py^2) / P0^2
-  Ps2    = P*P - PtSqr        
+  @FastTPSA begin
+    P      = 1 + v[i,PZI]             # [scaled] total momentum, P/P0 = 1 + δ
+    PtSqr  = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]  # (transverse momentum)^2, P⟂^2 = (Px^2 + Py^2) / P0^2
+    Ps2    = P*P - PtSqr        
+  end
   good_momenta = (cmpval(Ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
-  Ps2_1 = one(Ps2)
-  Ps = sqrt(vifelse(good_momenta, Ps2, Ps2_1)) # longitudinal momentum,   Ps   = √[(1 + δ)^2 - P⟂^2]
+  # (a = b, then @FastTPSA! a = ...: a TPS is written into that of b, see exact_drift!)
+  Ps = Ps2
+  @FastTPSA! Ps = sqrt(vifelse_one(good_momenta, Ps2)) # longitudinal momentum,   Ps   = √[(1 + δ)^2 - P⟂^2]
   alive = (coords.state[i] == STATE_ALIVE)
 
-  dxy = s * PtSqr / (P * Ps * (P + Ps))  # (common to x and y)
-  new_x = v[i,XI] + v[i,PXI] * dxy
-  new_y = v[i,YI] + v[i,PYI] * dxy
+  @FastTPSA begin
+    dxy = s * PtSqr / (P * Ps * (P + Ps))  # (common to x and y)
+    new_x = v[i,XI] + v[i,PXI] * dxy
+  end
+  new_y = dxy
+  @FastTPSA! new_y = v[i,YI] + v[i,PYI] * dxy
   # (1/γ_0^2 = tilde_m^2 β_0^2: multiplies, not a division)
-  new_z = v[i,ZI] - s * (P * (PtSqr - v[i,PZI] * (2 + v[i,PZI]) * (tilde_m*tilde_m*beta_0*beta_0))
+  new_z = P
+  @FastTPSA! new_z = v[i,ZI] - s * (P * (PtSqr - v[i,PZI] * (2 + v[i,PZI]) * (tilde_m*tilde_m*beta_0*beta_0))
                                 / ( beta_0 * sqrt(P*P + tilde_m*tilde_m) * Ps
                                     * (beta_0 * sqrt(P*P + tilde_m*tilde_m) + Ps)
                                   )
