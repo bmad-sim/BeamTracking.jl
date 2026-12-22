@@ -103,7 +103,7 @@ function _track!(
   emfieldparams = nothing
   ibsparams = nothing
   ignoreparams = nothing
-  pdict = getfield(ele, :pdict)
+  pdict = Beamlines._pdict(ele)
   while true
     # As in getproperty, a protected parameter group errors unless a child already had it
     protect = get(pdict, Beamlines.ProtectParams, nothing)
@@ -149,7 +149,7 @@ function _track!(
     end
     inherit = get(pdict, Beamlines.InheritParams, nothing)
     isnothing(inherit) && break
-    pdict = getfield((inherit::Beamlines.InheritParams).parent::LatElement, :pdict)
+    pdict = Beamlines._pdict((inherit::Beamlines.InheritParams).parent::LatElement)
   end
 
   # Parameter groups in ignore_params are replaced with nothing, exactly as if the element
