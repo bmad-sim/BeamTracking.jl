@@ -46,7 +46,7 @@ SIMD = "3.10"
 SpecialFunctions = "2.5.1"
 StaticArrays = "1"
 Statistics = "1"
-TPSAInterface = "0.4"
+TPSAInterface = "0.4.1"
 Unrolled = "0.1.5"
 julia = "1.10"
 

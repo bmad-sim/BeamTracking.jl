@@ -77,6 +77,17 @@ make_static(a::StaticArray) = SVector(a)
 make_static(a::SizedArray) = SVector(a)
 make_static(a) = a
 
+# The strengths v as Ts. If these are TPSs, a number becomes one of the TPSA of the first TPS in refs: its type
+# alone does not know that
+@inline as_strengths(::Type{T}, v, refs...) where {T} = T.(make_static(v))
+as_strengths(::Type{T}, v, refs...) where {T<:AbstractTPS} = T.(TPSAInterface.like.(make_static(v), first_tps(refs...)))
+first_tps(x::AbstractTPS, refs...) = x
+first_tps(x, refs...) = first_tps(refs...)
+function first_tps(x::AbstractArray, refs...)
+  i = findfirst(y -> y isa AbstractTPS, x)
+  return isnothing(i) ? first_tps(refs...) : x[i]
+end
+
 #---------------------------------------------------------------------------------------------------
 
 # Zero with all its derivatives, for decisions that skip work (a rotation, a coupled solution):
@@ -149,9 +160,9 @@ no loss in computing both but benefit of branchless.
       )
     end
   end
-  n = T.(make_static(bmn))
-  s = T.(make_static(bms))
-  tilt = T.(make_static(bmtilt))
+  n = as_strengths(T, bmn, bmn, bms, bmtilt, L, p_over_q_ref)
+  s = as_strengths(T, bms, bmn, bms, bmtilt, L, p_over_q_ref)
+  tilt = as_strengths(T, bmtilt, bmn, bms, bmtilt, L, p_over_q_ref)
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -240,9 +251,9 @@ end
       )
     end
   end
-  n = T.(make_static(bmn))
-  s = T.(make_static(bms))
-  tilt = T.(make_static(bmtilt))
+  n = as_strengths(T, bmn, bmn, bms, bmtilt, L, p_over_q_ref)
+  s = as_strengths(T, bms, bmn, bms, bmtilt, L, p_over_q_ref)
+  tilt = as_strengths(T, bmtilt, bmn, bms, bmtilt, L, p_over_q_ref)
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -301,9 +312,9 @@ end
       )
     end
   end
-  n = T.(make_static(emn))
-  s = T.(make_static(ems))
-  tilt = T.(make_static(emtilt))
+  n = as_strengths(T, emn, emn, ems, emtilt, L)
+  s = as_strengths(T, ems, emn, ems, emtilt, L)
+  tilt = as_strengths(T, emtilt, emn, ems, emtilt, L)
   order = getfield(em, :order)
   integrated = getfield(em, :integrated)
   np = @. n*cos(order*tilt) + s*sin(order*tilt)

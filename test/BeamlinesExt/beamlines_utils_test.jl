@@ -174,3 +174,28 @@ end
     @test b.coords.v ≈ b0.coords.v rtol=4eps()
   end
 end
+
+@testset "TPS strengths next to numbers, of any Descriptor" begin
+  # A DefExpr that is a TPS next to a number of another order, or a length that is a TPS: the numbers become TPSs of its
+  # Descriptor, not of the current one (d2, with which the TPSs cannot be combined)
+  ext = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
+  d1 = Descriptor(3, 2)
+  x = 0.1 + vars(d1)[1]
+  c = Context(k=x)
+  co(v) = [[t[i] for i in 0:GTPSA.numcoefs(t)-1] for v in v for t in v]
+  for (q, L) in ((LatElement(Kn1=DefExpr(c -> c.k), Kn2=0.1, tilt2=0.3), 0.5), (LatElement(Kn1=0.2, Ks2L=0.1), x)),
+      (f, args) in ((ext.get_strengths, (10.0, 1.0)), (ext.get_integrated_strengths, (10.0, 1.0)), (ext.get_strengths, (x, 1.0)))
+    bm = Beamlines.deval(q.BMultipoleParams, c)
+    d2 = Descriptor(2, 1)
+    r = f(bm, L, args...)
+    @test GTPSA.desc_current == d2 && all(t -> GTPSA.getdesc(t) == d1, Iterators.flatten(r))
+    GTPSA.desc_current = d1 # (the numbers were converted right with it)
+    @test isequal(co(r), co(f(bm, L, args...)))
+  end
+  for (e, L) in ((LatElement(En1=DefExpr(c -> c.k), En2=0.1, etilt2=0.3), 0.5), (LatElement(En1=0.2, Es2L=0.1), x))
+    em = Beamlines.deval(e.EMultipoleParams, c)
+    d2 = Descriptor(2, 1)
+    r = ext.get_e_strengths(em, L)
+    @test GTPSA.desc_current == d2 && all(t -> GTPSA.getdesc(t) == d1, Iterators.flatten(r))
+  end
+end
