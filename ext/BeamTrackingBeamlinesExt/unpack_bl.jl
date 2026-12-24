@@ -308,14 +308,13 @@ function universal!(
     # In the number type of bunch.p_over_q_ref, so that the particles are ramped to exactly the
     # reference momentum the Bunch stores after the element
     if preparing
-      p_over_q_ref_exit = PreParameter((b, p, dtd) -> convert(typeof(b.p_over_q_ref), p(b.t_ref + dtd)), (p_over_q_ref, dt_design))
+      p_over_q_ref_exit = PreParameter((b, p, dtd) -> convert_next_to(typeof(b.p_over_q_ref), p(b.t_ref + dtd), b.p_over_q_ref), (p_over_q_ref, dt_design))
     else
-      p_over_q_ref_exit = convert(typeof(bunch.p_over_q_ref), p_over_q_ref(bunch.t_ref + dt_design))
+      p_over_q_ref_exit = convert_next_to(typeof(bunch.p_over_q_ref), p_over_q_ref(bunch.t_ref + dt_design), bunch.p_over_q_ref)
     end
     beta_gamma_exit = R_to_beta_gamma(bunch.species, p_over_q_ref_exit)
   else
-    # Don't ramp at end of element if !ramp_update_each_particle
-    p_over_q_ref_exit = p_over_q_ref_enter
+    # Don't ramp at end of element if !ramp_update_each_particle (p_over_q_ref_exit: below)
     beta_gamma_exit = beta_gamma_enter
   end
 
@@ -378,16 +377,17 @@ function universal!(
     if p_over_q_ref isa PreParameter
       # Prepared with a time dependent reference energy: whether it changes is only known at the call,
       # so the shift is always there (reference_momentum_shift! skips a zero shift)
-      p_over_q_ref_new = PreParameter((b, p) -> convert(typeof(b.p_over_q_ref), p(b.t_ref)), (ref.p_over_q_ref,))
+      p_over_q_ref_new = PreParameter((b, p) -> convert_next_to(typeof(b.p_over_q_ref), p(b.t_ref), b.p_over_q_ref), (ref.p_over_q_ref,))
       dbeta_gamma = R_to_beta_gamma(bunch.species, p_over_q_ref_new) - bunch_beta_gamma
       kc = push(kc, make_kernel_call(BeamTracking.reference_momentum_shift!, (bunch_beta_gamma, dbeta_gamma, Val{!ramp_particle_energy_without_rf}())))
     else
-      p_over_q_ref_new = convert(typeof(bunch.p_over_q_ref), p_over_q_ref_enter)
+      p_over_q_ref_new = convert_next_to(typeof(bunch.p_over_q_ref), p_over_q_ref_enter, bunch.p_over_q_ref)
       if p_over_q_ref_new != bunch.p_over_q_ref
         dbeta_gamma = R_to_beta_gamma(bunch.species, p_over_q_ref_new) - bunch_beta_gamma
         kc = push(kc, make_kernel_call(BeamTracking.reference_momentum_shift!, (bunch_beta_gamma, dbeta_gamma, Val{!ramp_particle_energy_without_rf}())))
       end
     end
+    p_over_q_ref_exit = p_over_q_ref_new
   end
 
   # Entrance aperture (only at the element entrance) and alignment (at the slice entrance)
