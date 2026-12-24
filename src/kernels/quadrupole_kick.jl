@@ -27,7 +27,7 @@ L: element length
   px = coords.v[i,PXI]
   py = coords.v[i,PYI]
   P_s2 = rel_p*rel_p - px*px - py*py
-  good_momenta = (P_s2 > 0)
+  good_momenta = (scalar(P_s2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
 
@@ -199,7 +199,7 @@ closed forms, which do not cancel there.
         (1 + q*(o/143640)))))
   s_o = @FastGTPSA -(o/6)*(1 + q*(o/840)*(1 + q*(o/7920)*(1 + q*(o/32760)*(1 + q*(o/93024)*
         (1 + q*(o/212520))))))
-  small = (abs(q) < 16)
+  small = (abs(scalar(q)) < 16)
   all(small) && return cm1_e, cm1_o, s_e, s_o
   # (lanes with a small q take the series: the closed forms lose accuracy there)
   lam = sqrt(vifelse(small, 16*one(q), q))
@@ -235,7 +235,7 @@ s: element length
   P      = 1 + v[i,PZI]             # [scaled] total momentum, P/P0 = 1 + δ
   PtSqr  = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]  # (transverse momentum)^2, P⟂^2 = (Px^2 + Py^2) / P0^2
   Ps2    = P*P - PtSqr        
-  good_momenta = (Ps2 > 0)
+  good_momenta = (scalar(Ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   Ps2_1 = one(Ps2)
@@ -324,7 +324,7 @@ end
     py_1 = v[i,PYI]
 
     ps_1_2 = rel_p2 - px_1*px_1 - py_1*py_1
-    good_momenta = (ps_1_2 > 0)
+    good_momenta = (scalar(ps_1_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -339,7 +339,7 @@ end
     py_2 = v[i,PYI]
 
     ps_2_2 = rel_p2 - px_2*px_2 - py_2*py_2
-    good_momenta = (ps_2_2 > 0)
+    good_momenta = (scalar(ps_2_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
@@ -354,7 +354,7 @@ end
     py_3 = v[i,PYI]
 
     ps_3_2 = rel_p2 - px_3*px_3 - py_3*py_3
-    good_momenta = (ps_3_2 > 0)
+    good_momenta = (scalar(ps_3_2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

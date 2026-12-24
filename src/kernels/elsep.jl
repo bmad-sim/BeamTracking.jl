@@ -32,7 +32,7 @@ end
   tilde_m2 = tilde_m*tilde_m
   
   ps2 = rel_E*rel_E - tilde_m2 - px2 - py2
-  good_momenta = (ps2 > 0)
+  good_momenta = (scalar(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -73,21 +73,21 @@ end
     p_perp2 = py2 + ps2
     factor = tilde_m2 + p_perp2
 
-    good_momenta = (p_perp2 > 0)
+    good_momenta = (scalar(p_perp2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     p_perp = sqrt(vifelse(good_momenta, p_perp2, ps2_1))
 
     mgamma_i2 = factor + px2
-    good_momenta = (mgamma_i2 > 0)
+    good_momenta = (scalar(mgamma_i2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     mgamma_i = sqrt(vifelse(good_momenta, mgamma_i2, ps2_1))
 
     mgamma_f2 = factor + v[i,PXI]*v[i,PXI]
-    good_momenta = (mgamma_f2 > 0)
+    good_momenta = (scalar(mgamma_f2) > 0)
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

@@ -64,7 +64,7 @@ end
   py_k = v[i,PYI] - v[i,XI] * ks / 2
   pt2 = px_k*px_k + py_k*py_k
   pr2 = rel_p2 - pt2
-  good_momenta = (pr2 > 0)
+  good_momenta = (scalar(pr2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)

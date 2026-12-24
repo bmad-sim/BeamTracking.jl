@@ -209,4 +209,18 @@ end
   q_expected = [-0.8671095776608468 -0.16135398678020024 -0.405824923995721 0.23956627964481797]
   @test b0.coords.v ≈ v_expected
   @test b0.coords.q ≈ q_expected 
+
+  @testset "Second derivatives (nested Duals)" begin
+    # d2x/(dpx dpz) of a solenoid: the derivative of a derivative, against the difference of first derivatives
+    line = Beamline([Solenoid(four_potential=sol, four_potential_params=0.3, four_potential_normalized=true,
+                              L=1.2, tracking_method=Implicit(), n_steps=5)]; species_ref=sp, E_ref=E_ref)
+    function x_final(px, pz)
+      b = Bunch([1e-3 px 0 0 0 pz]; species=sp, p_over_q_ref=line.p_over_q_ref)
+      track!(b, line)
+      return b.coords.v[1, 1]
+    end
+    dx_dpx(pz) = ForwardDiff.derivative(px -> x_final(px, pz), 2e-3)
+    h = 1e-4
+    @test ForwardDiff.derivative(dx_dpx, 1e-2) ≈ (dx_dpx(1e-2 + h) - dx_dpx(1e-2 - h))/2h rtol=1e-6
+  end
 end

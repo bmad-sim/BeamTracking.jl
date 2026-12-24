@@ -15,7 +15,7 @@ end
   rel_p = 1 + v[i,PZI]
   ps_02 = rel_p*rel_p - v[i,PXI]*v[i,PXI] - v[i,PYI]*v[i,PYI]
   ps_02_0 = zero(ps_02)
-  good_momenta = (ps_02 > ps_02_0)
+  good_momenta = (scalar(ps_02) > scalar(ps_02_0))
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)

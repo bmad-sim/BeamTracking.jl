@@ -11,6 +11,14 @@
 # Fallback for type unstable:
 @inline vifelse(v::Union{Bool,SIMD.Vec{N, Bool}}, v1, v2) where {N} = ifelse(v, v1, v2)
 
+# The number that x carries without its derivatives: the value of a Dual (of a nested one too), the
+# scalar part of a TPS, and any other x itself. The conditions of the kernels compare it: Duals
+# compare their derivatives when the values are equal, so e.g. a particle exactly on an aperture
+# would be lost as a Dual but not as the number
+@inline scalar(x) = x
+@inline scalar(x::ForwardDiff.Dual) = scalar(ForwardDiff.value(x))
+@inline scalar(x::TPS) = TPSAInterface.scalar(x)
+
 
 """
     sincu(x)
@@ -23,8 +31,8 @@ function sincu(x)
   # and its derivatives (ForwardDiff) stay accurate where those of sin(x)/x cancel
   x2 = x*x
   s = 1 - x2/6*(1 - x2/20*(1 - x2/42*(1 - x2/72)))
-  all(abs(x) < one(x)/10) && return s  # (a Vec: without the vector sin)
-  return vifelse(abs(x) < one(x)/10, s, sin(x)/x)
+  all(abs(scalar(x)) < one(x)/10) && return s  # (a Vec: without the vector sin)
+  return vifelse(abs(scalar(x)) < one(x)/10, s, sin(x)/x)
 end
 
 
@@ -39,13 +47,13 @@ function one_sincu(x)
   # and Float32): at most 1.7 eps in the series, 0.9 above 2. When every |x| < 1/4 (bends,
   # particle angles) through x^12 (error below 1e-18 relative)
   x2 = x*x
-  all(abs(x) < one(x)/4) && return x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*
+  all(abs(scalar(x)) < one(x)/4) && return x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*
     (1 - x2*(one(x)/72)*(1 - x2*(one(x)/110)*(1 - x2*(one(x)/156))))))
   s = x2*(one(x)/6)*(1 - x2*(one(x)/20)*(1 - x2*(one(x)/42)*(1 - x2*(one(x)/72)*
       (1 - x2*(one(x)/110)*(1 - x2*(one(x)/156)*(1 - x2*(one(x)/210)*(1 - x2*(one(x)/272)*
       (1 - x2*(one(x)/342)*(1 - x2*(one(x)/420)*(1 - x2*(one(x)/506)*(1 - x2*(one(x)/600))))))))))))
-  all(abs(x) < 2*one(x)) && return s
-  return vifelse(abs(x) < 2*one(x), s, 1 - sin(x)/x)
+  all(abs(scalar(x)) < 2*one(x)) && return s
+  return vifelse(abs(scalar(x)) < 2*one(x), s, 1 - sin(x)/x)
 end
 # As atanc: both branches are computed, and a truncated series gives wrong high-order coefficients.
 # The scalar part of 1 - sincu(x) cancels as above: it is the one of the scalar
@@ -62,8 +70,8 @@ function sinhcu(x)
   # Taylor series through x^8 for |x| < 0.1, as in sincu
   x2 = x*x
   s = 1 + x2/6*(1 + x2/20*(1 + x2/42*(1 + x2/72)))
-  all(abs(x) < one(x)/10) && return s
-  return vifelse(abs(x) < one(x)/10, s, sinh(x)/x)
+  all(abs(scalar(x)) < one(x)/10) && return s
+  return vifelse(abs(scalar(x)) < one(x)/10, s, sinh(x)/x)
 end
 
 
@@ -76,13 +84,13 @@ function one_sinhcu(x)
   # As one_sincu, with the signs of sinh (cancels by a factor 6.7 at 1, 2.2 at 2; against BigFloat
   # at most 1.9 eps in the series, 2.6 above 2)
   x2 = x*x
-  all(abs(x) < one(x)/4) && return -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*
+  all(abs(scalar(x)) < one(x)/4) && return -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*
     (1 + x2*(one(x)/72)*(1 + x2*(one(x)/110)*(1 + x2*(one(x)/156))))))
   s = -x2*(one(x)/6)*(1 + x2*(one(x)/20)*(1 + x2*(one(x)/42)*(1 + x2*(one(x)/72)*
       (1 + x2*(one(x)/110)*(1 + x2*(one(x)/156)*(1 + x2*(one(x)/210)*(1 + x2*(one(x)/272)*
       (1 + x2*(one(x)/342)*(1 + x2*(one(x)/420)*(1 + x2*(one(x)/506)*(1 + x2*(one(x)/600))))))))))))
-  all(abs(x) < 2*one(x)) && return s
-  return vifelse(abs(x) < 2*one(x), s, 1 - sinh(x)/x)
+  all(abs(scalar(x)) < 2*one(x)) && return s
+  return vifelse(abs(scalar(x)) < 2*one(x), s, 1 - sinh(x)/x)
 end
 one_sinhcu(x::TPS) = (t = 1 - sinhcu(x); t[0] = one_sinhcu(GTPSA.scalar(x)); t)
 
@@ -97,8 +105,8 @@ function atanc(x)
   x2 = x*x
   s = 1 - x2*(one(x)/3 - x2*(one(x)/5 - x2*(one(x)/7 - x2*(one(x)/9 - x2*(one(x)/11 -
       x2*(one(x)/13 - x2*(one(x)/15)))))))
-  all(abs(x) < one(x)/20) && return s  # (a Vec: without the vector atan)
-  return vifelse(abs(x) < one(x)/20, s, atan(x)/x)
+  all(abs(scalar(x)) < one(x)/20) && return s  # (a Vec: without the vector atan)
+  return vifelse(abs(scalar(x)) < one(x)/20, s, atan(x)/x)
 end
 # Both branches above are computed, and GTPSA aborts dividing by a TPS with a zero scalar part.
 # For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with GTPSA's asin(x)/x

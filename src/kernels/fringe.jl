@@ -98,7 +98,7 @@ has_face(e::SIMD.Vec) = true
     alive = (coords.state[i] == STATE_ALIVE)
 
     ps2 = rel_p*rel_p - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     coords.state[i] = vifelse(!good_momenta & alive, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     ps2_1 = one(ps2)
@@ -111,7 +111,7 @@ has_face(e::SIMD.Vec) = true
     inv_yp_factor = inv(1 + yp_2)
 
     y_sqrt2 = 1 + sgn*K*xp*yp*inv_ps*inv_yp_factor*2*y
-    good_sqrt = (y_sqrt2 > 0)
+    good_sqrt = (scalar(y_sqrt2) > 0)
     coords.state[i] = vifelse(!good_sqrt & alive, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)
     y_sqrt2_1 = one(y_sqrt2)
@@ -184,7 +184,7 @@ end
                               fy_over_rel_p, alphax, alphay, betax)
 
       delta = 1 - alphax*alphax - alphay*betax
-      good_delta = (delta > 0)
+      good_delta = (scalar(delta) > 0)
       alive_at_start = (coords.state[i] == STATE_ALIVE)
       coords.state[i] = vifelse(!good_delta & alive_at_start, STATE_LOST, coords.state[i])
       alive = (coords.state[i] == STATE_ALIVE)
@@ -384,7 +384,7 @@ end
   rel_p2 = rel_p*rel_p
 
   pt2 = rel_p2 - py_0*py_0
-  good_momenta = (pt2 > 0)
+  good_momenta = (scalar(pt2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -392,7 +392,7 @@ end
   pt = sqrt(vifelse(good_momenta, pt2, pt2_1))
 
   ps2 = pt2 - px_0*px_0
-  good_momenta = (ps2 > 0)
+  good_momenta = (scalar(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -408,7 +408,7 @@ end
   new_dpx = dP - Kn0*v[i,XI]*sin_theta
   new_px = P - Kn0*v[i,XI]*sin_theta
   new_ps2 = pt2 - new_px*new_px
-  good_momenta = (new_ps2 > 0)
+  good_momenta = (scalar(new_ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -417,7 +417,7 @@ end
 
   xi_num = sin_theta*(2*v[i,XI]*px_0*cos_theta + (2*v[i,XI]*ps - Kn0*v[i,XI]*v[i,XI])*sin_theta)
   xi_den = new_ps + ps*cos_theta - px_0*sin_theta
-  good_xi = ((xi_den > 0) | (xi_den < 0))
+  good_xi = ((scalar(xi_den) > 0) | (scalar(xi_den) < 0))
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_xi & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -433,7 +433,7 @@ end
   # cancels). Lp/pt = angle/Kn0
   C = v[i,XI]*sin_theta*(P*(2*P - Kn0*v[i,XI]*sin_theta)*inv_xi_den + S)
   D = new_ps*S + new_px*P
-  good_D = (D > 0)
+  good_D = (scalar(D) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_D & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -489,7 +489,7 @@ end
   px = v[i,PXI] + px_ref
 
   ps2 = rel_p*rel_p - px*px - v[i,PYI]*v[i,PYI]
-  good_momenta = (ps2 > 0)
+  good_momenta = (scalar(ps2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -505,7 +505,7 @@ end
   abs_denom = abs(denom)
   denom_1 = one(denom)
   denom_0 = zero(denom)
-  good_denom = (abs_denom > denom_0)
+  good_denom = (scalar(abs_denom) > scalar(denom_0))
   coords.state[i] = vifelse(!good_denom & alive, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
   denom = vifelse(good_denom, denom, denom_1)

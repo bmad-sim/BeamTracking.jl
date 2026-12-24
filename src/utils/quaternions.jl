@@ -4,7 +4,7 @@ necessary for exponentiating a rotation vector into a quaternion.
 """
 @inline function sincos_quaternion(x)
   # (the series of sincos_quaternion_pm; the compiler drops its parts for -x)
-  all(abs(x) < 1) || return _sincos_quaternion(x)
+  all(abs(scalar(x)) < 1) || return _sincos_quaternion(x)
   s, c = sincos_quaternion_pm(x)
   return s, c
 end
@@ -21,7 +21,7 @@ upright quadrupole): their series share the even and odd parts of their tails.
   # precision, below): only multiplies and adds, instead of sqrt, sin, cos, sinh and cosh per
   # particle, which do not vectorize. The test is one compare (and one reduction for a SIMD
   # vector)
-  if all(abs(x) < 1)
+  if all(abs(scalar(x)) < 1)
     # s(x) = 1 + x*(-1/3! + x*R(x)) with R(x) = 1/5! - x/7! + ... - x^7/19! = R_e(x²) - x*R_o(x²),
     # so R(-x) = R_e + x*R_o; c(x) the same with even factorials. The last two Horner steps are
     # per sign (they set the accuracy: within 0.81 ulp with FMAs, 1.09 without; Float32 every
@@ -65,11 +65,11 @@ end
   return quote
     abs_x = abs(x)
     sq = sqrt(abs_x)
-    s = vifelse(x > 0, sin(sq), sinh(sq))
-    c = vifelse(x > 0, cos(sq), cosh(sq))
+    s = vifelse(scalar(x) > 0, sin(sq), sinh(sq))
+    c = vifelse(scalar(x) > 0, cos(sq), cosh(sq))
     s = s/sq
-    s_out = vifelse(abs_x > $threshold, s, 1 - x/6)
-    c_out = vifelse(abs_x > $threshold, c, 1 - x/2)
+    s_out = vifelse(scalar(abs_x) > $threshold, s, 1 - x/6)
+    c_out = vifelse(scalar(abs_x) > $threshold, c, 1 - x/2)
     return s_out, c_out
   end
 end
