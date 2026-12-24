@@ -174,7 +174,7 @@ using Random
   # TPS coordinates are tracked serially, also with several chunks (GTPSA before v2 is not
   # thread-safe: in chunks on 4 threads the process aborted)
   dt = Descriptor(6, 2)
-  mkt = () -> (Z = @vars(dt);
+  mkt = () -> (Z = vars(Val(dt));
                 Bunch([Z[j] + 1e-4*i for i in 1:6, j in 1:6]; p_over_q_ref=R, species=e))
   b1 = mkt(); b2 = mkt()
   ct = btbl.prepare(b1, bl; notify=false)

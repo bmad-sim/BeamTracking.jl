@@ -6,7 +6,7 @@
 @inline function track_alignment_straight_at_s!(i, coords::Coords, x_off, y_off, z_off,
                                   x_rot, y_rot, tilt, ele_orient, L, s, ::Val{in}) where {in}
   # Signed longitudinal distance from the element center (rotation center) to the s-face.
-  L2 = @FastGTPSA (L/2 - s) * ele_orient
+  L2 = @FastTPSA (L/2 - s) * ele_orient
 
   if in
     q = inv_rot_quaternion(x_rot, y_rot, tilt)
@@ -36,7 +36,7 @@ end
 # for in=true, its inverse for in=false (the rotation of the spin)
 
 @inline function track_roll!(i, coords::Coords, c, s, q, ::Val{in}) where {in}
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
     alive = (coords.state[i] == STATE_ALIVE)
     sr = in ? s : -s

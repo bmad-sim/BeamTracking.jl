@@ -38,7 +38,7 @@ function test_matrix(
   printit = false
 )
   # Initialize bunch without spin
-  v = transpose(@vars(D1))
+  v = transpose(vars(Val(D1)))
   state = similar(v, UInt8, 1)
   state .= STATE_ALIVE
   coords = Coords(state, v, nothing, nothing, ())
@@ -110,7 +110,7 @@ function test_map(
   v_expected = read_map(bmad_map_file)
 
   # Initialize bunch without spin
-  v = transpose(@vars(D10))
+  v = transpose(vars(Val(D10)))
   q = TPS64{D10}[1 0 0 0]
   state = similar(v, UInt8, 1)
   state .= STATE_ALIVE

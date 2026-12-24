@@ -25,7 +25,7 @@ properties, though I've not seen a proof of that claim.
    For example, if ms[j] = 3, then knl[j] denotes the normal integrated sextupole strength scaled by Bρo.
    Moreover, and this is essential, the multipole coefficients must appear in ascending order.
 """
-@makekernel fastgtpsa=true function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
+@makekernel fasttpsa=true function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
   bx, by = normalized_field(ms, knl, ksl, v[i,XI], v[i,YI], excluding)

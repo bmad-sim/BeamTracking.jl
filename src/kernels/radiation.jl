@@ -2,7 +2,7 @@
 Converts the transverse momenta from canonical momenta (px, py) to s derivatives
 (x', y').
 """
-@makekernel fastgtpsa=true function canonical_to_prime!(i, coords::Coords, g, ax, ay)
+@makekernel fasttpsa=true function canonical_to_prime!(i, coords::Coords, g, ax, ay)
   v = coords.v
 
   rel_p = 1 + v[i,PZI]
@@ -32,7 +32,7 @@ end
 Converts the transverse momenta from s derivatives (x', y') to canonical momenta
 (px, py).
 """
-@makekernel fastgtpsa=true function prime_to_canonical!(i, coords::Coords, g, ax, ay)
+@makekernel fasttpsa=true function prime_to_canonical!(i, coords::Coords, g, ax, ay)
   v = coords.v
 
   h = 1 + g*v[i,XI]
@@ -67,7 +67,7 @@ the cross product of beta and b_vec.
     coeff = 1/C_LIGHT
   end
   return quote
-    @inbounds begin @FastGTPSA begin
+    @inbounds begin @FastTPSA begin
       e_dot_beta = e_vec[1]*beta[1] + e_vec[2]*beta[2] + e_vec[3]*beta[3]
       e_perp_x = e_vec[1] - e_dot_beta*beta[1]
       e_perp_y = e_vec[2] - e_dot_beta*beta[2]
@@ -108,7 +108,7 @@ is in the horizontal plane.
     K_def = :(K = -pl * $coeff * (q*q)/(mc2*mc2*mc2*mc2) * (E_ref*E_ref*E_ref) * field_2 * L)
   end
   return quote
-    @inbounds begin @FastGTPSA begin
+    @inbounds begin @FastTPSA begin
       v = coords.v
       canonical_to_prime!(i, coords, g, ax, ay)
 
@@ -144,7 +144,7 @@ Gives radiation damping kick in a multipole. It is assumed that
 the coordinate system has already been rotated such that the curvature
 is in the horizontal plane.
 """
-@makekernel fastgtpsa=true function deterministic_radiation_multipole!(i, coords::Coords, q, mc2, E_ref, g, mm, kn, ks, L) 
+@makekernel fasttpsa=true function deterministic_radiation_multipole!(i, coords::Coords, q, mc2, E_ref, g, mm, kn, ks, L) 
   v = coords.v
 
   # Vector potential is (ax, ay, does-not-matter)
@@ -260,7 +260,7 @@ end
 """
 Gives radiation diffusion kick in a multipole.
 """
-@makekernel fastgtpsa=true function stochastic_radiation!(i, coords::Coords, s, backend, q, mc2, E_ref, g, w, w_inv, mm, kn, ks, L) 
+@makekernel fasttpsa=true function stochastic_radiation!(i, coords::Coords, s, backend, q, mc2, E_ref, g, w, w_inv, mm, kn, ks, L) 
   v = coords.v
 
   if !isnothing(w)

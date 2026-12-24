@@ -27,7 +27,7 @@ end
     v = coords.v
     alive = (coords.state[i] == STATE_ALIVE)
     rel_p = 1 + v[i,PZI]
-    beta = @FastGTPSA rel_p / sqrt(rel_p*rel_p + tilde_m*tilde_m)
+    beta = @FastTPSA rel_p / sqrt(rel_p*rel_p + tilde_m*tilde_m)
     v[i,ZI] = vifelse(alive, muladd(beta, c_dt, v[i,ZI]), v[i,ZI])
   end
 end

@@ -100,7 +100,7 @@ end
   @test b0.coords.q ≈ q_expected 
 
   # TPSA
-  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1))), TPS64{D1}[1 0 0 0])
+  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1)))), TPS64{D1}[1 0 0 0])
   args = (implicit_integrator!, params, nothing, 1.2/60, 60, Val{false}(), 1.2)
   order_eight_integrator!(1, b0.coords, args...)
   @test scalar.(b0.coords.v) ≈ v_expected
@@ -153,7 +153,7 @@ end
 
   # TPSA with one parameter
   a0 = 1.0 + (@params D1_1)[1]
-  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1_1))), TPS64{D1_1}[1 0 0 0])
+  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1_1)))), TPS64{D1_1}[1 0 0 0])
   params = (radiation_params, beta_0, tilde_m, a, 0.0, w_id, w_id, crazy, (a0, 1.0), p_over_q_ref, Val{true}(), Val{false}(), 0)
   order_eight_integrator!(1, b0.coords, implicit_integrator!, params, nothing, 1.2/60, 60, Val{false}(), 1.2)
   @test scalar.(b0.coords.v) ≈ v_expected
@@ -174,7 +174,7 @@ end
   # TPSA with two parameters
   a0 = 1.0 + (@params D1_2)[1]
   c0 = 1.0 + (@params D1_2)[2]
-  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1_2))), TPS64{D1_2}[1 0 0 0])
+  b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1_2)))), TPS64{D1_2}[1 0 0 0])
   params = (radiation_params, beta_0, tilde_m, a, 0.0, w_id, w_id, crazy, (a0, c0), p_over_q_ref, Val{true}(), Val{false}(), 0)
   order_eight_integrator!(1, b0.coords, implicit_integrator!, params, nothing, 1.2/60, 60, Val{false}(), 1.2)
   @test scalar.(b0.coords.v) ≈ v_expected

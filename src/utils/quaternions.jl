@@ -75,8 +75,8 @@ end
 end
 
 # New GTPSA-native sincosq:
-sincos_quaternion(x::TPS) = sincosq(x)
-sincos_quaternion_pm(x::TPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
+sincos_quaternion(x::AbstractTPS) = sincosq(x)
+sincos_quaternion_pm(x::AbstractTPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
 
 #= OLD FUNCTION:
 """
@@ -94,8 +94,8 @@ function sincos_quaternion(x::TPS{T}) where {T}
   result_sin = one(x)
   result_cos = one(x)
   #sq = one(x)
-  # Using FastGTPSA! for the following makes other kernels run out of temps
-  @FastGTPSA begin
+  # Using FastTPSA! for the following makes other kernels run out of temps
+  @FastTPSA begin
     if x < ε
       while !conv && N < N_max
         y = -y*x/((2*N)*(2*N - 1))
@@ -125,7 +125,7 @@ This function computes exp(-i/2 v⋅σ) as a quaternion, where σ is the
 vector of Pauli matrices. If compute is false, it returns the identity quaternion.
 """
 function expq(v, compute)
-  n2 = @FastGTPSA (v[1]*v[1] + v[2]*v[2] + v[3]*v[3])/4
+  n2 = @FastTPSA (v[1]*v[1] + v[2]*v[2] + v[3]*v[3])/4
   n2_0 = zero(n2)
   s, c = sincos_quaternion(vifelse(compute, n2, n2_0))
   s = vifelse(compute, s, n2_0)
@@ -169,7 +169,7 @@ the quaternions are particle (spin) coordinates and is needed with SIMD-parallel
 function quat_mul(q1, q2)
   a1, b1, c1, d1 = q1[Q0], q1[QX], q1[QY], q1[QZ]
   a2, b2, c2, d2 = q2[Q0], q2[QX], q2[QY], q2[QZ]
-  @FastGTPSA begin
+  @FastTPSA begin
     a3 = a1*a2 - b1*b2 - c1*c2 - d1*d2
     b3 = a1*b2 + b1*a2 + c1*d2 - d1*c2
     c3 = a1*c2 - b1*d2 + c1*a2 + d1*b2

@@ -3,7 +3,7 @@
   include("lattices/esr.jl")
 
   @testset "Yoshida" begin
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=ring.p_over_q_ref)
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=ring.p_over_q_ref)
     track!(b0, ring)
     M_ESR = [0.8763088913632153E+00  0.2842332738570844E+00 -0.9233408564026070E-06 -0.1104742929395010E-06  0.1231581327803036E-08 -0.8939291467979220E-07 
             -0.8165279324836996E+00  0.8763069736287663E+00 -0.1898521122770908E-05 -0.1113630178379456E-06 -0.2820752660094096E-08 -0.1395543922780640E-06
@@ -13,7 +13,7 @@
              0.6685543985517410E-08 -0.3425164613573595E-08  0.2907237074330440E-14  0.1826161170763475E-15  0.4150093714505364E-01  0.9677530013155135E+00]
 
     @test GTPSA.jacobian(b0.coords.v) ≈ M_ESR
-    b0 = Bunch(collect(transpose(@vars(D1))), p_over_q_ref=ring.p_over_q_ref)
+    b0 = Bunch(collect(transpose(vars(Val(D1)))), p_over_q_ref=ring.p_over_q_ref)
     track!(b0, ring, rf_on=false)
     @test GTPSA.jacobian(b0.coords.v)[6,:] == [0, 0, 0, 0, 0, 1]
 
@@ -23,7 +23,7 @@
 
     # Thin straight pure dipole:
     ele = LatElement(L=0.0, Kn0L=0.1, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -35,7 +35,7 @@
 
     # Thin straight dipole:
     ele = LatElement(L=0.0, Kn0L=0.1, Kn5L=1000.0, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -47,7 +47,7 @@
 
     # Thin pure quadrupole:
     ele = LatElement(L=0.0, Kn1L=1.0, tilt1=pi, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -59,7 +59,7 @@
 
     # Thin quadrupole:
     ele = LatElement(L=0.0, Kn1L=1.0, tilt1=pi, Kn5L=100.0, tilt5=-0.1*pi, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -71,7 +71,7 @@
 
     # Thin pure multipole:
     ele = LatElement(L=0.0, Kn3L=10.0, tilt3=0.5*pi, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -83,7 +83,7 @@
 
     # Thin multipole:
     ele = LatElement(L=0.0, Kn2L=1.0, tilt2=0.3*pi, Kn6L=100.0, tilt6=0.15*pi, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -95,7 +95,7 @@
 
     # Drift: 
     ele = LatElement(L=1.0, tracking_method=DriftKick(order=2))   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -108,7 +108,7 @@
 
     # Drift another way: 
     ele = LatElement(L=1.0, Kn0=0.0, Kn1=0.0, tracking_method=MatrixKick(order=2))   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -121,7 +121,7 @@
 
     # Drift yet another way: 
     ele = LatElement(L=1.0, Kn2=0.0, Kn1=0.0, tracking_method=MatrixKick(order=2), fringe_at=Fringe.NoEnd)   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -134,7 +134,7 @@
 
     # Drift yet yet another way: 
     ele = LatElement(L=1.0, Kn1=0.0, tracking_method=MatrixKick(order=2))   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -147,7 +147,7 @@
 
     # Curved drift: 
     ele = LatElement(L=2.0, g_ref=0.1, tracking_method=BendKick(order=2))   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -159,7 +159,7 @@
 
     # Rotated and curved drift: 
     ele = LatElement(L=2.0, g_ref=0.1, tilt_ref=-pi/3, tracking_method=BendKick(order=2))   
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -181,7 +181,7 @@
 
     # Pure solenoid:
     ele = LatElement(L=1.0, Ksol=2.0, tracking_method=SolenoidKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -197,7 +197,7 @@
 
     # Solenoid with quadrupole:
     ele = LatElement(L=2.0, Ksol=0.1, Kn1=0.1, tracking_method=SolenoidKick(order=6), n_steps=4, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D10)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -219,7 +219,7 @@
 
     # Straight pure dipole (DK):
     ele = LatElement(L=2.0, Kn0=0.1, tilt0=pi/3, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -231,7 +231,7 @@
 
     # Straight pure dipole (BK):
     ele = LatElement(L=2.0, Kn0=0.1, tracking_method=BendKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -243,7 +243,7 @@
 
     # Straight dipole with quadrupole (DK):
     ele = LatElement(L=2.0, Kn0=0.1, Kn1=0.03, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -255,7 +255,7 @@
 
     # Straight dipole with quadrupole (BK):
     ele = LatElement(L=2.0, Kn0=0.1, Kn1=0.1, tracking_method=BendKick(order=6), n_steps=4, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D10)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -292,7 +292,7 @@
 
     # Straight dipole with quadrupole (MK):
     ele = LatElement(L=2.0, Kn0=0.1, Kn1=0.1, tracking_method=DriftKick(order=6), n_steps=10, fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -304,7 +304,7 @@
 
     # Pure quadrupole (MK):
     ele = LatElement(L=2.0, Kn1=0.1, tracking_method=MatrixKick(order=6), n_steps=2, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1))))
     q = TPS64{D1}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -338,7 +338,7 @@
 
     # Skew quadrupole (MK):
     ele = LatElement(L=2.0, Kn1=0.1, tilt1=pi/4, tracking_method=MatrixKick(order=6), n_steps=2, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1))))
     q = TPS64{D1}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -360,7 +360,7 @@
 
     # Skew quadrupole another way (MK):
     ele = LatElement(L=2.0, Ks1=-0.1, tracking_method=MatrixKick(order=6), n_steps=2, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1))))
     q = TPS64{D1}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -382,7 +382,7 @@
 
     # Pure quadrupole (DK):
     ele = LatElement(L=2.0, Kn1=0.1, tilt1=0.1*pi, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -394,7 +394,7 @@
 
     # Quadrupole with octupole (MK):
     ele = LatElement(L=2.0, Kn1=0.1, Kn3=100.0, tracking_method=MatrixKick(order=6), n_steps=10, fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1))))
     q = TPS64{D1}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -428,7 +428,7 @@
 
     # Quadrupole with octupole (DK):
     ele = LatElement(L=2.0, Kn1=0.1, Kn3=100.0, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -440,7 +440,7 @@
 
     # Pure sextupole:
     ele = LatElement(L=2.0, Kn2=10.0, tilt2=0.2*pi, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -452,7 +452,7 @@
 
     # DK multiple steps:
     ele = LatElement(L=2.0, Kn2=10.0, tracking_method=DriftKick(order=4, opt_scheme=false), n_steps=2, fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -464,7 +464,7 @@
 
     # Sextupole with decapole:
     ele = LatElement(L=2.0, Kn2=10.0, Kn4=100.0, tracking_method=DriftKick(order=2), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -476,7 +476,7 @@
 
     # Order 4:
     ele = LatElement(L=2.0, Kn2=10.0, Kn4=100.0, tracking_method=DriftKick(order=4, opt_scheme=false), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -488,7 +488,7 @@
 
     # Order 6:
     ele = LatElement(L=2.0, Kn2=10.0, Kn4=100.0, tracking_method=DriftKick(order=6, opt_scheme=false), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -500,7 +500,7 @@
 
     # Order 8:
     ele = LatElement(L=2.0, Kn2=10.0, Kn4=100.0, tracking_method=DriftKick(order=8, opt_scheme=false), fringe_at=Fringe.NoEnd)
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -512,7 +512,7 @@
 
     # Patch:
     ele = LatElement(dt=1e-9, dx=2.0, dy=3.0, dz=4.0, dx_rot=-5.0, dy_rot=6.0, dz_rot=7.0, L=-1.9458360380198412, tracking_method=Exact())
-    v = collect(transpose(@vars(D10)))
+    v = collect(transpose(vars(Val(D10))))
     q = TPS64{D10}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))
@@ -856,7 +856,7 @@
 
     # Straight electric dipole
     ele = LatElement(En0=-1e6, L=1.0, tracking_method=Exact(), fringe_at=Fringe.NoEnd)
-    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(@vars(D1)))
+    v = [0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1))))
     q = TPS64{D1}[1 0 0 0]
     b0 = Bunch(v, q, p_over_q_ref=p_over_q_ref, species=Species("electron"))
     bl = Beamline([ele], p_over_q_ref=p_over_q_ref, species_ref=Species("electron"))

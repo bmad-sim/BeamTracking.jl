@@ -12,7 +12,7 @@
 # s0 is the s of the entrance of the integration within the element (nonzero for a slice of an 
 # element), so that the potential is evaluated at s (and t) from the element entrance
 function implicit_integrator!(i, coords::Coords, s, radiation_params, beta_0, tilde_m, a, g, w, w_inv, potential_and_jac::U, potential_params, p_over_q_ref, normalized, implicit_use_newton, s0, L) where {U}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     s = s + L / 2 + s0
 
     if !isnothing(w)
@@ -688,7 +688,7 @@ Returns normalized transverse vector potential and electromagnetic fields for
 implicit integrators.
 """
 function implicit_fields(x, y, s, t, g, potential_and_jac::U, potential_params, p_over_q_ref, ::Val{normalized}) where {U, normalized}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     h = 1 + g*x
     potential, derivatives = potential_and_jac(x, y, s, t, potential_params)
     phi, ax, ay, _ = potential
@@ -727,7 +727,7 @@ end
 Rotates spins and applies radiation damping kicks for implicit integrators.
 """
 function deterministic_radiation_and_spin_implicit!(i, coords, s, radiation_params, a, g, beta_0, tilde_m, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ::Val{rad_first}, L) where {U, rad_first}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -789,7 +789,7 @@ end
 
 
 function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potential_and_jac, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{in}) where {normalized,in}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (cur_s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -814,7 +814,7 @@ end
 # of a Dual. So the value of a nested Dual is the Dual in it, with which the derivatives are computed
 # (with scalar, which takes off all levels, the second derivatives would be 0)
 value(x) = ForwardDiff.value(x)
-value(x::TPS) = scalar(x)
+value(x::AbstractTPS) = scalar(x)
 
 
 my_eps(::SIMD.Vec{N,T}) where {N,T} = eps(T)

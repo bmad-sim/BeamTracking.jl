@@ -70,7 +70,7 @@ transform (before inversion).
 - `q`     Quaternion rotation.
 """
 @inline function coord_alignment_bend_at_s(mid_r, q_mis, q_roll, st, ct, g_ref, L, s)
-  @FastGTPSA begin
+  @FastTPSA begin
     ds  = L/2 - s
     ang = ds * g_ref
     rx  = -ds * ang * one_cos_norm(ang)

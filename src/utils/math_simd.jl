@@ -17,7 +17,7 @@
 # aperture would be lost as a Dual but not as the number
 @inline scalar(x) = x
 @inline scalar(x::ForwardDiff.Dual) = scalar(ForwardDiff.value(x))
-@inline scalar(x::TPS) = TPSAInterface.scalar(x)
+@inline scalar(x::AbstractTPS) = TPSAInterface.scalar(x)
 
 
 """
@@ -57,7 +57,7 @@ function one_sincu(x)
 end
 # As atanc: both branches are computed, and a truncated series gives wrong high-order coefficients.
 # The scalar part of 1 - sincu(x) cancels as above: it is the one of the scalar
-one_sincu(x::TPS) = (t = 1 - sincu(x); t[0] = one_sincu(GTPSA.scalar(x)); t)
+one_sincu(x::AbstractTPS) = (t = 1 - sincu(x); t[0] = one_sincu(GTPSA.scalar(x)); t)
 
 
 """
@@ -92,7 +92,7 @@ function one_sinhcu(x)
   all(abs(x) < 2*one(x)) && return s
   return vifelse(abs(x) < 2*one(x), s, 1 - sinh(x)/x)
 end
-one_sinhcu(x::TPS) = (t = 1 - sinhcu(x); t[0] = one_sinhcu(GTPSA.scalar(x)); t)
+one_sinhcu(x::AbstractTPS) = (t = 1 - sinhcu(x); t[0] = one_sinhcu(GTPSA.scalar(x)); t)
 
 
 """
@@ -110,7 +110,7 @@ function atanc(x)
 end
 # Both branches above are computed, and GTPSA aborts dividing by a TPS with a zero scalar part.
 # For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with GTPSA's asin(x)/x
-atanc(x::TPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
+atanc(x::AbstractTPS) = (r = sqrt(1 + x*x); GTPSA.asincu(x/r)/r)
 
 
 # (Vecs of Float32, Float64: VecMath's atan(y, x))
@@ -170,7 +170,7 @@ function log1p_s(x::SeriesTypes)
   return 2*s*(1 + s2*(one(x)/3 + s2*(one(x)/5 + s2*(one(x)/7 + s2*(one(x)/9 +
          s2*(one(x)/11))))))
 end
-log1p_s(x::TPS) = (t = log(1 + x); t[0] = log1p(GTPSA.scalar(x)); t)
+log1p_s(x::AbstractTPS) = (t = log(1 + x); t[0] = log1p(GTPSA.scalar(x)); t)
 
 
 """
