@@ -308,18 +308,18 @@ function universal!(
     # In the number type of bunch.p_over_q_ref, so that the particles are ramped to exactly the
     # reference momentum the Bunch stores after the element
     if preparing
-      p_over_q_ref_exit = PreParameter((b, p, dtd) -> convert(typeof(b.p_over_q_ref), next_to(p(b.t_ref + dtd), b.p_over_q_ref)), (p_over_q_ref, dt_design))
+      p_over_q_ref_exit = PreParameter((b, p, dtd) -> as_bunch_ref(b, p(b.t_ref + dtd)), (p_over_q_ref, dt_design))
     else
-      p_over_q_ref_exit = convert(typeof(bunch.p_over_q_ref), next_to(p_over_q_ref(bunch.t_ref + dt_design), bunch.p_over_q_ref))
+      p_over_q_ref_exit = as_bunch_ref(bunch, p_over_q_ref(bunch.t_ref + dt_design))
     end
     beta_gamma_exit = R_to_beta_gamma(bunch.species, p_over_q_ref_exit)
   else
     # Don't ramp at end of element if !ramp_update_each_particle: the Bunch gets p_over_q_ref_enter, in
     # its own number type
     if p_over_q_ref_enter isa PreParameter
-      p_over_q_ref_exit = PreParameter((b, p) -> convert(typeof(b.p_over_q_ref), next_to(p(b.t_ref), b.p_over_q_ref)), (p_over_q_ref,))
+      p_over_q_ref_exit = PreParameter((b, p) -> as_bunch_ref(b, p(b.t_ref)), (p_over_q_ref,))
     else
-      p_over_q_ref_exit = convert(typeof(bunch.p_over_q_ref), next_to(p_over_q_ref_enter, bunch.p_over_q_ref))
+      p_over_q_ref_exit = as_bunch_ref(bunch, p_over_q_ref_enter)
     end
     beta_gamma_exit = beta_gamma_enter
   end
