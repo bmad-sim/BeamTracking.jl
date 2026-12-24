@@ -419,8 +419,7 @@ end
         _generic_kernel!(i, coords, kc)
       end
     else
-      # (TPS serially: only isbits coordinates are threaded)
-      if use_cpu_multithreading && isbitstype(eltype(V))
+      if use_cpu_multithreading
         Threads.@threads for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(i, coords, kc)

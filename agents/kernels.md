@@ -603,12 +603,11 @@ Forms (file: function; why; how a change shows):
     the chunk's rows are current: `before_turn` must use the state of the chunk's Bunch. Chunks
     of 128 B in every per-particle array (128 particles) were measured and not kept (below).
   - `Threads.@threads :dynamic` over the chunks (it can be nested in another threaded region,
-    `:static` cannot). TPS coordinates are tracked serially, neither in chunks nor per launch
-    (`launch!` threads only isbits coordinates): GTPSA before v2 is not thread-safe (TPS in chunks
-    on 4 threads aborted the process, in `mad_tpsa_impl.h`; so did plain `track!` with
-    `use_cpu_multithreading`). The isbits guard in `launch!` is a compile-time constant: the 96
-    `launch!`/`run!` instances compiled by ESR tracking (Float64, Float32) have the same
-    instruction mix with and without it (lts; 1.13 up to one `orr` of an address, noise).
+    `:static` cannot). TPS coordinates are threaded as numbers are, in chunks and per launch
+    (GTPSA 2 is thread-safe; with GTPSA 1 they were tracked serially): bitwise as serial, static and
+    dynamic Descriptors, with spin and a TPS knob in the strengths (8 threads; 200 particles of
+    order 3 with 6 variables and a knob: 3.5-4x faster on 1.10, 5-6x on 1.13; Apple M4, other jobs
+    running).
   - IBS is the only dependence between particles across chains (statistics of the whole Bunch):
     with an IBS chain (`PreKernelChain.ibs`, set by its inner constructor; a chain built at the
     call is assumed to have one) and several chunks each launch is threaded instead, as before.
@@ -620,14 +619,12 @@ Forms (file: function; why; how a change shows):
   - Tests (`beamlines_prepared_test.jl`): 45, 301 and 1001 particles in three chunks through
     `n_chunks = 3` (so also with one thread on CI; the last chunk of 45 and 301 Float64, 301 and
     1001 Float32, has SIMD lanes, half-width lanes and a single particle): static, ramps,
-    `ramp_update_each_particle`, spin (`q` bitwise), Float32 (also with spin), muons, IBS, TPS
-    (serial), the chunk ranges and `before_turn` calls, particles lost at the aperture in every
+    `ramp_update_each_particle`, spin (`q` bitwise), Float32 (also with spin), muons, IBS, TPS,
+    the chunk ranges and `before_turn` calls, particles lost at the aperture in every
     chunk (state, and the losses `before_turn` sees per chunk and turn); negative controls: chunks
     of one shared Bunch differ; chunks of 128 particles fail 10 range checks (all but Float32 301,
-    whose chunks are the same); TPS forced into chunks aborts on 4 threads; without the copy back
-    of the state 1 check fails, without the copy in 29 (the shared state before passes). The
-    test of `launch!`'s isbits guard (TPS through a Beamline with threads) only fails with two or
-    more threads, not on CI's single thread.
+    whose chunks are the same); without the copy back of the state 1 check fails, without the copy in
+    29 (the shared state before passes). CI has a single thread: run them with several threads too.
   - Measured with a prototype of the same design (ESR Float64, Apple M4, ms per turn, best of 4,
     10, 14 threads; serial / threads per launch / chunks of 16 rows): 100 particles
     7.41 / 28.5 / 2.85, 1000 68.9 / 61.4 / 9.3, 10^4 699 / 147 / 73, 10^5 7161 / 989 / 776.

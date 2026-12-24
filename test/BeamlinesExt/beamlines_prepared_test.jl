@@ -171,8 +171,7 @@ using Random
   track!(b2, cbl; n_turns=2, use_cpu_multithreading=true, n_chunks=1,
          before_turn=(b, t, r) -> @test(r == 1:301 && b === b2))
   @test b1.coords.v == b2.coords.v && b1.t_ref == b2.t_ref
-  # TPS coordinates are tracked serially, also with several chunks (GTPSA before v2 is not
-  # thread-safe: in chunks on 4 threads the process aborted)
+  # TPS coordinates, in chunks
   dt = Descriptor(6, 2)
   mkt = () -> (Z = vars(Val(dt));
                 Bunch([Z[j] + 1e-4*i for i in 1:6, j in 1:6]; p_over_q_ref=R, species=e))
@@ -180,7 +179,7 @@ using Random
   ct = btbl.prepare(b1, bl; notify=false)
   track!(b1, ct; n_turns=2)
   track!(b2, ct; n_turns=2, use_cpu_multithreading=true, n_chunks=3,
-         before_turn=(b, t, r) -> @test(r == 1:6 && b === b2))
+         before_turn=(b, t, r) -> @test(r in (1:2, 3:4, 5:6) && b !== b2))
   coefs = b -> [[t[k] for k in 0:GTPSA.numcoefs(t)-1] for t in b.coords.v]
   @test isequal(coefs(b1), coefs(b2))
   @test b1.t_ref == b2.t_ref && b1.coords.state == b2.coords.state
