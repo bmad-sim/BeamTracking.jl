@@ -213,8 +213,7 @@ end
 # has its own, copied back at the end, in which only its rows (particles) are current (before_turn
 # must read and write the state of b, not of bunch). A single chunk is tracked serially. With IBS
 # (the statistics of the whole Bunch before each kick) and several chunks each launch is threaded
-# instead. TPS coordinates are tracked serially (only isbits coordinates are chunked): GTPSA before
-# v2 is not thread-safe
+# instead. TPS coordinates are tracked serially (only isbits coordinates are chunked)
 function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1,
                 before_turn=nothing, n_chunks::Integer=Threads.nthreads(), kwargs...)
   n_chunks >= 1 || throw(ArgumentError("n_chunks must be at least 1"))

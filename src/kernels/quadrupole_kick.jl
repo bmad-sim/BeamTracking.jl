@@ -176,7 +176,7 @@ end
 # and a number for a TPS (whose products with numbers are cheaper than with constant TPS, and the
 # same bitwise)
 series_one(x) = one(x)
-series_one(x::AbstractTPS) = one(GTPSA.numtype(x))
+series_one(x::AbstractTPS) = one(TPSAInterface.numtype(x))
 
 """
     quadrupole_functions(q) -> (cm1_e, cm1_o, s_e, s_o)

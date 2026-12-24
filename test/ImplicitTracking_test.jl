@@ -152,7 +152,7 @@ end
   test_matrix(M, KernelCall(order_eight_integrator!, args); type_stable=true, no_scalar_allocs=true)
 
   # TPSA with one parameter
-  a0 = 1.0 + (@params D1_1)[1]
+  a0 = 1.0 + prms(Val(D1_1))[1]
   b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1_1)))), TPS64{D1_1}[1 0 0 0])
   params = (radiation_params, beta_0, tilde_m, a, 0.0, w_id, w_id, crazy, (a0, 1.0), p_over_q_ref, Val{true}(), Val{false}(), 0)
   order_eight_integrator!(1, b0.coords, implicit_integrator!, params, nothing, 1.2/60, 60, Val{false}(), 1.2)
@@ -168,12 +168,12 @@ end
        -0.3421475312171915   1.7511043071864707 -0.08354111705747419 -1.0771678773979212 -2.8648877574033663e-9 0.41013226757794063 1.2892905015542115; 
         11.597026589966077   9.644617287278072  -1.2422798341661323  -10.309730791491138  1.4248220656589593e-8 2.0405722532749664  11.406794337190332; 
         4.923632757147277    1.8679360966994514 -0.22461843686744848 -1.1134931787038658  1.3163440144406119e-8 0.12615898461801006 1.5378576321517365]
-  @test GTPSA.jacobian(b0.coords.v, include_params=true) ≈ M
-  @test GTPSA.jacobian(b0.coords.q, include_params=true) ≈ Q (rtol = 3e-8)
+  @test GTPSA.jacobian(b0.coords.v, include_prms=true) ≈ M
+  @test GTPSA.jacobian(b0.coords.q, include_prms=true) ≈ Q (rtol = 3e-8)
 
   # TPSA with two parameters
-  a0 = 1.0 + (@params D1_2)[1]
-  c0 = 1.0 + (@params D1_2)[2]
+  a0 = 1.0 + prms(Val(D1_2))[1]
+  c0 = 1.0 + prms(Val(D1_2))[2]
   b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06] .+ collect(transpose(vars(Val(D1_2)))), TPS64{D1_2}[1 0 0 0])
   params = (radiation_params, beta_0, tilde_m, a, 0.0, w_id, w_id, crazy, (a0, c0), p_over_q_ref, Val{true}(), Val{false}(), 0)
   order_eight_integrator!(1, b0.coords, implicit_integrator!, params, nothing, 1.2/60, 60, Val{false}(), 1.2)
@@ -189,8 +189,8 @@ end
        -0.34214754507748046 1.751104315348463  -0.08354111910494988 -1.0771678911737181 -2.864887853554742e-9   0.41013226812915626 1.2892905128065009 -1.1056102995505371e-9; 
         11.597026640077837  9.644617354640323  -1.2422798369951702  -10.30973082488686   1.4248220727836011e-8  2.0405722513247886  11.40679436251822   6.647715697066145e-9; 
         4.923632751344744   1.8679360850878741 -0.22461843487926048 -1.1134931676013486  1.3163440162595715e-8  0.12615897844622773 1.5378576115996576  1.5805257053628144e-9]
-  @test GTPSA.jacobian(b0.coords.v, include_params=true) ≈ M
-  @test GTPSA.jacobian(b0.coords.q, include_params=true) ≈ Q (rtol = 3e-8)
+  @test GTPSA.jacobian(b0.coords.v, include_prms=true) ≈ M
+  @test GTPSA.jacobian(b0.coords.q, include_prms=true) ≈ Q (rtol = 3e-8)
 
   # Unnormalized potential
   b0 = Bunch([0.01 0.02 0.03 0.04 0.05 0.06], [1.0 0.0 0.0 0.0])

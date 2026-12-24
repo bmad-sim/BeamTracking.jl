@@ -11,8 +11,8 @@ them up to date: new facts go into the topic file they belong to.
 BeamTracking.jl contains the tracking kernels and, in `ext/BeamTrackingBeamlinesExt/`, the code that 
 tracks a `Bunch` through a [Beamlines.jl](https://github.com/bmad-sim/Beamlines.jl) `Beamline` or 
 `LatElement`. Both packages are part of [SciBmad](https://github.com/bmad-sim/SciBmad.jl). Most work 
-touches both repositories; their versions are coupled (BeamTracking 0.10.5 needs Beamlines 0.14.2,
-with `HardEdge(cylindrical_dipole)`).
+touches both repositories; their versions are coupled (BeamTracking 0.11 needs Beamlines 0.15 and
+TPSAInterface 0.4; TPSs come from any TPSA package implementing TPSAInterface, GTPSA in the tests).
 
 ## Environment
 
@@ -120,7 +120,7 @@ with `HardEdge(cylindrical_dipole)`).
 The conventions of the `body` builders: `agents/body.md`. The kernels in `src/`, kernel chains
 and prepared tracking: `agents/kernels.md`. Its first section lists the expressions whose form
 matters (accuracy, bitwise equalities, measured speed): read it before rewriting any kernel
-expression or changing `@FastGTPSA`, which is applied to kernels for every number type.
+expression or changing `@FastTPSA`, which is applied to kernels for every number type.
 
 ## Physics conventions
 

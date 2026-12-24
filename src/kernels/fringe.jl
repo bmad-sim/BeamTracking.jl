@@ -74,13 +74,11 @@ end_sign(sgn) = sgn
 
 # Whether there is a face angle: not without BendParams (nothing, known to the compiler: the face
 # code with an Int angle would compute in Float64, which GPUs may not support), not for an exactly
-# zero one, but for a Taylor series knob at zero (which compares equal to 0: with !(e == 0) its
-# derivative was lost), and always for a SIMD Vec (a time dependent or batched angle, which may be
-# zero in some lanes: at e = 0 the face and the wedge only check for losses, and may turn a px of
-# -0.0 into 0.0)
+# zero one, but for a knob at zero (== of a Dual or TPS compares the derivatives too), and always for
+# a SIMD Vec (a time dependent or batched angle, which may be zero in some lanes: at e = 0 the face
+# and the wedge only check for losses, and may turn a px of -0.0 into 0.0)
 has_face(::Nothing) = false
 has_face(e) = !(e == 0)
-has_face(e::AbstractTPS) = !isequal(e, 0)
 has_face(e::SIMD.Vec) = true
 
 # Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit); p0: see

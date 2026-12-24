@@ -1,6 +1,5 @@
 module BeamTracking
-using GTPSA,
-      ReferenceFrameRotations,
+using ReferenceFrameRotations,
       StaticArrays, 
       SIMD,
       Unrolled,
@@ -18,7 +17,7 @@ using GTPSA,
 
 using KernelAbstractions
 
-import GTPSA: sincu, sinhcu
+import TPSAInterface: sincu, sinhcu, asincu
 
 export Species
 export Bunch, State, ParticleView, Time, TimeDependentParam, BatchParam

@@ -74,8 +74,8 @@ end
   end
 end
 
-# New GTPSA-native sincosq:
-sincos_quaternion(x::AbstractTPS) = sincosq(x)
+# With the sincosq of the TPSA package:
+sincos_quaternion(x::AbstractTPS) = TPSAInterface.sincosq(x)
 sincos_quaternion_pm(x::AbstractTPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
 
 #= OLD FUNCTION:

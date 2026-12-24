@@ -340,7 +340,7 @@
     end
     # Taylor series (GTPSA) and ForwardDiff against central differences: in the dipole strength
     # at zero field with face angles, in a face angle at zero, in the skew dipole
-    k = @params(D1_1)[1]
+    k = prms(Val(D1_1))[1]
     function xfin(el, p)
       b = Bunch(v0[2:2, :] .* one(p); p_over_q_ref=R, species=e)
       track!(b, line([el]))
@@ -452,11 +452,11 @@
 
     # A thin dipole whose strength is a Taylor series (a corrector as a knob): no edges for zero
     # length, and no strengths computed for them (dividing a Taylor series by L = 0 aborts GTPSA)
-    D = Descriptor(6, 1, 1, 1)
+    D = Descriptor(6, 1; np=1, po=1, ko=1, to=1)
     bt = Bunch(collect(transpose(vars(Val(D)))); p_over_q_ref=R, species=e)
-    track!(bt, line([Multipole(L=0.0, Kn0L=1e-3 + @params(D)[1])]))
+    track!(bt, line([Multipole(L=0.0, Kn0L=1e-3 + prms(Val(D))[1])]))
     @test bt.coords.v[1, 2][0] == -1e-3
-    @test bt.coords.v[1, 2][params=(1 => 1,)] == -1
+    @test bt.coords.v[1, 2][prms=1 => 1] == -1
   end
 
   @testset "Edge integrals" begin

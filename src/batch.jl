@@ -266,10 +266,11 @@ Base.isinf(b::BatchParam) = all(x->isinf(x), b.batch)
 Base.isnan(b::BatchParam) = all(x->isnan(x), b.batch)
 
 
-for t = (:unit, :sincu, :sinhc, :sinhcu, :asinc, :asincu, :asinhc, :asinhcu, :erf, 
-         :erfc, :erfcx, :erfi, :wf, :rect)
+for (m, t) = ((:TPSAInterface, :sincu), (:TPSAInterface, :sinhcu), (:TPSAInterface, :asincu),
+              (:SpecialFunctions, :erf), (:SpecialFunctions, :erfc), (:SpecialFunctions, :erfcx),
+              (:SpecialFunctions, :erfi))
   @eval begin
-    GTPSA.$t(b::BatchParam) = BatchParam(map(x->($t)(x), b.batch))
+    $m.$t(b::BatchParam) = BatchParam(map(x->($t)(x), b.batch))
   end
 end
 

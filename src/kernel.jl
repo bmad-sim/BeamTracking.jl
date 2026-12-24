@@ -419,7 +419,7 @@ end
         _generic_kernel!(i, coords, kc)
       end
     else
-      # (TPS serially: GTPSA before v2 is not thread-safe)
+      # (TPS serially: only isbits coordinates are threaded)
       if use_cpu_multithreading && isbitstype(eltype(V))
         Threads.@threads for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
@@ -497,8 +497,8 @@ end
 # Also allow launch! on single KernelCalls
 @inline launch!(coords::Coords, kcall::KernelCall; kwargs...) = launch!(coords, KernelChain((kcall,), RefState{eltype(coords.v)}(0,0,0,0,0,0,0,0,0,0,1)); kwargs...)
 
-# fasttpsa=true wraps the body in GTPSA's @FastTPSA, which must leave the arithmetic of every
-# other number type (floats, SIMD lanes, Duals) exactly as written: see agents/kernels.md,
+# fasttpsa=true wraps the body in TPSAInterface's @FastTPSA, which must leave the arithmetic of
+# every other number type (floats, SIMD lanes, Duals) exactly as written: see agents/kernels.md,
 # "Numerical forms that must stay as written"
 macro makekernel(args...)
   kwargs = args[1:length(args)-1]
