@@ -59,7 +59,7 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
       t_ref = bunch.t_ref
       p0 = p_over_q_ref isa TimeDependentParam ? p_over_q_ref(t_ref) : p_over_q_ref
       notify && println("Setting bunch.p_over_q_ref = $p0 (reference p_over_q_ref from the Beamline at t_ref = $t_ref)")
-      setfield!(bunch, :p_over_q_ref, convert_next_to(typeof(bunch.p_over_q_ref), p0, bunch.p_over_q_ref))
+      setfield!(bunch, :p_over_q_ref, typeof(bunch.p_over_q_ref)(next_to(p0, bunch.p_over_q_ref)))
     end
   end
   sign(bunch.p_over_q_ref) == sign(chargeof(bunch.species)) || error(lazy"bunch.p_over_q_ref = $(bunch.p_over_q_ref) has the wrong sign for species $(bunch.species)")
@@ -77,9 +77,11 @@ make_static(a::StaticArray) = SVector(a)
 make_static(a::SizedArray) = SVector(a)
 make_static(a) = a
 
-# x converted to T, the common type of x and the values refs. The type of a TPS may not tell its TPSA
-# (e.g. GTPSA with a dynamic Descriptor), so a number takes that of the TPS in refs
-@inline convert_next_to(::Type{T}, x, refs...) where {T} = convert(T, first(Beamlines.promote_values(x, refs...)))
+# x (a number or an array) before it is converted to a common type with the values refs. The type of a
+# TPS may not tell its TPSA (e.g. GTPSA with a dynamic Descriptor), so next to a TPS in refs numbers
+# become TPSs of its TPSA. Decided by the types of refs, so that it costs nothing without a TPS
+@inline next_to(x, refs...) = any(r -> r isa AbstractTPS, refs) ?
+  (y -> first(Beamlines.promote_values(y, refs...))).(x) : x
 
 #---------------------------------------------------------------------------------------------------
 
@@ -149,9 +151,9 @@ no loss in computing both but benefit of branchless.
       )
     end
   end
-  n = convert_next_to.(T, make_static(bmn), L, pref)
-  s = convert_next_to.(T, make_static(bms), L, pref)
-  tilt = convert_next_to.(T, make_static(bmtilt), L, pref)
+  n = T.(next_to(make_static(bmn), L, pref))
+  s = T.(next_to(make_static(bms), L, pref))
+  tilt = T.(next_to(make_static(bmtilt), L, pref))
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -239,9 +241,9 @@ end
       )
     end
   end
-  n = convert_next_to.(T, make_static(bmn), L, pref)
-  s = convert_next_to.(T, make_static(bms), L, pref)
-  tilt = convert_next_to.(T, make_static(bmtilt), L, pref)
+  n = T.(next_to(make_static(bmn), L, pref))
+  s = T.(next_to(make_static(bms), L, pref))
+  tilt = T.(next_to(make_static(bmtilt), L, pref))
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -300,9 +302,9 @@ end
       )
     end
   end
-  n = convert_next_to.(T, make_static(emn), L)
-  s = convert_next_to.(T, make_static(ems), L)
-  tilt = convert_next_to.(T, make_static(emtilt), L)
+  n = T.(next_to(make_static(emn), L))
+  s = T.(next_to(make_static(ems), L))
+  tilt = T.(next_to(make_static(emtilt), L))
   order = getfield(em, :order)
   integrated = getfield(em, :integrated)
   np = @. n*cos(order*tilt) + s*sin(order*tilt)
