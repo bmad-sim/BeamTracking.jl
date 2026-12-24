@@ -13,7 +13,7 @@
   n_steps = universalparams.n_steps
   ds_step = universalparams.ds_step
   L_slice = universalparams.L_slice # L, or the length of a slice of the element
-  @assert ds_step ≈ L_slice / n_steps "Inconsistent ds_step/n_steps: !(ds_step ≈ L_slice / n_steps) -> !($ds_step ≈ $L_slice / $n_steps) "
+  ds_step ≈ L_slice / n_steps || error(lazy"Inconsistent ds_step/n_steps: !(ds_step ≈ L_slice / n_steps) -> !($ds_step ≈ $L_slice / $n_steps)")
   if order == 2
     return make_kernel_call(BeamTracking.order_two_integrator!, (ker, params, photon_params, ds_step, n_steps, opt_scheme, L))
   elseif order == 4
