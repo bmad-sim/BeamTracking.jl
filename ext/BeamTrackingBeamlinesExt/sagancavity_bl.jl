@@ -135,7 +135,7 @@ function universal!(
     end
     # As in universal! in unpack_bl.jl: the shift is exactly the change of the stored value
     p_over_q_ref_initial = bunch.p_over_q_ref
-    p_over_q_ref_final = convert(typeof(bunch.p_over_q_ref), p_over_q_ref(bunch.t_ref))
+    p_over_q_ref_final = convert(typeof(bunch.p_over_q_ref), next_to(p_over_q_ref(bunch.t_ref), bunch.p_over_q_ref))
     if p_over_q_ref_final != p_over_q_ref_initial
       kc = push(kc, make_kernel_call(BeamTracking.reference_momentum_shift!, (p_over_q_ref_initial, 
                                        p_over_q_ref_final-p_over_q_ref_initial, Val{!ramp_particle_energy_without_rf}())))
@@ -191,7 +191,8 @@ function universal!(
 
   # Launched by run!, which then increases bunch.t_ref by dt_design and sets bunch.p_over_q_ref: the
   # coordinates are now relative to this Beamline's reference (after the energy change dE_ref)
-  p_over_q_ref_exit = p_over_q_ref isa TimeDependentParam ? bunch.p_over_q_ref : p_over_q_ref
+  p_over_q_ref_exit = p_over_q_ref isa TimeDependentParam ? bunch.p_over_q_ref :
+                      convert(typeof(bunch.p_over_q_ref), next_to(p_over_q_ref, bunch.p_over_q_ref))
   # As in universal! in unpack_bl.jl
   if sink isa Bunch
     @noinline run_chain!(sink, kc; kwargs...)
