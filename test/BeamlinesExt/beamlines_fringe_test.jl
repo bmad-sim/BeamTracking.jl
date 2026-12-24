@@ -31,9 +31,9 @@
     # y' = x. To second order in the coordinates there are no other terms (z changes at third
     # order). cylindrical_dipole = true is alpha = 1/8, false alpha = 0 for Kn0 and 1/8 for Ks0
     D2 = Descriptor(6, 2)
-    x, px, y, py, z, pz = @vars(D2)
+    x, px, y, py, z, pz = vars(Val(D2))
     function edge(kn, ks, cyl, sgn)
-      c = Coords(fill(STATE_ALIVE, 1), collect(transpose(@vars(D2))), nothing, nothing, ())
+      c = Coords(fill(STATE_ALIVE, 1), collect(transpose(vars(Val(D2)))), nothing, nothing, ())
       BeamTracking.fringe!(1, c, a, tilde_m, 1.0, nothing, nothing, nothing, kn, ks, SA[1], SA[kn],
                            SA[ks], cyl, 2, Val(sgn))
       return c.v[1, 1:5]
@@ -320,7 +320,7 @@
     kws = (kws..., (; kws[1]..., ends(HardEdge(cylindrical_dipole=false, max_bmultipole=5))...),
            (; kws[2]..., ends(HardEdge(cylindrical_dipole=false, max_bmultipole=4))...))
     for kw in kws, al in ((;), (; x_offset=3e-3, y_rot=-2e-3, tilt=0.4))
-      b = Bunch(vbig .+ collect(transpose(@vars(D1x))); p_over_q_ref=R, species=e)
+      b = Bunch(vbig .+ collect(transpose(vars(Val(D1x)))); p_over_q_ref=R, species=e)
       track!(b, line([LatElement(; kw..., al...)]))
       @test all(==(STATE_ALIVE), b.coords.state)
       M = GTPSA.jacobian(b.coords.v)
@@ -340,7 +340,7 @@
     end
     # Taylor series (GTPSA) and ForwardDiff against central differences: in the dipole strength
     # at zero field with face angles, in a face angle at zero, in the skew dipole
-    k = @params(D1_1)[1]
+    k = prms(Val(D1_1))[1]
     function xfin(el, p)
       b = Bunch(v0[2:2, :] .* one(p); p_over_q_ref=R, species=e)
       track!(b, line([el]))
@@ -452,11 +452,11 @@
 
     # A thin dipole whose strength is a Taylor series (a corrector as a knob): no edges for zero
     # length, and no strengths computed for them (dividing a Taylor series by L = 0 aborts GTPSA)
-    D = Descriptor(6, 1, 1, 1)
-    bt = Bunch(collect(transpose(@vars(D))); p_over_q_ref=R, species=e)
-    track!(bt, line([Multipole(L=0.0, Kn0L=1e-3 + @params(D)[1])]))
+    D = Descriptor(6, 1; np=1, po=1, ko=1, to=1)
+    bt = Bunch(collect(transpose(vars(Val(D)))); p_over_q_ref=R, species=e)
+    track!(bt, line([Multipole(L=0.0, Kn0L=1e-3 + prms(Val(D))[1])]))
     @test bt.coords.v[1, 2][0] == -1e-3
-    @test bt.coords.v[1, 2][params=(1 => 1,)] == -1
+    @test bt.coords.v[1, 2][prms=1 => 1] == -1
   end
 
   @testset "Edge integrals" begin

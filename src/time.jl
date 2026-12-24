@@ -58,10 +58,11 @@ end
 
 atan2(d1::TimeDependentParam, d2::TimeDependentParam) = (let f1 = d1.f, f2 = d2.f, _isconst = d1._isconst && d2._isconst; return TimeDependentParam((t)->atan2(f1(t),f2(t)), _isconst); end)
 
-for t = (:unit, :sincu, :sinhc, :sinhcu, :asinc, :asincu, :asinhc, :asinhcu, :erf, 
-         :erfc, :erfcx, :erfi, :wf, :rect)
+for (m, t) = ((:TPSAInterface, :sincu), (:TPSAInterface, :sinhcu), (:TPSAInterface, :asincu),
+              (:SpecialFunctions, :erf), (:SpecialFunctions, :erfc), (:SpecialFunctions, :erfcx),
+              (:SpecialFunctions, :erfi))
   @eval begin
-    GTPSA.$t(d::TimeDependentParam) = (let f = d.f, _isconst = d._isconst; return TimeDependentParam((t)-> ($t)(f(t)), _isconst); end)
+    $m.$t(d::TimeDependentParam) = (let f = d.f, _isconst = d._isconst; return TimeDependentParam((t)-> ($t)(f(t)), _isconst); end)
   end
 end
 

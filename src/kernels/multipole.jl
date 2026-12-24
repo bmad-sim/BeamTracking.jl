@@ -25,7 +25,7 @@ properties, though I've not seen a proof of that claim.
    For example, if ms[j] = 3, then knl[j] denotes the normal integrated sextupole strength scaled by Bρo.
    Moreover, and this is essential, the multipole coefficients must appear in ascending order.
 """
-@makekernel fastgtpsa=true function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
+@makekernel fasttpsa=true function multipole_kick!(i, coords::Coords, ms, knl, ksl, excluding)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
   bx, by = normalized_field(ms, knl, ksl, v[i,XI], v[i,YI], excluding)
@@ -55,8 +55,15 @@ end # function multipole_kick!()
     @assert T <: SIMD.ScalarTypes "Something went really wrong! Submit an issue please"
     T = SIMD.Vec{simd, T}
   end
+  # The generator runs in the world of this definition, which does not have the promotion rules
+  # of a TPSA package loaded after BeamTracking (promote_type gave Real): with a TPS the type is
+  # promoted in the body
+  argtypes = (x, y, (knl <: NTuple || knl <: SArray ? (eltype(knl),) : fieldtypes(knl))...,
+              (ksl <: NTuple || ksl <: SArray ? (eltype(ksl),) : fieldtypes(ksl))...)
+  istps = any(t -> t <: AbstractTPS, argtypes)
+  istps && (T = :(promote_type($(argtypes...))))
   quote
-    $(if T <: TPS
+    $(if istps
         # Get output type in a GTPSA-friendly way
         # Needed bc if dynamic descriptor resolution then don't know which 
         quote

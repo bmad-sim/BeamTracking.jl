@@ -24,8 +24,8 @@ BenchmarkTools.DEFAULT_PARAMETERS.gctrial = false
 BenchmarkTools.DEFAULT_PARAMETERS.evals = 2
 
 const D1 = Descriptor(6, 1)   # 6 variables, 1st order
-const D1_1 = Descriptor(6, 1, 1, 1) # 6 variables and 1 parameter, 1st order
-const D1_2 = Descriptor(6, 1, 2, 1) # 6 variables and 2 parameters, 1st order
+const D1_1 = Descriptor(6, 1; np=1, po=1, ko=1, to=1) # 6 variables and 1 parameter, 1st order
+const D1_2 = Descriptor(6, 1; np=2, po=1, ko=1, to=1) # 6 variables and 2 parameters, 1st order
 const D10 = Descriptor(6, 10) # 6 variables, 10th order
 
 function test_matrix(
@@ -38,7 +38,7 @@ function test_matrix(
   printit = false
 )
   # Initialize bunch without spin
-  v = transpose(@vars(D1))
+  v = transpose(vars(Val(D1)))
   state = similar(v, UInt8, 1)
   state .= STATE_ALIVE
   coords = Coords(state, v, nothing, nothing, ())
@@ -110,7 +110,7 @@ function test_map(
   v_expected = read_map(bmad_map_file)
 
   # Initialize bunch without spin
-  v = transpose(@vars(D10))
+  v = transpose(vars(Val(D10)))
   q = TPS64{D10}[1 0 0 0]
   state = similar(v, UInt8, 1)
   state .= STATE_ALIVE

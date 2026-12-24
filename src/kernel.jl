@@ -419,8 +419,7 @@ end
         _generic_kernel!(i, coords, kc)
       end
     else
-      # (TPS serially: GTPSA before v2 is not thread-safe)
-      if use_cpu_multithreading && isbitstype(eltype(V))
+      if use_cpu_multithreading
         Threads.@threads for i in f:l
           @assert last(i) <= N_particle "Out of bounds!"
           _generic_kernel!(i, coords, kc)
@@ -478,7 +477,7 @@ function synchronize_launches(coords; groupsize::Union{Nothing,Integer}=nothing,
 end
 
 function check_kwargs(mac, kwargs...)
-  valid_kwargs = [:(fastgtpsa)=>Bool, :(inbounds)=>Bool]
+  valid_kwargs = [:(fasttpsa)=>Bool, :(inbounds)=>Bool]
   for k in kwargs
     if Meta.isexpr(k, :(=))
       pk = Pair(k.args...)
@@ -497,8 +496,8 @@ end
 # Also allow launch! on single KernelCalls
 @inline launch!(coords::Coords, kcall::KernelCall; kwargs...) = launch!(coords, KernelChain((kcall,), RefState{eltype(coords.v)}(0,0,0,0,0,0,0,0,0,0,1)); kwargs...)
 
-# fastgtpsa=true wraps the body in GTPSA's @FastGTPSA, which must leave the arithmetic of every
-# other number type (floats, SIMD lanes, Duals) exactly as written: see agents/kernels.md,
+# fasttpsa=true wraps the body in TPSAInterface's @FastTPSA, which must leave the arithmetic of
+# every other number type (floats, SIMD lanes, Duals) exactly as written: see agents/kernels.md,
 # "Numerical forms that must stay as written"
 macro makekernel(args...)
   kwargs = args[1:length(args)-1]
@@ -520,10 +519,10 @@ macro makekernel(args...)
   kwargnames = map(t->t[1], map(t->Pair(t.args...), kwargs))
   kwargvals = map(t->t[2],map(t->Pair(t.args...), kwargs))
 
-  idx_fastgtpsa = findfirst(t->t==:fastgtpsa, kwargnames)
+  idx_fasttpsa = findfirst(t->t==:fasttpsa, kwargnames)
   idx_inbounds = findfirst(t->t==:inbounds, kwargnames)
 
-   if isnothing(idx_fastgtpsa) || !kwargvals[idx_fastgtpsa] # no fastgtpsa
+   if isnothing(idx_fasttpsa) || !kwargvals[idx_fasttpsa] # no fasttpsa
     if isnothing(idx_inbounds) || kwargvals[idx_inbounds] # inbounds
       return quote
         @inline function $(fcn_name)($(args...))
@@ -539,11 +538,11 @@ macro makekernel(args...)
         end
       end
     end
-  else # fastgtpsa
+  else # fasttpsa
     if isnothing(idx_inbounds) || kwargvals[idx_inbounds] # inbounds
       return quote
         @inline function $(fcn_name)($(args...))
-          @inbounds begin @FastGTPSA begin
+          @inbounds begin @FastTPSA begin
             $(body)
           end end
         end
@@ -551,7 +550,7 @@ macro makekernel(args...)
     else # no inbounds
       return quote
         @inline function $(fcn_name)($(args...))
-          @FastGTPSA begin
+          @FastTPSA begin
             $(body)
           end 
         end

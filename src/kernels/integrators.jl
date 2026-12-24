@@ -6,7 +6,7 @@
 # in every integrate_steps! instance (22 MB of the SciBmad image), and their arithmetic costs far
 # more than the call. Numbers, SIMD lanes and GPU arrays inline it
 @inline _inline_step(coords) = true
-@inline _inline_step(::Coords{<:Any,<:Array{<:Union{TPS,ForwardDiff.Dual}}}) = false
+@inline _inline_step(::Coords{<:Any,<:Array{<:Union{AbstractTPS,ForwardDiff.Dual}}}) = false
 
 # Tracks n_steps integration steps, each made of the substeps of lengths ws (the scheme of the
 # integrator), with radiation and callbacks (the edges are kernels of their own, see universal!). `ker` has a single call site, so it is

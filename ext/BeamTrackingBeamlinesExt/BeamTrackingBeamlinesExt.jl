@@ -1,5 +1,5 @@
 module BeamTrackingBeamlinesExt
-using Beamlines, BeamTracking, GTPSA, StaticArrays, KernelAbstractions, AtomicAndPhysicalConstants, LinearAlgebra
+using Beamlines, BeamTracking, TPSAInterface, StaticArrays, KernelAbstractions, AtomicAndPhysicalConstants, LinearAlgebra
 using Beamlines: isactive, deval, R_to_E, R_to_beta_gamma, R_to_pc, R_to_v, E_to_R, E_to_v, LatElement, AbstractSymplectic
 using BeamTracking: beta_gamma_to_v, make_kernel_call, KernelChain, push, TimeDependentParam, RefState, 
                     launch!, rot_quaternion, inv_rot_quaternion, atan2, exact_wedge!,
@@ -14,12 +14,12 @@ function track!(
   ramp_particle_energy_without_rf::Bool=false,
   ramp_update_each_particle::Bool=false,
   rf_on::Bool=true,
-  context=(haskey(getfield(ele, :pdict), BeamlineParams) ? ele.beamline.context : Beamlines.DEFAULT_CONTEXT),
+  context=(haskey(Beamlines._pdict(ele), BeamlineParams) ? ele.beamline.context : Beamlines.DEFAULT_CONTEXT),
   batch_start=1,
   notify::Bool=true,
   kwargs...
 )
-  if haskey(getfield(ele, :pdict), BeamlineParams)
+  if haskey(Beamlines._pdict(ele), BeamlineParams)
     bl = ele.beamline
     ref = resolve_reference!(bunch, Beamlines.trygetproperty(bl, :species_ref), Beamlines.trygetproperty(bl, :p_over_q_ref), notify)
   else

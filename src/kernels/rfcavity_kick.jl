@@ -2,7 +2,7 @@
 # RF phase at the arrival of the reference species particle (see cavity_kick!)
 @inline function cavity!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a,
                          omega, sin_phi0, cos_phi0, slip, E0_normalized, Ksol, mm, kn, ks, L)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     sol = !isnothing(Ksol)
     multipoles = (length(mm) > 0)
     if sol
@@ -60,7 +60,7 @@ Converts the longitudinal coordinates from (z, pz) to (τ, pτ) where
 τ = c(t_ref - t) and pτ = (E - E_ref)/pc_ref. Making this well-conditioned is
 nontrivial and this implementation still may not be optimal.
 """
-@makekernel fastgtpsa=true function bmad_to_mad!(i, coords::Coords, beta_0, tilde_m, phi)
+@makekernel fasttpsa=true function bmad_to_mad!(i, coords::Coords, beta_0, tilde_m, phi)
   v = coords.v
   pz = v[i,PZI]
   
@@ -87,7 +87,7 @@ Converts the longitudinal coordinates from (τ, pτ) to (z, pz) where
 τ = c(t_ref - t) and pτ = (E - E_ref)/pc_ref. Making this well-conditioned is
 nontrivial and this implementation still may not be optimal.
 """
-@makekernel fastgtpsa=true function mad_to_bmad!(i, coords::Coords, beta_0, tilde_m, phi)
+@makekernel fasttpsa=true function mad_to_bmad!(i, coords::Coords, beta_0, tilde_m, phi)
   v = coords.v
   ptau = v[i,PZI]
 
@@ -116,7 +116,7 @@ end
 # (at a zero crossing with phi0 = 2pi, 65 times the rms rounding error of the kick). A time
 # dependent phi0 is evaluated per particle in the type of the coordinates, so in Float32 its sine
 # and cosine keep that error
-@makekernel fastgtpsa=true function cavity_kick!(i, coords::Coords, beta_0, tilde_m, omega,
+@makekernel fasttpsa=true function cavity_kick!(i, coords::Coords, beta_0, tilde_m, omega,
                                                   sin_phi0, cos_phi0, t_ref, E0_normalized, L)
   v = coords.v
   alive = (coords.state[i] == STATE_ALIVE)
@@ -147,7 +147,7 @@ multipoles.
 """
 function omega_cavity(i, coords::Coords, a, beta_0, tilde_m, omega, sin_phi0, cos_phi0, t_ref,
                       E0_normalized, mm, kn, ks, L)
-  @FastGTPSA begin @inbounds begin
+  @FastTPSA begin @inbounds begin
     v = coords.v
 
     beta_gamma = (1 + v[i,PZI])/tilde_m
@@ -193,7 +193,7 @@ end
 """
 Rotates particle i's quaternion in a cavity.
 """
-@makekernel fastgtpsa=true function rotate_spin_cavity!(i, coords::Coords, a, beta_0, tilde_m,
+@makekernel fasttpsa=true function rotate_spin_cavity!(i, coords::Coords, a, beta_0, tilde_m,
                                                          omega, sin_phi0, cos_phi0, t_ref,
                                                          E0_normalized, mm, kn, ks, L)
   q2 = coords.q

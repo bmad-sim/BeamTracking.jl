@@ -223,7 +223,7 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
 - Tried and rejected (no measurable gain, 2 A/B runs with and without SIMD): `sincu`/`sinhcu` 
   returning the series without evaluating `sin(x)/x` when all arguments are small 
   (`all(small) ? s : vifelse(...)`); the first round measured -3% before the bend series. TPS do 
-  not use this `sincu`: BeamTracking extends `GTPSA.sincu`, whose `TPS` method is more specific.
+  not use this `sincu`: it is the `Vec` method of TPSAInterface's `sincu`.
 - SIMD lane width (under evaluation, Nov 2026): 64-byte vectors (`max(native, 64 ÷ sizeof(T))`, 8 
   Float64 / 16 Float32) instead of the native width. Apple M4 (native 2 Float64, 4 Float32), ESR 
   prepared: Float64 1000 particles 146-151 -> 74 ms (2.0x), 100: 14.5-15.1 -> 8.2; Float32 1000: 
@@ -300,7 +300,7 @@ Sections quoted by name are in the core, in another file of `agents/`, or in Sci
 - Kernels must not allocate, and must not loop over heterogeneous tuples with runtime indexing.
 - **Compile time and code size.** The kernels (`@makekernel`) and the helpers they call are 
   `@inline`, so each is compiled into every call site, in every kernel chain type, for every 
-  coordinate type (explicit SIMD and scalar paths, Float32, Dual, TPS with `@FastGTPSA`). Never 
+  coordinate type (explicit SIMD and scalar paths, Float32, Dual, TPS with `@FastTPSA`). Never 
   write the same kernel call several times in a row: loop over a tuple of what changes instead, so 
   there is one call site. The integrators used to write out every substep (up to 70 copies of the 
   kernel for order 10), which made the SciBmad precompile workload take 167 s and 12 GB of memory 

@@ -22,7 +22,7 @@ Arguments
 - 'bc'       -- `exact_bend_constants(g*L, g, L)` computed once per element, or nothing
 - 'L'        -- length
 """
-@makekernel fastgtpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m,
+@makekernel fasttpsa=true function bkb_multipole!(i, coords::Coords, s, radiation_params, tilde_m,
                                                    beta_0, a, g, w, w_inv, k0, mm, kn, ks, bc, L)
   other_multipoles = (length(mm) > 1)
   # (map: a batched length is a SIMD Vec, which can't be broadcast with a tuple)
@@ -85,7 +85,7 @@ computed by each particle. Where each particle computes them it is inlined at th
 line, the call returning them through memory made an order 4 bend ~10% slower on the CPU).
 """
 function exact_bend_constants(theta, g, L)
-  @FastGTPSA begin
+  @FastTPSA begin
     sinc_theta = sincu(theta)
     cosc_theta = one_cos_norm(theta)
     sin_theta = theta*sinc_theta
@@ -117,7 +117,7 @@ Tracks a particle through a sector bend via exact tracking.
 - 'L'        -- length
 - 'bc'       -- `exact_bend_constants(theta, g, L)`
 """
-@makekernel fastgtpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0,
+@makekernel fasttpsa=true function exact_bend!(i, coords::Coords, theta, g, Kn0, tilde_m, beta_0,
                                                 a, L, bc=@inline(exact_bend_constants(theta, g, L)))
   v = coords.v
   px_0 = v[i,PXI]

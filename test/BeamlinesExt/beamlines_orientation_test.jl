@@ -17,7 +17,7 @@
     return b.coords.v, b.coords.q
   end
   function linear_map(el)
-    b = Bunch(collect(transpose(@vars(D1))); p_over_q_ref=R)
+    b = Bunch(collect(transpose(vars(Val(D1)))); p_over_q_ref=R)
     track!(b, line([el]))
     return GTPSA.jacobian(b.coords.v)
   end
@@ -81,7 +81,7 @@
     # Taylor series (GTPSA) and ForwardDiff against central differences (before: GTPSA ended the
     # process in sqrt(0), ForwardDiff gave NaN)
     xfin(el, p) = (b = Bunch(v0[1:1, :] .* one(p)); track!(b, line([el])); b.coords.v[1, :])
-    k = @params(D1_1)[1]
+    k = prms(Val(D1_1))[1]
     for mkel in (p -> quad(Kn1=p), p -> quad(Ks1=p), p -> quad(Kn1=p, Ks1=0.1),
                  p -> quad(Kn1=0.3, tilt1=p), p -> quad(Kn1=p, tilt1=0.2), p -> kicker(Kn0=p),
                  p -> kicker(Kn0=p, Kn1=0.2))
@@ -148,7 +148,7 @@
     end
     for el in (quad(Kn1=0.3, Ks1=0.4),
                LatElement(L=1.0, Kn1=3.0, Ks1=4.0, tracking_method=MatrixKick(order=2), fringe_in=HardEdge(), fringe_out=HardEdge()))
-      b = Bunch(collect(transpose(@vars(D1))) .+ [0 0 0 0 0 1e-2]; p_over_q_ref=R)
+      b = Bunch(collect(transpose(vars(Val(D1)))) .+ [0 0 0 0 0 1e-2]; p_over_q_ref=R)
       track!(b, line([el]))
       M = GTPSA.jacobian(b.coords.v)
       @test maximum(abs, M'*Sm*M - Sm) < 1e-15*maximum(abs, M)^2

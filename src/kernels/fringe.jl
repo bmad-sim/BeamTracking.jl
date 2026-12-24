@@ -19,7 +19,7 @@
 # both compiled 14-28% slower (and both orders in one GPU kernel cost registers)
 function fringe!(i, coords::Coords, a, tilde_m, beta_0, e, sc, Ksol, Kn0, Ks0, mm, kn, ks, cyl,
                  nmax, end_)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     sgn = end_sign(end_)
     # The field in the wedge (only with face angles, i.e. BendParams)
@@ -74,19 +74,17 @@ end_sign(sgn) = sgn
 
 # Whether there is a face angle: not without BendParams (nothing, known to the compiler: the face
 # code with an Int angle would compute in Float64, which GPUs may not support), not for an exactly
-# zero one, but for a Taylor series knob at zero (which compares equal to 0: with !(e == 0) its
-# derivative was lost), and always for a SIMD Vec (a time dependent or batched angle, which may be
-# zero in some lanes: at e = 0 the face and the wedge only check for losses, and may turn a px of
-# -0.0 into 0.0)
+# zero one, but for a knob at zero (== of a Dual or TPS compares the derivatives too), and always for
+# a SIMD Vec (a time dependent or batched angle, which may be zero in some lanes: at e = 0 the face
+# and the wedge only check for losses, and may turn a px of -0.0 into 0.0)
 has_face(::Nothing) = false
 has_face(e) = !(e == 0)
-has_face(e::TPS) = !isequal(e, 0)
 has_face(e::SIMD.Vec) = true
 
 # Forest's exact hard edge of a normal dipole of strength K (sgn = 1 entrance, -1 exit); p0: see
 # fringe!
 @inline function dipole_edge!(i, coords::Coords, rel_p, sgn, K, p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     x  = v[i,XI]
     px = v[i,PXI]
@@ -137,7 +135,7 @@ end
 # MAD-NG, see the tests); p0: see fringe!
 @inline function multipole_edge!(i, coords::Coords, rel_p, sgn, cyl, Kn0, Ks0, mm, kn, ks, nmax,
                                  p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     dipole_term = ((!isnothing(Kn0) && cyl) | !isnothing(Ks0)) && nmax >= 0
     apply = dipole_term
@@ -221,7 +219,7 @@ end
 # the vector potential (ax, ay) only in the body; p0: see fringe!
 @inline function edge_spin!(i, coords::Coords, a, tilde_m, Ksol, Kn0, Ks0, mm, kn, ks, nmax, sgn,
                             before, p0)
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     if isnothing(Ksol)
       ax = 0
@@ -274,7 +272,7 @@ end
   N = length(mm)
   return quote
     Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
-    @inbounds @FastGTPSA begin
+    @inbounds @FastTPSA begin
       $([quote
           n = mm[$j] - 1
           if (n >= 1) & (n <= nmax)
@@ -309,7 +307,7 @@ end
   N = length(mm)
   return quote
     Base.@_inline_meta # (as the loops in the edges were: not a call returning values in memory)
-    @inbounds @FastGTPSA begin
+    @inbounds @FastTPSA begin
       $([quote
           n = mm[$j] - 1
           if (n >= 1) & (n <= nmax)
@@ -337,7 +335,7 @@ end
 # (exact_bl.jl). Half of the rotation with E_z of the edge and the coordinates outside, half with
 # those inside (potential phi = -kE x), in the order the particle passes them
 function electric_edge!(i, coords::Coords, a, tilde_m, kE, w, w_inv, ::Val{sgn}) where {sgn}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     if !isnothing(coords.q)
       if !isnothing(w)
         rotation!(i, coords, w, 0)
@@ -371,7 +369,7 @@ end
 # The face (polar_Y!) and the wedge (exact_wedge!) turn the frame by theta about y, sc =
 # (sin(theta), cos(theta)); to_face (into the frame of the face): v[i,PXI] is px before and
 # px - sin(theta) after (see fringe!), else px + sin(theta) before and px after
-@makekernel fastgtpsa=true function exact_wedge!(i, coords::Coords, theta, sc, Kn0, tilde_m, beta_0,
+@makekernel fasttpsa=true function exact_wedge!(i, coords::Coords, theta, sc, Kn0, tilde_m, beta_0,
                                                  a, to_face)
   v = coords.v
   sin_theta, cos_theta = sc
@@ -478,7 +476,7 @@ end
 end
 
 
-@makekernel fastgtpsa=true function polar_Y!(i, coords::Coords, theta, sc, tilde_m, beta_0, a,
+@makekernel fasttpsa=true function polar_Y!(i, coords::Coords, theta, sc, tilde_m, beta_0, a,
                                              to_face)
   v = coords.v
   rel_p = 1 + v[i,PZI]

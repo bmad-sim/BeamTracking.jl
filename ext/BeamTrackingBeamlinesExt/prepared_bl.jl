@@ -213,8 +213,7 @@ end
 # has its own, copied back at the end, in which only its rows (particles) are current (before_turn
 # must read and write the state of b, not of bunch). A single chunk is tracked serially. With IBS
 # (the statistics of the whole Bunch before each kick) and several chunks each launch is threaded
-# instead. TPS coordinates are tracked serially (only isbits coordinates are chunked): GTPSA before
-# v2 is not thread-safe
+# instead
 function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1,
                 before_turn=nothing, n_chunks::Integer=Threads.nthreads(), kwargs...)
   n_chunks >= 1 || throw(ArgumentError("n_chunks must be at least 1"))
@@ -233,11 +232,10 @@ function track!(bunch::Bunch, chains::Vector{PreKernelChain}; n_turns::Integer=1
   M = isbitstype(T) ? max(1, 128 ÷ sizeof(T)) : 1
   len = M*cld(cld(N, n_chunks), M)
   multithreaded = o isa BeamTracking.LaunchOptions{false,<:Any,true}
-  # In chunks if there are several, the coordinates are isbits and there is no IBS (the flags are
-  # only read then)
-  chunked = multithreaded && isbitstype(T) && len < N && !any(pc -> pc.ibs, chains)
+  # In chunks if there are several and there is no IBS (the flags are only read then)
+  chunked = multithreaded && len < N && !any(pc -> pc.ibs, chains)
   # (see run!) Multithreaded, the launches are serial in chunks and with one chunk; they are
-  # threaded only with IBS and several chunks (TPS serially, in launch!)
+  # threaded only with IBS and several chunks
   opts = Ref(multithreaded && (chunked || len >= N) ?
              BeamTracking.LaunchOptions(bunch.coords; kwargs..., use_cpu_multithreading=false) : o)
   if chunked

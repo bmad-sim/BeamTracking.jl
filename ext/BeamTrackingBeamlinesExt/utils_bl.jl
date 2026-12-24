@@ -80,13 +80,10 @@ make_static(a) = a
 #---------------------------------------------------------------------------------------------------
 
 # Zero with all its derivatives, for decisions that skip work (a rotation, a coupled solution):
-# a knob at zero is not zero. == has this meaning for numbers, ForwardDiff Duals (which compare
-# their partials too), TimeDependentParams (zero only if constant) and PreParameters (never, so
-# the stored values decide then); a TPS of GTPSA v1 compares only its value with ==, isequal
-# compares every coefficient. (If GTPSA's == compares the coefficients too, as planned for v2,
-# the TPS method is no longer needed and stays correct)
+# a knob at zero is not zero. == has this meaning for numbers, Duals and TPSs (which compare their
+# derivatives too), TimeDependentParams (zero only if constant) and PreParameters (never, so the
+# stored values decide then)
 exactly_zero(x) = x == 0
-exactly_zero(x::TPS) = isequal(x, 0)
 
 # Whether the body frame of an element is rolled against its branch frame without misalignment:
 # a bend with tilt_ref (PALS). The roll is part of the branch <-> body transform (alignment)
@@ -381,8 +378,8 @@ drift_params(ele) = ele.drift
 function drift_params(species::Species, p_over_q_ref)
   beta_gamma_0 = R_to_beta_gamma(species, p_over_q_ref)
   tilde_m = 1/beta_gamma_0
-  gamsqr_0 = @FastGTPSA 1+beta_gamma_0*beta_gamma_0
-  beta_0 = @FastGTPSA beta_gamma_0/sqrt(gamsqr_0)
+  gamsqr_0 = @FastTPSA 1+beta_gamma_0*beta_gamma_0
+  beta_0 = @FastTPSA beta_gamma_0/sqrt(gamsqr_0)
   return tilde_m, gamsqr_0, beta_0
 end
 

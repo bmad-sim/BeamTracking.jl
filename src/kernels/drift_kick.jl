@@ -19,7 +19,7 @@ kn: vector of normal multipole strengths scaled by Bρ0
 ks: vector of skew multipole strengths scaled by Bρ0
 L:  element length
 """
-@makekernel fastgtpsa=true function dkd_multipole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, mm, kn, ks, L)
+@makekernel fasttpsa=true function dkd_multipole!(i, coords::Coords, s, radiation_params, beta_0, gamsqr_0, tilde_m, a, mm, kn, ks, L)
   exact_drift!(i, coords, s, beta_0, gamsqr_0, tilde_m, L / 2)
 
   if !isnothing(radiation_params)
@@ -56,7 +56,7 @@ have the form ``1 + ε`` for different small values of ``ε``.
 - `tilde_m`: particle rest energy normalized to the reference value of ``pc``
 - `L`:       element length, in meters
 """
-@makekernel fastgtpsa=true function exact_drift!(i, coords::Coords, s, beta_0, gamsqr_0, tilde_m, L)
+@makekernel fasttpsa=true function exact_drift!(i, coords::Coords, s, beta_0, gamsqr_0, tilde_m, L)
   v = coords.v
 
   rel_p = 1 + v[i,PZI]

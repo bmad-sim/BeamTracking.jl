@@ -20,7 +20,7 @@
     TC_LIGHT = C_LIGHT
   end
   return quote
-    @FastGTPSA begin 
+    @FastTPSA begin 
       K = (pz + 1)*beta_gamma_ref
       v = K/sqrt(1 + K*K)*$TC_LIGHT
       t = -z/v + t_ref

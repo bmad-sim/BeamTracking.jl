@@ -12,7 +12,7 @@
 # s0 is the s of the entrance of the integration within the element (nonzero for a slice of an 
 # element), so that the potential is evaluated at s (and t) from the element entrance
 function implicit_integrator!(i, coords::Coords, s, radiation_params, beta_0, tilde_m, a, g, w, w_inv, potential_and_jac::U, potential_params, p_over_q_ref, normalized, implicit_use_newton, s0, L) where {U}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     s = s + L / 2 + s0
 
     if !isnothing(w)
@@ -62,9 +62,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     p_new::NTuple{3,T} = (v_new[PXI], v_new[PYI], v_new[PZI]) .- (ds/2 .* x_deriv)
     v_new = (v_new[XI], p_new[1], v_new[YI], p_new[2], v_new[ZI], p_new[3])
 
-    if TPSAInterface.is_tps_type(eltype(v)) == TPSAInterface.IsTPSType()
+    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
       nn = TPSAInterface.ndiffs(v[i,1])
-      f = zeros(eltype(v), nn)
+      f = [zero(v[i,1]) for j in 1:nn]
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -87,16 +87,10 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
       f[PYI] = f[PYI] - v_new[PYI] - d1[2]
       f[PZI] = f[PZI] - v_new[PZI] - d1[3]
 
-      f2 = zero(f)
-      inds = zeros(Cint, nn)
-      inds[XI] = 1
-      inds[YI] = 1
-      inds[ZI] = 1
-      # Long term solution would be to move pminv! into TPSAInterface,
-      # For now use GTPSA directly
-      GTPSA.pminv!(nn, f, 6, f2, inds)
+      f2 = zero.(f)
+      TPSAInterface.pminv!(f2, f, (XI, YI, ZI))
 
-      f3 = zero(f)
+      f3 = zero.(f)
       for j in 1:6
         f3[j] = TPSAInterface.cutord(v[i,j], 0)
       end
@@ -104,9 +98,9 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
         TPSAInterface.clear!(f3[j])
         TPSAInterface.seti!(f3[j], one(T), j)
       end
-      # Uses GTPSA's compose ∘, long term solution would be to move 
-      # to TPSAInterface
-      v_final = Tuple(v_new .+ (f2 ∘ f3)[1:6])
+      f4 = zero.(f)
+      TPSAInterface.compose!(f4, f2, f3)
+      v_final = Tuple(v_new .+ f4[1:6])
     elseif eltype(v) <: ForwardDiff.Dual
       A, B, C = let vx = v_new[XI],
                     vy = v_new[YI],
@@ -161,7 +155,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     x_new = (v_new[XI], v_new[YI], v_new[ZI]) .+ (ds/2 .* p_deriv)
     v_new = (x_new[1], v_new[PXI], x_new[2], v_new[PYI], x_new[3], v_new[PZI])
 
-    if TPSAInterface.is_tps_type(eltype(v)) == TPSAInterface.IsTPSType()
+    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -182,14 +176,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
       f[PYI] = f[PYI] - v_orig[PYI] + d1[2]
       f[PZI] = f[PZI] - v_orig[PZI] + d1[3]
 
-      inds[XI]  = 0
-      inds[PXI] = 1
-      inds[YI]  = 0
-      inds[PYI] = 1
-      inds[ZI]  = 0
-      inds[PZI] = 1
-      # For now use GTPSA's pminv!, long term should use TI
-      GTPSA.pminv!(nn, f, 6, f2, inds)
+      TPSAInterface.pminv!(f2, f, (PXI, PYI, PZI))
 
       for j in 1:6
         f3[j] = TPSAInterface.cutord(v_final[j], 0)
@@ -198,8 +185,8 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
         TPSAInterface.clear!(f3[j])
         TPSAInterface.seti!(f3[j], one(T), j)
       end
-      # For now use GTPSA's compose, long term should use TI
-      v_final = Tuple(v_new .+ (f2 ∘ f3)[1:6])
+      TPSAInterface.compose!(f4, f2, f3)
+      v_final = Tuple(v_new .+ f4[1:6])
     elseif eltype(v) <: ForwardDiff.Dual
       A, B, C = let vx = v_orig[XI],
                     vy = v_orig[YI],
@@ -688,7 +675,7 @@ Returns normalized transverse vector potential and electromagnetic fields for
 implicit integrators.
 """
 function implicit_fields(x, y, s, t, g, potential_and_jac::U, potential_params, p_over_q_ref, ::Val{normalized}) where {U, normalized}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     h = 1 + g*x
     potential, derivatives = potential_and_jac(x, y, s, t, potential_params)
     phi, ax, ay, _ = potential
@@ -727,7 +714,7 @@ end
 Rotates spins and applies radiation damping kicks for implicit integrators.
 """
 function deterministic_radiation_and_spin_implicit!(i, coords, s, radiation_params, a, g, beta_0, tilde_m, potential_and_jac::U, potential_params, p_over_q_ref, normalized, ::Val{rad_first}, L) where {U, rad_first}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -789,7 +776,7 @@ end
 
 
 function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potential_and_jac, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{in}) where {normalized,in}
-  @inbounds begin @FastGTPSA begin
+  @inbounds begin @FastTPSA begin
     v = coords.v
     t = (cur_s/beta_0 - v[i,ZI])/c_light(eltype(coords.v))
 
@@ -814,7 +801,7 @@ end
 # of a Dual. So the value of a nested Dual is the Dual in it, with which the derivatives are computed
 # (with scalar, which takes off all levels, the second derivatives would be 0)
 value(x) = ForwardDiff.value(x)
-value(x::TPS) = scalar(x)
+value(x::AbstractTPS) = scalar(x)
 
 
 my_eps(::SIMD.Vec{N,T}) where {N,T} = eps(T)
