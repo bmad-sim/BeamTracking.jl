@@ -66,7 +66,7 @@ nontrivial and this implementation still may not be optimal.
   
   rel_p = 1 + pz
   y = beta_0*(2*pz + pz*pz)
-  good = (beta_0*y > -1)
+  good = (scalar(beta_0*y) > -1)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -92,7 +92,7 @@ nontrivial and this implementation still may not be optimal.
   ptau = v[i,PZI]
 
   y = ptau*2/beta_0 + ptau*ptau - phi*2/beta_0 + phi*phi - 2*ptau*phi
-  good = (y > -1)
+  good = (scalar(y) > -1)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)

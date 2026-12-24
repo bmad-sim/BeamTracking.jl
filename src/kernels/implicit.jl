@@ -40,10 +40,10 @@ end
 function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params, p_over_q_ref, ::Val{normalized}, ::Val{implicit_use_newton}, ds) where {U, normalized, implicit_use_newton}
   @inbounds begin
     v = coords.v
-    T = typeof(scalar(v[i,XI]))
+    T = typeof(value(v[i,XI]))
     alive_at_start = (coords.state[i] == STATE_ALIVE)
 
-    v_orig::NTuple{6,T} = (scalar(v[i,XI]), scalar(v[i,PXI]), scalar(v[i,YI]), scalar(v[i,PYI]), scalar(v[i,ZI]), scalar(v[i,PZI]))
+    v_orig::NTuple{6,T} = (value(v[i,XI]), value(v[i,PXI]), value(v[i,YI]), value(v[i,PYI]), value(v[i,ZI]), value(v[i,PZI]))
     v_new::NTuple{6,T} = v_orig
 
     if implicit_use_newton
@@ -262,13 +262,13 @@ function find_root_x_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
     x::NTuple{3,T}  = (v[XI], v[YI], v[ZI])
     x0::NTuple{3,T} = (v[XI], v[YI], v[ZI])
     norm_x = sqrt(x[1]*x[1] + x[2]*x[2] + x[3]*x[3])
-    conv = (ε*norm_x < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (scalar(ε*norm_x) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (x[1], v[PXI], x[2], v[PYI], x[3], v[PZI])
       x_new = x0 .+ (ds .* dH_dp(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())[1])
       diff = x_new .- x
       norm_diff = sqrt(diff[1]*diff[1] + diff[2]*diff[2] + diff[3]*diff[3])
-      conv = ((norm_diff < ε*norm_x) | (norm_diff < ε))
+      conv = ((scalar(norm_diff) < scalar(ε*norm_x)) | (scalar(norm_diff) < ε))
       x = x_new
       N += 1
     end
@@ -287,13 +287,13 @@ function find_root_p_fp(i, coords::Coords, v, s, beta_0, tilde_m, g, potential_a
     p::NTuple{3,T}  = (v[PXI], v[PYI], v[PZI])
     p0::NTuple{3,T} = (v[PXI], v[PYI], v[PZI])
     norm_p = sqrt(p[1]*p[1] + p[2]*p[2] + p[3]*p[3])
-    conv = (ε*norm_p < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (scalar(ε*norm_p) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (v[XI], p[1], v[YI], p[2], v[ZI], p[3])
       p_new = p0 .- (ds .* dH_dx(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())[1])
       diff = p_new .- p
       norm_diff = sqrt(diff[1]*diff[1] + diff[2]*diff[2] + diff[3]*diff[3])
-      conv = ((norm_diff < ε*norm_p) | (norm_diff < ε))
+      conv = ((scalar(norm_diff) < scalar(ε*norm_p)) | (scalar(norm_diff) < ε))
       p = p_new
       N += 1
     end
@@ -312,7 +312,7 @@ function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
     x::NTuple{3,T}  = (v[XI], v[YI], v[ZI])
     x0::NTuple{3,T} = (v[XI], v[YI], v[ZI])
     norm_x = sqrt(x[1]*x[1] + x[2]*x[2] + x[3]*x[3])
-    conv = (ε*norm_x < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (scalar(ε*norm_x) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (x[1], v[PXI], x[2], v[PYI], x[3], v[PZI])
       hess, p_deriv = mixed_hessian_and_dH_dp(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())
@@ -323,7 +323,7 @@ function find_root_x_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       norm_F = sqrt(F[1]*F[1] + F[2]*F[2] + F[3]*F[3])
       sol = solve_3x3_cramer(J, -1 .* F)
       norm_sol = sqrt(sol[1]*sol[1] + sol[2]*sol[2] + sol[3]*sol[3])
-      conv = ((norm_sol < ε*norm_x) | (norm_F < ε))
+      conv = ((scalar(norm_sol) < scalar(ε*norm_x)) | (scalar(norm_F) < ε))
       x = x .+ sol
       N += 1
     end
@@ -342,7 +342,7 @@ function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
     p::NTuple{3,T}  = (v[PXI], v[PYI], v[PZI])
     p0::NTuple{3,T} = (v[PXI], v[PYI], v[PZI])
     norm_p = sqrt(p[1]*p[1] + p[2]*p[2] + p[3]*p[3])
-    conv = (ε*norm_p < 0) # always false but SIMD vector for SIMD vector inputs
+    conv = (scalar(ε*norm_p) < 0) # always false but SIMD vector for SIMD vector inputs
     while !all(conv) && N <= N_max
       v_new::NTuple{6,T} = (v[XI], p[1], v[YI], p[2], v[ZI], p[3])
       hess, x_deriv = mixed_hessian_and_dH_dx(v_new, s, beta_0, tilde_m, g, potential_and_jac, potential_params, p_over_q_ref, normalized, Val{true}())
@@ -353,7 +353,7 @@ function find_root_p_newton(i, coords::Coords, v, s, beta_0, tilde_m, g, potenti
       norm_F = sqrt(F[1]*F[1] + F[2]*F[2] + F[3]*F[3])
       sol = solve_3x3_cramer(J, -1 .* F)
       norm_sol = sqrt(sol[1]*sol[1] + sol[2]*sol[2] + sol[3]*sol[3])
-      conv = ((norm_sol < ε*norm_p) | (norm_F < ε))
+      conv = ((scalar(norm_sol) < scalar(ε*norm_p)) | (scalar(norm_F) < ε))
       p = p .+ sol
       N += 1
     end
@@ -398,7 +398,7 @@ function dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
 
@@ -407,7 +407,7 @@ function dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     dH_dz = h*(rel_p*dphi_dz - px*dax_dz - py*day_dz)/ps - daz_dz
 
     if scalarize
-      return (scalar(dH_dx), scalar(dH_dy), scalar(dH_dz)), good_momenta
+      return (value(dH_dx), value(dH_dy), value(dH_dz)), good_momenta
     else
       return (dH_dx, dH_dy, dH_dz), good_momenta
     end
@@ -438,7 +438,7 @@ function dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     dH_dpx =  h*px/ps
@@ -446,7 +446,7 @@ function dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U, potential_params,
     dH_dpz = -h*rel_p/ps + 1/beta_0
     
     if scalarize
-      return (scalar(dH_dpx), scalar(dH_dpy), scalar(dH_dpz)), good_momenta
+      return (value(dH_dpx), value(dH_dpy), value(dH_dpz)), good_momenta
     else
       return (dH_dpx, dH_dpy, dH_dpz), good_momenta
     end
@@ -489,7 +489,7 @@ function mixed_hessian_H(v, s, beta_0, tilde_m, g, potential_and_jac::U, potenti
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -511,9 +511,9 @@ function mixed_hessian_H(v, s, beta_0, tilde_m, g, potential_and_jac::U, potenti
     d2H_dzdpz = -rel_p*middle_factor_z + h*dphi_dz/ps
 
     if scalarize
-      return (scalar(d2H_dxdpx), scalar(d2H_dxdpy), scalar(d2H_dxdpz), 
-              scalar(d2H_dydpx), scalar(d2H_dydpy), scalar(d2H_dydpz), 
-              scalar(d2H_dzdpx), scalar(d2H_dzdpy), scalar(d2H_dzdpz))
+      return (value(d2H_dxdpx), value(d2H_dxdpy), value(d2H_dxdpz), 
+              value(d2H_dydpx), value(d2H_dydpy), value(d2H_dydpz), 
+              value(d2H_dzdpx), value(d2H_dzdpy), value(d2H_dzdpz))
     else
       return (d2H_dxdpx, d2H_dxdpy, d2H_dxdpz, 
               d2H_dydpx, d2H_dydpy, d2H_dydpz, 
@@ -555,7 +555,7 @@ function mixed_hessian_and_dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -581,10 +581,10 @@ function mixed_hessian_and_dH_dx(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     dH_dz = h*(rel_p*dphi_dz - px*dax_dz - py*day_dz)/ps - daz_dz
 
     if scalarize
-      return (scalar(d2H_dxdpx), scalar(d2H_dxdpy), scalar(d2H_dxdpz), 
-              scalar(d2H_dydpx), scalar(d2H_dydpy), scalar(d2H_dydpz), 
-              scalar(d2H_dzdpx), scalar(d2H_dzdpy), scalar(d2H_dzdpz)),
-              (scalar(dH_dx), scalar(dH_dy), scalar(dH_dz))
+      return (value(d2H_dxdpx), value(d2H_dxdpy), value(d2H_dxdpz), 
+              value(d2H_dydpx), value(d2H_dydpy), value(d2H_dydpz), 
+              value(d2H_dzdpx), value(d2H_dzdpy), value(d2H_dzdpz)),
+              (value(dH_dx), value(dH_dy), value(dH_dz))
     else
       return (d2H_dxdpx, d2H_dxdpy, d2H_dxdpz, 
               d2H_dydpx, d2H_dydpy, d2H_dydpz, 
@@ -627,7 +627,7 @@ function mixed_hessian_and_dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     rel_p = v[PZI] + 1/beta_0 - phi
     
     ps2 = rel_p*rel_p - tilde_m*tilde_m - px*px - py*py
-    good_momenta = (ps2 > 0)
+    good_momenta = (scalar(ps2) > 0)
     ps2_1 = one(ps2)
     ps = sqrt(vifelse(good_momenta, ps2, ps2_1))
     h_over_ps3 = h/(ps2*ps)
@@ -653,10 +653,10 @@ function mixed_hessian_and_dH_dp(v, s, beta_0, tilde_m, g, potential_and_jac::U,
     dH_dpz = -h*rel_p/ps + 1/beta_0
 
     if scalarize
-      return (scalar(d2H_dxdpx), scalar(d2H_dxdpy), scalar(d2H_dxdpz), 
-              scalar(d2H_dydpx), scalar(d2H_dydpy), scalar(d2H_dydpz), 
-              scalar(d2H_dzdpx), scalar(d2H_dzdpy), scalar(d2H_dzdpz)),
-              (scalar(dH_dpx), scalar(dH_dpy), scalar(dH_dpz))
+      return (value(d2H_dxdpx), value(d2H_dxdpy), value(d2H_dxdpz), 
+              value(d2H_dydpx), value(d2H_dydpy), value(d2H_dydpz), 
+              value(d2H_dzdpx), value(d2H_dzdpy), value(d2H_dzdpz)),
+              (value(dH_dpx), value(dH_dpy), value(dH_dpz))
     else
       return (d2H_dxdpx, d2H_dxdpy, d2H_dxdpz, 
               d2H_dydpx, d2H_dydpy, d2H_dydpz, 
@@ -810,9 +810,11 @@ function callback_implicit!(i, coords, cur_s, cur_t_ref, beta_0, tilde_m, potent
 end
 
 
-scalar(x::TPS) = TPSAInterface.scalar(x)
-scalar(x::ForwardDiff.Dual) = ForwardDiff.value(x)
-scalar(x) = x
+# x without the derivatives that Implicit computes itself: those of a TPS, or of the outermost level
+# of a Dual. So the value of a nested Dual is the Dual in it, with which the derivatives are computed
+# (with scalar, which takes off all levels, the second derivatives would be 0)
+value(x) = ForwardDiff.value(x)
+value(x::TPS) = scalar(x)
 
 
 my_eps(::SIMD.Vec{N,T}) where {N,T} = eps(T)

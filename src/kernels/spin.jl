@@ -85,7 +85,7 @@ function omega_field(i, coords::Coords, a, g, tilde_m, ax, ay, e_vec, b_vec, ::V
 
     pl2 = rel_p*rel_p - px*px - py*py
     pl2_0 = zero(pl2)
-    good_momenta = (pl2 > pl2_0)
+    good_momenta = (scalar(pl2) > scalar(pl2_0))
     alive_at_start = (coords.state[i] == STATE_ALIVE)
     coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
     alive = (coords.state[i] == STATE_ALIVE)

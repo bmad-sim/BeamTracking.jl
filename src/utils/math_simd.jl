@@ -11,6 +11,14 @@
 # Fallback for type unstable:
 @inline vifelse(v::Union{Bool,SIMD.Vec{N, Bool}}, v1, v2) where {N} = ifelse(v, v1, v2)
 
+# The number that x carries without its derivatives: the value of a Dual (of a nested one too), the
+# scalar part of a TPS, and any other x itself. For the conditions of the kernels where the derivatives
+# must not decide: Duals compare them when the values are equal, so e.g. a particle exactly on an
+# aperture would be lost as a Dual but not as the number
+@inline scalar(x) = x
+@inline scalar(x::ForwardDiff.Dual) = scalar(ForwardDiff.value(x))
+@inline scalar(x::TPS) = TPSAInterface.scalar(x)
+
 
 """
     sincu(x)

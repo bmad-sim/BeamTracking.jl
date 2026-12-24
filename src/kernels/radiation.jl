@@ -11,7 +11,7 @@ Converts the transverse momenta from canonical momenta (px, py) to s derivatives
 
   pl2 = rel_p*rel_p - px*px - py*py
   pl2_0 = zero(pl2)
-  good_momenta = (pl2 > pl2_0)
+  good_momenta = (scalar(pl2) > scalar(pl2_0))
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -40,7 +40,7 @@ Converts the transverse momenta from s derivatives (x', y') to canonical momenta
 
   pl2 = h*h + v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
   pl2_0 = zero(pl2)
-  good_momenta = (pl2 > pl2_0)
+  good_momenta = (scalar(pl2) > scalar(pl2_0))
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
@@ -117,7 +117,7 @@ is in the horizontal plane.
 
       pl2 = h*h + v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
       pl2_0 = zero(pl2)
-      good_momenta = (pl2 > pl2_0)
+      good_momenta = (scalar(pl2) > scalar(pl2_0))
       alive_at_start = (coords.state[i] == STATE_ALIVE)
       coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
       alive = (coords.state[i] == STATE_ALIVE)
@@ -209,7 +209,7 @@ is in the horizontal plane.
 
       pl2 = rel_p*rel_p - px*px - py*py
       pl2_0 = zero(pl2)
-      good_momenta = (pl2 > pl2_0)
+      good_momenta = (scalar(pl2) > scalar(pl2_0))
       alive_at_start = (coords.state[i] == STATE_ALIVE)
       coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
       alive = (coords.state[i] == STATE_ALIVE)
@@ -228,8 +228,8 @@ is in the horizontal plane.
       beta_cross_field_2 = beta_cross_field_x*beta_cross_field_x + beta_cross_field_y*beta_cross_field_y + beta_cross_field_z*beta_cross_field_z
       beta_cross_field_1 = sqrt(beta_cross_field_2)
 
-      beta_cross_field_hat_x = vifelse(beta_cross_field_1 > 0, beta_cross_field_x/beta_cross_field_1, 0)
-      beta_cross_field_hat_y = vifelse(beta_cross_field_1 > 0, beta_cross_field_y/beta_cross_field_1, 0)
+      beta_cross_field_hat_x = vifelse(scalar(beta_cross_field_1) > 0, beta_cross_field_x/beta_cross_field_1, 0)
+      beta_cross_field_hat_y = vifelse(scalar(beta_cross_field_1) > 0, beta_cross_field_y/beta_cross_field_1, 0)
 
       dt_ds = h*rel_p/pl
 

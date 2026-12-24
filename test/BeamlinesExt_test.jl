@@ -218,6 +218,16 @@
     track!(b0, Beamline([ele_kick], p_over_q_ref=p_over_q_ref, species_ref=Species("electron")))
     @test b0.coords.state[1] == STATE_LOST
     @test v_init == b0.coords.v
+    # Duals, also nested, as well: the reference particle just grazes the exit face, where the
+    # condition is exactly 0. Duals compare their derivatives then, the kernels only the values
+    d1 = [ForwardDiff.Dual{:a}(0.0, ntuple(j -> Float64(j == k), 6)...) for _ in 1:1, k in 1:6]
+    d2 = [ForwardDiff.Dual{:b}(d1[k], ntuple(j -> one(d1[k])*(j == k), 6)...) for _ in 1:1, k in 1:6]
+    for vd in (d1, d2)
+      bd = Bunch(copy(vd), p_over_q_ref=p_over_q_ref, species=Species("electron"))
+      track!(bd, Beamline([ele_kick], p_over_q_ref=p_over_q_ref, species_ref=Species("electron")))
+      @test bd.coords.state[1] == STATE_LOST
+      @test isequal(vd, bd.coords.v)
+    end
 
     # Particle lost (abs(px) > pt):
     b0 = Bunch([0.1 0.2 0.3 0.4 0.5 -0.6], p_over_q_ref=p_over_q_ref, species=Species("electron"))
