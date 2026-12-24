@@ -199,7 +199,7 @@ closed forms, which do not cancel there.
         (1 + q*(o/143640)))))
   s_o = @FastGTPSA -(o/6)*(1 + q*(o/840)*(1 + q*(o/7920)*(1 + q*(o/32760)*(1 + q*(o/93024)*
         (1 + q*(o/212520))))))
-  small = (abs(scalar(q)) < 16)
+  small = (abs(q) < 16)
   all(small) && return cm1_e, cm1_o, s_e, s_o
   # (lanes with a small q take the series: the closed forms lose accuracy there)
   lam = sqrt(vifelse(small, 16*one(q), q))

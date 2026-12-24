@@ -130,13 +130,15 @@ Forms (file: function; why; how a change shows):
   derivatives to ~1e-14 (those of `sin(x)/x` cancel near 0). TPS arguments use GTPSA's own 
   `sincu`. A series to `x^2` below 0.004 had been off by up to 2e-12 (bends and coordinate 
   transforms with small angles; it made exact bends depend on `n_steps` at 1e-12).
-- Conditions of kernels on coordinates or strengths (lost particles, safe denominators, thresholds
-  of series) compare `scalar(x)` (`src/utils/math_simd.jl`), the number without its derivatives:
-  Duals compare their derivatives when the values are equal, so a particle that just grazes the
-  exit face of a bend was lost as a number but stayed alive as a Dual, with NaN derivatives (Dec
-  2026). Implicit's `value` takes off only one level of a nested Dual: Implicit computes the
-  derivatives of that level itself, and with `scalar` second derivatives would be 0. The decisions
-  on the host that skip work (`has_face`, `exactly_zero`) do look at the derivatives: a knob at zero
+- Conditions of kernels that lose a particle or avoid a zero denominator compare `scalar(x)`
+  (`src/utils/math_simd.jl`), the number without its derivatives: Duals compare their derivatives
+  when the values are equal, so a particle that just grazes the exit face of a bend was lost as a
+  number but stayed alive as a Dual, with NaN derivatives (Dec 2026). Not needed where a condition
+  only chooses between a series and the closed form (`sincu`, `sincos_quaternion`, ...): both are
+  right at the threshold (Duals there: values to 1 eps, first and second derivatives to 1e-13).
+  Implicit's `value` takes off only one level of a nested Dual: Implicit computes the derivatives of
+  that level itself, and with `scalar` second derivatives would be 0. The decisions on the host that
+  skip work (`has_face`, `exactly_zero`) do look at the derivatives: a knob at zero
   keeps its code.
 - `TimeDependentParam{F<:TimeFunction}` is parametric, so operations on it build closures of known 
   types and evaluation is type stable (see "Performance rules").
