@@ -82,7 +82,7 @@ have the form ``1 + ε`` for different small values of ``ε``.
   @FastTPSA! new_y = v[i,YI] + v[i,PYI] * L_P_s
   # high-precision computation of z_final:
   #   vf.z = vi.z - (1 + δ) * L * (1 / Ps - 1 / (β0 * sqrt((1 + δ)^2 + tilde_m^2)))
-  @FastTPSA b0E = beta_0 * sqrt(rel_p*rel_p + tilde_m*tilde_m)
+  b0E = @FastTPSA beta_0 * sqrt(rel_p*rel_p + tilde_m*tilde_m)
   new_z = b0E
   @FastTPSA! new_z = v[i,ZI] - (rel_p * L * (P_t2 - v[i,PZI] * (2 + v[i,PZI]) / gamsqr_0) /
                                                          (b0E * P_s * (b0E + P_s)))
