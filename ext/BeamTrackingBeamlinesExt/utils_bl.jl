@@ -59,7 +59,7 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
       t_ref = bunch.t_ref
       p0 = p_over_q_ref isa TimeDependentParam ? p_over_q_ref(t_ref) : p_over_q_ref
       notify && println("Setting bunch.p_over_q_ref = $p0 (reference p_over_q_ref from the Beamline at t_ref = $t_ref)")
-      setfield!(bunch, :p_over_q_ref, typeof(bunch.p_over_q_ref)(next_to(p0, bunch.p_over_q_ref)))
+      setfield!(bunch, :p_over_q_ref, as_bunch_ref(bunch, p0))
     end
   end
   sign(bunch.p_over_q_ref) == sign(chargeof(bunch.species)) || error(lazy"bunch.p_over_q_ref = $(bunch.p_over_q_ref) has the wrong sign for species $(bunch.species)")
@@ -67,6 +67,10 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
 
   return TrackReference(species_ref, p_over_q_ref, field_scale)
 end
+
+# The reference momentum p as that of bunch: in its number type, and next to a TPS in its TPSA
+@inline as_bunch_ref(bunch, p) = convert(typeof(bunch.p_over_q_ref), bunch.p_over_q_ref isa AbstractTPS ?
+                                         first(Beamlines.promote_values(p, bunch.p_over_q_ref)) : p)
 
 #---------------------------------------------------------------------------------------------------
 
@@ -76,12 +80,6 @@ get_n_multipoles(::EMultipoleParams{T,N}) where {T,N} = N
 make_static(a::StaticArray) = SVector(a)
 make_static(a::SizedArray) = SVector(a)
 make_static(a) = a
-
-# x (a number or an array) before it is converted to a common type with the values refs. The type of a
-# TPS may not tell its TPSA (e.g. GTPSA with a dynamic Descriptor), so next to a TPS in refs numbers
-# become TPSs of its TPSA. Decided by the types of refs, so that it costs nothing without a TPS
-@inline next_to(x, refs...) = any(r -> r isa AbstractTPS, refs) ?
-  (y -> first(Beamlines.promote_values(y, refs...))).(x) : x
 
 #---------------------------------------------------------------------------------------------------
 
@@ -123,15 +121,19 @@ no loss in computing both but benefit of branchless.
 # Not inlined: it runs once per element (slice) on the host, and its broadcasts of static arrays,
 # inlined into universal! of every element shape, were 36% of the line tables of its stored code
 @noinline function get_strengths(bm, L, p_over_q_ref, field_scale, nrm=nothing)
-  bmn = getfield(bm, :n)
-  bms = getfield(bm, :s)
-  bmtilt = getfield(bm, :tilt)
   # A PreParameter reference momentum (prepared tracking with a time dependent reference energy)
   # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters.
   # Nor does a TimeDependentParam one (per-particle ramp): only those divided by it are time
   # dependent (as TimeDependentParams, the nested closures of the rotation took long to build into
   # the types of the kernels at run time)
   pref = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? L : p_over_q_ref
+  # Next to a TPS (L, pref) the strengths become TPSs of its TPSA
+  if L isa AbstractTPS || pref isa AbstractTPS
+    bm = first(Beamlines.promote_values(bm, L, pref))
+  end
+  bmn = getfield(bm, :n)
+  bms = getfield(bm, :s)
+  bmtilt = getfield(bm, :tilt)
   if isconcretetype(eltype(bmn))
     T = promote_type(eltype(bmn),
                     typeof(L), typeof(pref)
@@ -151,9 +153,9 @@ no loss in computing both but benefit of branchless.
       )
     end
   end
-  n = T.(next_to(make_static(bmn), L, pref))
-  s = T.(next_to(make_static(bms), L, pref))
-  tilt = T.(next_to(make_static(bmtilt), L, pref))
+  n = T.(make_static(bmn))
+  s = T.(make_static(bms))
+  tilt = T.(make_static(bmtilt))
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -213,15 +215,19 @@ end
 
 # Not inlined (as get_strengths)
 @noinline function get_integrated_strengths(bm, L, p_over_q_ref, field_scale)
-  bmn = getfield(bm, :n)
-  bms = getfield(bm, :s)
-  bmtilt = getfield(bm, :tilt)
   # A PreParameter reference momentum (prepared tracking with a time dependent reference energy)
   # does not enter T: the strengths stay numbers, and only those divided by it are PreParameters.
   # Nor does a TimeDependentParam one (per-particle ramp): only those divided by it are time
   # dependent (as TimeDependentParams, the nested closures of the rotation took long to build into
   # the types of the kernels at run time)
   pref = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? L : p_over_q_ref
+  # Next to a TPS (L, pref) the strengths become TPSs of its TPSA
+  if L isa AbstractTPS || pref isa AbstractTPS
+    bm = first(Beamlines.promote_values(bm, L, pref))
+  end
+  bmn = getfield(bm, :n)
+  bms = getfield(bm, :s)
+  bmtilt = getfield(bm, :tilt)
   if isconcretetype(eltype(bmn))
     T = promote_type(eltype(bmn),
                     typeof(L), typeof(pref)
@@ -241,9 +247,9 @@ end
       )
     end
   end
-  n = T.(next_to(make_static(bmn), L, pref))
-  s = T.(next_to(make_static(bms), L, pref))
-  tilt = T.(next_to(make_static(bmtilt), L, pref))
+  n = T.(make_static(bmn))
+  s = T.(make_static(bms))
+  tilt = T.(make_static(bmtilt))
   order = getfield(bm, :order)
   normalized = getfield(bm, :normalized)
   integrated = getfield(bm, :integrated)
@@ -280,6 +286,10 @@ end
 end
 
 @inline function get_e_strengths(em, L)
+  # As in get_strengths
+  if L isa AbstractTPS
+    em = first(Beamlines.promote_values(em, L))
+  end
   emn = getfield(em, :n)
   ems = getfield(em, :s)
   emtilt = getfield(em, :etilt)
@@ -302,9 +312,9 @@ end
       )
     end
   end
-  n = T.(next_to(make_static(emn), L))
-  s = T.(next_to(make_static(ems), L))
-  tilt = T.(next_to(make_static(emtilt), L))
+  n = T.(make_static(emn))
+  s = T.(make_static(ems))
+  tilt = T.(make_static(emtilt))
   order = getfield(em, :order)
   integrated = getfield(em, :integrated)
   np = @. n*cos(order*tilt) + s*sin(order*tilt)
