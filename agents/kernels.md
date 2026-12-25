@@ -342,6 +342,21 @@ Forms (file: function; why; how a change shows):
   (86 after this change), per coordinate up to 256 ulps (y near 0), always within 2 ulps
   of the largest coordinate (maintainer to decide whether to compare that way).
   Not done: `exact_drift!` and `exact_solenoid!` still divide by `gamsqr_0`.
+- **Fewer TPSs made by the drift and the kicks** (Dec 21 2026). A new TPS is an allocation, and with
+  threads their garbage collection limits high-order optics. `exact_drift!` makes 6 per call
+  (10 before), `quadrupole_kick!` 5 (9), `multipole_kick!` 3 for any orders (11 for a dipole, 25
+  for a sextupole, 35 for orders 1-3): `normalized_field` was outside of `@FastTPSA`. How: a value
+  that is not needed anymore gives its TPS to the next one (`P_s = P_s2; @FastTPSA! P_s = ...`), and
+  `vifelse_one`/`vifelse_zero` (`math_simd.jl`) make the one or zero of a TPS only if it is used.
+  A TPS holds the memory of its coefficients, so **`@FastTPSA!` only writes into TPSs the kernel
+  made** (results of operations; a plain `a = b` shares the TPS of `b`), never into one read from
+  `coords` or an argument: callbacks and users store them. The kernels that use it are `@makekernel` without `fasttpsa=true`, with
+  the statements in `@FastTPSA begin ... end` (inside the outer macro, `@FastTPSA!` would copy a
+  new TPS). Bitwise for every type, TPSs too. The order of the statements is kept: with z before x
+  and y the drift needs 4 TPSs and the quadrupole kick 4, but the machine code of their float
+  instances changes (register moves; -12 to +8 instructions per `VecRange{8}` instance, Dual
+  quadrupole kick +16). Test: "TPSs made by the drift and the kicks, and saved coordinates"
+  (`IntegrationTracking_test.jl`).
 - **Exact bend: quantities of the step once per element** (Dec 15 2026). `exact_bend!` takes
   `bc = exact_bend_constants(theta, g, L)` (sincu, sin, cos of theta, sign(L), Ls, alpha0, xi0,
   one_sincu(theta/2), chord0, sincos_s(theta/4); default: computed by each particle); the last of

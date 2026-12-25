@@ -56,26 +56,35 @@ have the form ``1 + ε`` for different small values of ``ε``.
 - `tilde_m`: particle rest energy normalized to the reference value of ``pc``
 - `L`:       element length, in meters
 """
-@makekernel fasttpsa=true function exact_drift!(i, coords::Coords, s, beta_0, gamsqr_0, tilde_m, L)
+@makekernel function exact_drift!(i, coords::Coords, s, beta_0, gamsqr_0, tilde_m, L)
   v = coords.v
 
-  rel_p = 1 + v[i,PZI]
-  P_t2 = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
-  P_s2 = rel_p*rel_p - P_t2
+  @FastTPSA begin
+    rel_p = 1 + v[i,PZI]
+    P_t2 = v[i,PXI]*v[i,PXI] + v[i,PYI]*v[i,PYI]
+    P_s2 = rel_p*rel_p - P_t2
+  end
   good_momenta = (scalar(P_s2) > 0)
   alive_at_start = (coords.state[i] == STATE_ALIVE)
   coords.state[i] = vifelse(!good_momenta & alive_at_start, STATE_LOST, coords.state[i])
   alive = (coords.state[i] == STATE_ALIVE)
-  P_s2_1 = one(P_s2)
-  P_s = sqrt(vifelse(good_momenta, P_s2, P_s2_1))
+  # (A TPS: a = b, then @FastTPSA! a = ... writes a into the TPS of b, made here and not needed
+  # anymore. Never into a TPS of v: a callback or the user may have stored it. Other types: plain
+  # assignments)
+  P_s = P_s2
+  @FastTPSA! P_s = sqrt(vifelse_one(good_momenta, P_s2))
 
-  L_P_s = L / P_s
-  new_x = v[i,XI] + v[i,PXI] * L_P_s
-  new_y = v[i,YI] + v[i,PYI] * L_P_s
+  @FastTPSA begin
+    L_P_s = L / P_s
+    new_x = v[i,XI] + v[i,PXI] * L_P_s
+  end
+  new_y = L_P_s
+  @FastTPSA! new_y = v[i,YI] + v[i,PYI] * L_P_s
   # high-precision computation of z_final:
   #   vf.z = vi.z - (1 + δ) * L * (1 / Ps - 1 / (β0 * sqrt((1 + δ)^2 + tilde_m^2)))
-  b0E = beta_0 * sqrt(rel_p*rel_p + tilde_m*tilde_m)
-  new_z = v[i,ZI] - (rel_p * L * (P_t2 - v[i,PZI] * (2 + v[i,PZI]) / gamsqr_0) /
+  b0E = @FastTPSA beta_0 * sqrt(rel_p*rel_p + tilde_m*tilde_m)
+  new_z = b0E
+  @FastTPSA! new_z = v[i,ZI] - (rel_p * L * (P_t2 - v[i,PZI] * (2 + v[i,PZI]) / gamsqr_0) /
                                                          (b0E * P_s * (b0E + P_s)))
   v[i,XI] = vifelse(alive, new_x, v[i,XI])
   v[i,YI] = vifelse(alive, new_y, v[i,YI])
