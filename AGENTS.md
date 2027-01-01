@@ -12,7 +12,8 @@ BeamTracking.jl contains the tracking kernels and, in `ext/BeamTrackingBeamlines
 tracks a `Bunch` through a [Beamlines.jl](https://github.com/bmad-sim/Beamlines.jl) `Beamline` or 
 `LatElement`. Both packages are part of [SciBmad](https://github.com/bmad-sim/SciBmad.jl). Most work 
 touches both repositories; their versions are coupled (BeamTracking 0.11 needs Beamlines 0.15 and
-TPSAInterface 0.4; TPSs come from any TPSA package implementing TPSAInterface, GTPSA in the tests).
+TPSAInterface 0.4; TPSs come from any TPSA package implementing TPSAInterface, GTPSA and a wrapper of it
+in the tests).
 
 ## Environment
 

@@ -42,7 +42,11 @@ end # function multipole_kick!()
 # this is needed for type stability if the knl, ksl arrays are 
 # NOT NTuples NOR SArrays, and have different eltypes. Also
 # small performance benefit for unrolling and using for loops.
-@generated function normalized_field(ms, knl, ksl, x, y, excluding)
+# The first argument tells if one of the others is a TPS (is_tps): the generator runs in the world of its definition, which
+# does not have the methods (nor the promotion rules) of a TPSA package loaded after BeamTracking
+normalized_field(ms, knl, ksl, x, y, excluding) =
+  normalized_field(TPSAInterface.any_tps(x, y, Tuple(knl)..., Tuple(ksl)...), ms, knl, ksl, x, y, excluding)
+@generated function normalized_field(::TPSTrait, ms, knl, ksl, x, y, excluding) where {TPSTrait}
     # Compute the promoted type at compile time
   N = length(ms) # ms will always be StaticArray - Int array of the indicies
   # If anything is a SIMD Vec, make output be that
@@ -56,12 +60,10 @@ end # function multipole_kick!()
     @assert T <: SIMD.ScalarTypes "Something went really wrong! Submit an issue please"
     T = SIMD.Vec{simd, T}
   end
-  # The generator runs in the world of this definition, which does not have the promotion rules
-  # of a TPSA package loaded after BeamTracking (promote_type gave Real): with a TPS the type is
-  # promoted in the body
+  # With a TPS the type is promoted in the body (here promote_type gave Real, see above)
   argtypes = (x, y, (knl <: NTuple || knl <: SArray ? (eltype(knl),) : fieldtypes(knl))...,
               (ksl <: NTuple || ksl <: SArray ? (eltype(ksl),) : fieldtypes(ksl))...)
-  istps = any(t -> t <: AbstractTPS, argtypes)
+  istps = TPSTrait === IsTPS
   istps && (T = :(promote_type($(argtypes...))))
   quote
     add = (ms[$N] != excluding && ms[$N] > 0)

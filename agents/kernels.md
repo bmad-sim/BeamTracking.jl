@@ -151,8 +151,13 @@ Forms (file: function; why; how a change shows):
   a knob at zero keeps its code.
 - A `@generated` function's generator runs in the world of its definition, where no TPSA package
   is loaded (BeamTracking does not depend on one): there `promote_type(TPS64, Float64)` gave
-  `Real` (`normalized_field`, Dec 21 2026). A generator recognizes a TPS by `<: AbstractTPS` and
-  leaves what needs the package's methods (promotion, `numtype`) to the generated body.
+  `Real` (`normalized_field`, Dec 21 2026). `is_tps` of the package is not seen either, so the caller
+  passes the trait (`TPSAInterface.any_tps(...)`) as an argument, and what needs the package's methods
+  (promotion, `numtype`) is left to the generated body.
+- A TPS is recognized by `is_tps(x)` (or `is_tps(T)`), never by the supertype `AbstractTPS`, which a
+  TPSA package need not use (`test/tpsa_interface_test.jl`): `f(x) = f(is_tps(x), x)` with methods for
+  `::IsTPS` and `::IsNotTPS`. The trait is known from the type, so this costs nothing: the machine code
+  of ~68 000 compiled functions was compared (Jan 1 2027, Float64, Float32, SIMD, Duals, TPSs).
 - `TimeDependentParam{F<:TimeFunction}` is parametric, so operations on it build closures of known 
   types and evaluation is type stable (see "Performance rules").
 - Float32 tracking: `num_lower(T, ::TimeFunction)` rebuilds the closure tree with the 

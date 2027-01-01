@@ -69,7 +69,7 @@ function resolve_reference!(bunch::Bunch, species_ref, p_over_q_ref, notify::Boo
 end
 
 # The reference momentum p as that of bunch: in its number type, and next to a TPS in its TPSA
-@inline as_bunch_ref(bunch, p) = convert(typeof(bunch.p_over_q_ref), bunch.p_over_q_ref isa AbstractTPS ?
+@inline as_bunch_ref(bunch, p) = convert(typeof(bunch.p_over_q_ref), is_tps(bunch.p_over_q_ref) isa IsTPS ?
                                          first(Beamlines.promote_values(p, bunch.p_over_q_ref)) : p)
 
 #---------------------------------------------------------------------------------------------------
@@ -128,7 +128,7 @@ no loss in computing both but benefit of branchless.
   # the types of the kernels at run time)
   pref = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? L : p_over_q_ref
   # Next to a TPS (L, pref) the strengths become TPSs of its TPSA
-  if L isa AbstractTPS || pref isa AbstractTPS
+  if is_tps(L) isa IsTPS || is_tps(pref) isa IsTPS
     bm = first(Beamlines.promote_values(bm, L, pref))
   end
   bmn = getfield(bm, :n)
@@ -222,7 +222,7 @@ end
   # the types of the kernels at run time)
   pref = p_over_q_ref isa PreParameter || p_over_q_ref isa TimeDependentParam ? L : p_over_q_ref
   # Next to a TPS (L, pref) the strengths become TPSs of its TPSA
-  if L isa AbstractTPS || pref isa AbstractTPS
+  if is_tps(L) isa IsTPS || is_tps(pref) isa IsTPS
     bm = first(Beamlines.promote_values(bm, L, pref))
   end
   bmn = getfield(bm, :n)
@@ -287,7 +287,7 @@ end
 
 @inline function get_e_strengths(em, L)
   # As in get_strengths
-  if L isa AbstractTPS
+  if is_tps(L) isa IsTPS
     em = first(Beamlines.promote_values(em, L))
   end
   emn = getfield(em, :n)
