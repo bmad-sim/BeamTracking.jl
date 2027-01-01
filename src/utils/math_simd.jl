@@ -15,15 +15,18 @@
 # scalar part of a TPS, and any other x itself. For the conditions of the kernels where the derivatives
 # must not decide: Duals and TPSs compare them when the values are equal, so e.g. a particle exactly on an
 # aperture would be lost as a Dual but not as the number
-@inline scalar(x) = x
+@inline scalar(x) = scalar(is_tps(x), x)
 @inline scalar(x::ForwardDiff.Dual) = scalar(ForwardDiff.value(x))
-@inline scalar(x::AbstractTPS) = TPSAInterface.scalar(x)
+@inline scalar(::IsNotTPS, x) = x
+@inline scalar(::IsTPS, x) = TPSAInterface.scalar(x)
 
 # x where c, else one or zero: the one or zero of a TPS is only made if it is needed
-@inline vifelse_one(c, x) = vifelse(c, x, one(x))
-@inline vifelse_one(c::Bool, x::AbstractTPS) = c ? x : one(x)
-@inline vifelse_zero(c, x) = vifelse(c, x, zero(x))
-@inline vifelse_zero(c::Bool, x::AbstractTPS) = c ? x : zero(x)
+@inline vifelse_one(c, x) = vifelse_one(is_tps(x), c, x)
+@inline vifelse_one(::IsNotTPS, c, x) = vifelse(c, x, one(x))
+@inline vifelse_one(::IsTPS, c, x) = c ? x : one(x)
+@inline vifelse_zero(c, x) = vifelse_zero(is_tps(x), c, x)
+@inline vifelse_zero(::IsNotTPS, c, x) = vifelse(c, x, zero(x))
+@inline vifelse_zero(::IsTPS, c, x) = c ? x : zero(x)
 
 
 # sincu and sinhcu are TPSAInterface's (numbers and TPSs); here their methods for SIMD vectors,
@@ -43,7 +46,8 @@ end
 
 Compute ``1 - \\operatorname{sincu}(x) = 1 - \\sin(x) / x`` with accuracy near the origin.
 """
-function one_sincu(x)
+one_sincu(x) = one_sincu(is_tps(x), x)
+function one_sincu(::IsNotTPS, x)
   # Taylor series through x^24 for |x| < 2: its error x^26/27! is below 2e-20 relative to the
   # result, where 1 - sin(x)/x cancels (by a factor 6 at 1, 1.8 at 2). Against BigFloat (Float64
   # and Float32): at most 1.7 eps in the series, 0.9 above 2. When every |x| < 1/4 (bends,
@@ -59,7 +63,7 @@ function one_sincu(x)
 end
 # As atanc: both branches are computed, and a truncated series gives wrong high-order coefficients.
 # The scalar part of 1 - sincu(x) cancels as above: it is the one of the scalar
-one_sincu(x::AbstractTPS) = (t = 1 - sincu(x); TPSAInterface.seti!(t, one_sincu(scalar(x)), 0); t)
+one_sincu(::IsTPS, x) = (t = 1 - sincu(x); TPSAInterface.seti!(t, one_sincu(scalar(x)), 0); t)
 
 
 function sinhcu(x::SIMD.Vec)
@@ -76,7 +80,8 @@ end
 
 Compute ``1 - \\operatorname{sinhcu}(x) = 1 - \\sinh(x) / x`` with accuracy near the origin.
 """
-function one_sinhcu(x)
+one_sinhcu(x) = one_sinhcu(is_tps(x), x)
+function one_sinhcu(::IsNotTPS, x)
   # As one_sincu, with the signs of sinh (cancels by a factor 6.7 at 1, 2.2 at 2; against BigFloat
   # at most 1.9 eps in the series, 2.6 above 2)
   x2 = x*x
@@ -88,7 +93,7 @@ function one_sinhcu(x)
   all(abs(x) < 2*one(x)) && return s
   return vifelse(abs(x) < 2*one(x), s, 1 - sinh(x)/x)
 end
-one_sinhcu(x::AbstractTPS) = (t = 1 - sinhcu(x); TPSAInterface.seti!(t, one_sinhcu(scalar(x)), 0); t)
+one_sinhcu(::IsTPS, x) = (t = 1 - sinhcu(x); TPSAInterface.seti!(t, one_sinhcu(scalar(x)), 0); t)
 
 
 """
@@ -96,7 +101,8 @@ one_sinhcu(x::AbstractTPS) = (t = 1 - sinhcu(x); TPSAInterface.seti!(t, one_sinh
 
 Compute ``\\operatorname{atanc}(x) = \\arctan(x) / x`` with accuracy near the origin.
 """
-function atanc(x)
+atanc(x) = atanc(is_tps(x), x)
+function atanc(::IsNotTPS, x)
   # Taylor series through x^14 for |x| < 0.05: its error x^16/17 is below eps(Float64)/2
   x2 = x*x
   s = 1 - x2*(one(x)/3 - x2*(one(x)/5 - x2*(one(x)/7 - x2*(one(x)/9 - x2*(one(x)/11 -
@@ -106,7 +112,7 @@ function atanc(x)
 end
 # Both branches above are computed, and dividing by a TPS with a zero scalar part is an error.
 # For a TPS, exactly: atan(x) = asin(x/r), r = sqrt(1 + x^2), with TPSAInterface's asin(x)/x
-atanc(x::AbstractTPS) = (r = sqrt(1 + x*x); asincu(x/r)/r)
+atanc(::IsTPS, x) = (r = sqrt(1 + x*x); asincu(x/r)/r)
 
 
 # (Vecs of Float32, Float64: VecMath's atan(y, x))
@@ -158,7 +164,8 @@ end
 # a series when every |x| < 0.1: 2*atanh(s), s = x/(2 + x), through s^11 (truncation below 4e-17
 # relative; BigFloat: 1.8 eps). A TPS takes log(1 + x), whose scalar part cancels: it is
 # the one of the scalar (Duals and Metal's Float32 have log1p)
-log1p_s(x) = log1p(x)
+log1p_s(x) = log1p_s(is_tps(x), x)
+log1p_s(::IsNotTPS, x) = log1p(x)
 function log1p_s(x::SeriesTypes)
   all(abs(x) < one(x)/10) || return log1p(x)
   s = x/(2 + x)
@@ -166,7 +173,7 @@ function log1p_s(x::SeriesTypes)
   return 2*s*(1 + s2*(one(x)/3 + s2*(one(x)/5 + s2*(one(x)/7 + s2*(one(x)/9 +
          s2*(one(x)/11))))))
 end
-log1p_s(x::AbstractTPS) = (t = log(1 + x); TPSAInterface.seti!(t, log1p(scalar(x)), 0); t)
+log1p_s(::IsTPS, x) = (t = log(1 + x); TPSAInterface.seti!(t, log1p(scalar(x)), 0); t)
 
 
 """

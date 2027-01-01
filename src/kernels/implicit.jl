@@ -62,7 +62,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     p_new::NTuple{3,T} = (v_new[PXI], v_new[PYI], v_new[PZI]) .- (ds/2 .* x_deriv)
     v_new = (v_new[XI], p_new[1], v_new[YI], p_new[2], v_new[ZI], p_new[3])
 
-    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
+    if is_tps(eltype(v)) isa IsTPS
       nn = TPSAInterface.ndiffs(v[i,1])
       f = [zero(v[i,1]) for j in 1:nn]
       for j in 1:nn
@@ -155,7 +155,7 @@ function implicit_step!(i, coords::Coords, s, beta_0, tilde_m, g, potential_and_
     x_new = (v_new[XI], v_new[YI], v_new[ZI]) .+ (ds/2 .* p_deriv)
     v_new = (x_new[1], v_new[PXI], x_new[2], v_new[PYI], x_new[3], v_new[PZI])
 
-    if TPSAInterface.is_tps(eltype(v)) isa TPSAInterface.IsTPS
+    if is_tps(eltype(v)) isa IsTPS
       for j in 1:nn
         TPSAInterface.clear!(f[j])
         TPSAInterface.seti!(f[j], one(T), j)
@@ -800,8 +800,9 @@ end
 # x without the derivatives that Implicit computes itself: those of a TPS, or of the outermost level
 # of a Dual. So the value of a nested Dual is the Dual in it, with which the derivatives are computed
 # (with scalar, which takes off all levels, the second derivatives would be 0)
-value(x) = ForwardDiff.value(x)
-value(x::AbstractTPS) = scalar(x)
+value(x) = value(is_tps(x), x)
+value(::IsNotTPS, x) = ForwardDiff.value(x)
+value(::IsTPS, x) = scalar(x)
 
 
 my_eps(::SIMD.Vec{N,T}) where {N,T} = eps(T)

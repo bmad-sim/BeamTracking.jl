@@ -2,7 +2,8 @@
 This function computes sin(sqrt(x))/sqrt(x) and cos(sqrt(x)), which are both 
 necessary for exponentiating a rotation vector into a quaternion.
 """
-@inline function sincos_quaternion(x)
+@inline sincos_quaternion(x) = sincos_quaternion(is_tps(x), x)
+@inline function sincos_quaternion(::IsNotTPS, x)
   # (the series of sincos_quaternion_pm; the compiler drops its parts for -x)
   all(abs(x) < 1) || return _sincos_quaternion(x)
   s, c = sincos_quaternion_pm(x)
@@ -15,7 +16,8 @@ end
 `sincos_quaternion` of x and of -x, s = sin(√x)/√x and c = cos(√x) (e.g. both planes of an
 upright quadrupole): their series share the even and odd parts of their tails.
 """
-@inline function sincos_quaternion_pm(x)
+@inline sincos_quaternion_pm(x) = sincos_quaternion_pm(is_tps(x), x)
+@inline function sincos_quaternion_pm(::IsNotTPS, x)
   # Taylor series in x when |x| < 1 for every particle (through x^9: the first omitted terms are
   # below 5e-19, of the first derivatives 5e-18, of the second 4e-17; through x^6 for single
   # precision, below): only multiplies and adds, instead of sqrt, sin, cos, sinh and cosh per
@@ -75,8 +77,8 @@ end
 end
 
 # With the sincosq of the TPSA package:
-sincos_quaternion(x::AbstractTPS) = TPSAInterface.sincosq(x)
-sincos_quaternion_pm(x::AbstractTPS) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
+sincos_quaternion(::IsTPS, x) = TPSAInterface.sincosq(x)
+sincos_quaternion_pm(::IsTPS, x) = (sincos_quaternion(x)..., sincos_quaternion(-x)...)
 
 #= OLD FUNCTION:
 """

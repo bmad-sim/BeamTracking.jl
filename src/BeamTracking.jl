@@ -1,6 +1,5 @@
 module BeamTracking
-using ReferenceFrameRotations,
-      StaticArrays, 
+using StaticArrays, 
       SIMD,
       Unrolled,
       MacroTools,
@@ -17,7 +16,7 @@ using ReferenceFrameRotations,
 
 using KernelAbstractions
 
-import TPSAInterface: sincu, sinhcu, asincu
+import TPSAInterface: sincu, sinhcu, asincu, is_tps, IsTPS, IsNotTPS
 
 export Species
 export Bunch, State, ParticleView, Time, TimeDependentParam, BatchParam

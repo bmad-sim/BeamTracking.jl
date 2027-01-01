@@ -213,6 +213,7 @@ const TEST_GROUPS = Dict(
   # dispatch slower (the per particle ramp of performance_test.jl takes 2x as long after them)
   "core" => ["performance_test.jl",
              "miscellaneous_test.jl",
+             "tpsa_interface_test.jl",
              "sagan_cavity_tracking_test.jl",
              "BeamlinesExt_test.jl",
              "alignment_tracking_test.jl",
